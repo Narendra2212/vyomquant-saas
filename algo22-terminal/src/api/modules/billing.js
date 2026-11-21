@@ -47,6 +47,7 @@ import { get, post, del, publicGet } from '../../apiClient';
  * @property {number|null} amtINR `amount_inr`. Null when unknown; never 0 as a stand-in.
  * @property {string} status Defaults to `"unknown"` server-side, which is a reading.
  * @property {string} currency The row's denomination, selecting which amount applies.
+ * @property {number|string|null} [amount] MC-05: the charge in `currency`, for any currency. Null on rows written before multi-currency.
  * @property {string|null} provider Gateway that captured the charge (`"razorpay"`), or null
  *   on a row that predates the provider columns.
  * @property {string|null} providerPaymentId The gateway's own payment id. Unique per

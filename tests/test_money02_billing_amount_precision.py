@@ -116,10 +116,22 @@ def test_refusal_is_none_and_never_zero():
     assert _provider_major_amount(0, "USD") == Decimal("0.00")
 
 
-@pytest.mark.parametrize("currency", ["GBP", "EUR", "XYZ", "", None])
+@pytest.mark.parametrize("currency", ["JPY", "KWD", "XYZ", "", None])
 def test_an_unsupported_currency_is_refused(currency):
-    """No persisted minor-unit exponent means the amount has no defined meaning."""
+    """No persisted minor-unit exponent means the amount has no defined meaning.
+
+    MC-04: GBP and EUR are chargeable now (two-decimal, like every checkout currency), so the
+    refused examples are a zero-decimal, a three-decimal and a malformed code.
+    """
     assert _provider_major_amount(100, currency) is None
+
+
+@pytest.mark.parametrize("currency,minor,major", [
+    ("EUR", 599, "5.99"), ("GBP", 500, "5.00"), ("AED", 2204, "22.04"), ("SAR", 1, "0.01"),
+])
+def test_every_checkout_currency_converts_exactly(currency, minor, major):
+    """MC-04: each currency plan checkout can charge in converts exactly, never via float."""
+    assert _provider_major_amount(minor, currency) == Decimal(major)
 
 
 def test_an_out_of_range_amount_is_refused():
@@ -429,8 +441,14 @@ def test_each_webhook_converts_amounts_in_its_own_currency():
     by_scope: dict = {}
     for _lineno, scope, currency in _amount_conversions():
         by_scope.setdefault(scope, set()).add(currency)
-    # Was one assertion per handler. Razorpay is the only gateway, so there is one.
-    assert by_scope.get("razorpay_webhook") == {"INR"}, by_scope
+    # MC-04: the Razorpay handler charges in the ORDER's currency, so it converts through
+    # `_amount_in_declared_currency` with a variable, never with a literal of its own.
+    assert "razorpay_webhook" not in by_scope, by_scope
+    assert set(by_scope) <= {"_amount_in_declared_currency", "_provider_major_amount"}, by_scope
+    source = _billing_source()
+    assert 'charge_currency = str(notes.get("currency") or "INR").strip().upper()' in source, (
+        "the webhook's currency no longer comes from the server-created order's notes")
+    assert '_amount_in_declared_currency(payment.get("amount"), charge_currency)' in source
     assert "stripe_webhook" not in by_scope, (
         f"a stripe_webhook handler is back in billing.py: {by_scope}"
     )
@@ -449,11 +467,11 @@ def test_no_amount_in_any_currency_can_reach_the_usd_commission_column():
     rather than as the absence alone, because the absence by itself would also hold on a
     file that had quietly stopped converting anything.
     """
+    # MC-04: amounts are converted in the order's own currency (a variable), so there is no
+    # literal set to pin. What keeps the original defect impossible is unchanged: billing.py
+    # supplies the USD commission argument NOWHERE, so no amount in any currency reaches it.
     currencies = {c for _ln, _s, c in _amount_conversions() if c is not None}
-    assert currencies == {"INR"}, (
-        f"billing.py converts provider amounts as {sorted(map(str, currencies))}; INR is "
-        "the only currency the one remaining gateway charges in."
-    )
+    assert currencies <= {"INR"}, sorted(map(str, currencies))
     assert _usd_commission_argument_sites() == []
 
 
@@ -500,7 +518,8 @@ def test_razorpay_accrues_the_commission_in_inr_with_the_settlement_facts():
     assert "MONEY-04: referral commission SKIPPED" not in section, (
         "the USD-only skip is back; every Razorpay referral would earn nothing again")
     assert 'reason_code="PAYMENT_CAPTURED"' in section
-    assert 'currency="INR"' in section
+    # MC-04: in the order's currency, which payment_amount was converted in.
+    assert "currency=charge_currency," in section
     for fact in ("payment_id", "payment_amount", "user_id", "item_key"):
         assert fact in section, (
             f"the accrual omits {fact}; the commission must be settleable from its row."
@@ -530,7 +549,7 @@ def test_an_unreadable_amount_blocks_the_obligation_but_not_the_entitlement():
     # And an unreadable INR amount is still loud, so an unrecordable commission is not a
     # silent one (REF-CCY-01 replaced the USD-only skip; this guard is what remains).
     assert "MONEY-02: no referral commission issued for Razorpay" in source
-    assert "elif payment_amount > 0:" in source
+    assert "elif payment_amount > 0 and _currency_ok:" in source
 
 
 # ── 4. negative control: the detectors actually fire ────────────────────────

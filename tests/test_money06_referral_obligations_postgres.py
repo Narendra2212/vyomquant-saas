@@ -170,7 +170,7 @@ def test_the_razorpay_handler_now_reads_the_payments_own_currency():
     )
 
 
-def test_the_handler_still_declares_exactly_one_currency_literal():
+def test_the_handler_converts_in_the_orders_currency_and_fills_fixed_columns_only_when_they_match():
     """The invariant MONEY-07's fix must NOT break.
 
     Each webhook writes a FIXED amount column (`amount_usd` / `amount_inr`) and a fixed
@@ -204,10 +204,20 @@ def test_the_handler_still_declares_exactly_one_currency_literal():
     # that is the shared helper, which takes the currency as a PARAMETER, and it is not a
     # handler. The invariant being checked is that the HANDLER passes a literal, which it
     # still does -- so the guard remains visible to a reader of the handler itself.
-    assert by_scope.get("razorpay_webhook") == {"INR"}, by_scope
+    # MC-04 (owner decision 2026-11-21, multi-currency checkout) changed the shape this
+    # pinned: the handler now charges in the SERVER-CREATED ORDER's currency, so it converts
+    # through the shared helper with that variable and passes no literal of its own. What
+    # stays true is the danger the literal guarded against -- a variable currency reaching a
+    # FIXED column: `amount_inr` / `amount_usd` are written only when the charge is in them,
+    # and the denomination itself goes into the neutral `amount` + `currency` pair.
+    assert "razorpay_webhook" not in by_scope, by_scope
     assert "stripe_webhook" not in by_scope, (
         f"a stripe_webhook handler is back in billing.py: {by_scope}"
     )
+    source = (_REPO_ROOT / "backend_app" / "routers" / "billing.py").read_text(encoding="utf-8")
+    assert 'if charge_currency == "INR" and payment_amount is not None else None' in source
+    assert 'if charge_currency == "USD" and payment_amount is not None else 0' in source
+    assert '"currency": charge_currency,' in source
 
 
 def test_the_handler_validates_the_declared_currency_in_its_own_scope():
@@ -272,7 +282,9 @@ def test_a_malformed_currency_is_refused(bad):
     assert excinfo.value.code == "CURRENCY_MALFORMED"
 
 
-@pytest.mark.parametrize("unsupported", ["EUR", "GBP", "JPY", "XYZ"])
+# MC-04: EUR and GBP are chargeable now; the unsupported examples are a zero-decimal, a
+# three-decimal and a malformed code.
+@pytest.mark.parametrize("unsupported", ["JPY", "KWD", "XYZ"])
 def test_an_unsupported_currency_is_refused_distinctly(unsupported):
     """`CURRENCY_UNSUPPORTED` is a DIFFERENT code from `CURRENCY_MISMATCH`, and the
     distinction is load-bearing.
@@ -311,9 +323,17 @@ def test_the_supported_set_is_derived_from_the_converter_not_restated():
     """A second hardcoded list could drift from the converter and accept a currency the
     conversion then refuses."""
     from backend_app.backend.marketplace import money
-    from backend_app.routers.billing import _SUPPORTED_PROVIDER_CURRENCIES
+    from backend_app.routers.billing import (_BILLING_TWO_DECIMAL_CURRENCIES,
+                                             _SUPPORTED_PROVIDER_CURRENCIES,
+                                             _provider_major_amount)
 
-    assert _SUPPORTED_PROVIDER_CURRENCIES == frozenset(money.MINOR_UNIT_EXPONENT)
+    # MC-04: the marketplace's exponent table plus billing's checkout currencies (all
+    # exponent 2) -- both read from where they are defined, never restated here.
+    assert _SUPPORTED_PROVIDER_CURRENCIES == (
+        frozenset(money.MINOR_UNIT_EXPONENT) | _BILLING_TWO_DECIMAL_CURRENCIES)
+    # And every currency it admits, the converter actually converts: no drift between them.
+    for ccy in _SUPPORTED_PROVIDER_CURRENCIES:
+        assert _provider_major_amount(123, ccy) is not None, ccy
 
 
 def test_no_fx_conversion_was_introduced_on_the_webhook_path():

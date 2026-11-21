@@ -342,8 +342,8 @@ class TestCheckoutSecurity:
         """
         pro_plan = SubscriptionEngine.get_plan_config("pro")
 
-        # One published column, and it is the base currency.
-        assert list(pro_plan.pricing) == [PRICE_BASE_CURRENCY]
+        # MC-01: the rupee list plus the owner's fixed USD/EUR/GBP points -- nothing else.
+        assert list(pro_plan.pricing) == [PRICE_BASE_CURRENCY, "USD", "EUR", "GBP"]
         assert pro_plan.pricing[PRICE_BASE_CURRENCY] == 99900  # ₹999.00, in paise
 
         localized = await FXService.localize_plan_price(
@@ -360,31 +360,22 @@ class TestCheckoutSecurity:
         assert isinstance(localized.checkout_amount_minor, int)
 
     @pytest.mark.asyncio
-    async def test_a_non_base_currency_is_a_conversion_of_the_same_value_point(self):
-        """A currency the catalogue does not publish is converted, and says so.
-
-        The guard against the two-column defect returning: a dollar quote must be derived from
-        ₹999 rather than from a second published dollar figure, so it cannot drift away from the
-        rupee list without the rupee list moving too.
-        """
+    async def test_an_unpublished_currency_is_a_conversion_of_the_usd_price(self):
+        """MC-01/02: a currency the catalogue does not publish is converted FROM THE FIXED USD
+        PRICE, says so, and -- being one of the account's twelve chargeable currencies -- is
+        charged in that currency for exactly the displayed amount."""
         pro_plan = SubscriptionEngine.get_plan_config("pro")
 
         localized = await FXService.localize_plan_price(
-            pro_plan.pricing, "USD", PRICE_BASE_CURRENCY
+            pro_plan.pricing, "SGD", PRICE_BASE_CURRENCY
         )
         assert localized.price_source == "fx"
-        # Razorpay is the only gateway and INR the only chargeable currency, so a USD
-        # request is DISPLAYED in USD and CHARGED in INR. `minor_units` below is still the
-        # USD display figure; `checkout_currency` is what the gateway will actually take.
         assert localized.checkout_provider == "razorpay"
-        assert localized.checkout_currency == PRICE_BASE_CURRENCY
+        assert localized.checkout_currency == "SGD"
+        assert localized.checkout_amount_minor == localized.minor_units
 
-        # The displayed figure is still worth the rupee price rather than a round $10.00 —
-        # which is exactly what the deleted USD price column would have charged. This is the
-        # half of the original assertion that survives the provider change, because it is
-        # about the FX conversion rather than about who takes the money.
-        expected = await FXService.convert_major(999.00, PRICE_BASE_CURRENCY, "USD")
-        assert localized.minor_units == FXService.calculate_minor_units(expected, "USD")
+        expected = await FXService.convert_major(pro_plan.pricing["USD"] / 100, "USD", "SGD")
+        assert localized.minor_units == FXService.calculate_minor_units(expected, "SGD")
 
     def test_frontend_price_injection_ignored_by_schema(self):
         """CheckoutRequest schema only accepts tier, currency, and is_addon — ignores client price."""
@@ -425,7 +416,8 @@ class TestGatewayRoutingAndTransparency:
         assert curr == "INR"
 
     def test_no_currency_routes_anywhere_but_razorpay(self):
-        """Every currency routes to Razorpay, and only INR is charged directly.
+        """Every currency routes to Razorpay; the twelve enabled ones are charged directly and
+        every other currency is charged in USD (MC-02).
 
         REPLACES ``test_stripe_supported_currencies_route_directly``, which asserted that
         25 currencies routed to Stripe in their own currency. Stripe was removed, so the
@@ -441,21 +433,22 @@ class TestGatewayRoutingAndTransparency:
                   "BRL", "MXN", "ZAR", "KRW", "NGN", "KES", "ZZZ"]:
             provider, curr = FXService.resolve_checkout_provider_and_currency(c)
             assert provider == "razorpay", f"{c} routed to {provider!r}"
-            assert curr == "INR", f"{c} would be charged in {curr!r}, not the base currency"
+            expected = c if c in RAZORPAY_SUPPORTED_CHECKOUT_CURRENCIES else "USD"
+            assert curr == expected, f"{c} would be charged in {curr!r}, not {expected!r}"
+        assert FXService.resolve_checkout_provider_and_currency("INR") == ("razorpay", "INR")
 
     @pytest.mark.asyncio
-    async def test_unsupported_checkout_currency_falls_back_to_the_base_currency(self):
-        """A currency the gateway cannot take is displayed locally and charged in INR.
+    async def test_unsupported_checkout_currency_falls_back_to_usd(self):
+        """A currency the gateway cannot take is displayed locally and charged in USD.
 
-        The shape of this guarantee is unchanged from the Stripe era -- display local,
-        charge something the gateway accepts, and report ``is_direct_checkout is False`` so
-        the UI can say so. Only the fallback TARGET moved, from USD to INR, because the
-        gateway that could take USD is gone.
+        Display local, charge something the gateway accepts, and report
+        ``is_direct_checkout is False`` so the UI can say so. MC-02 moved the fallback target
+        back to USD, the international value point, now that the account charges in USD.
         """
         localized = await FXService.localize_price(10.00, "NGN")
         assert localized.target_currency == "NGN"
         assert localized.checkout_provider == "razorpay"
-        assert localized.checkout_currency == "INR"
+        assert localized.checkout_currency == "USD"
         assert localized.is_direct_checkout is False
 
 

@@ -598,7 +598,9 @@ def test_the_razorpay_branch_accrues_in_inr_and_never_as_dollars():
     block_start = source.index('reason_code="PAYMENT_CAPTURED"')
     block = source[max(0, block_start - 900): block_start + 300]
     assert "_record_referral_obligation(" in block
-    assert 'currency="INR"' in block, (
+    # MC-04: the order's own currency (multi-currency checkout), which the amount was
+    # converted in -- named explicitly, never defaulted.
+    assert "currency=charge_currency," in block, (
         "the Razorpay accrual no longer names its currency; an amount without its "
         "currency is how MONEY-04 happened")
     for field in ("payment_id", "user_id", "subscription_tier"):

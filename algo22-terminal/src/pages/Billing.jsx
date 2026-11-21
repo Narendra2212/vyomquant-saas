@@ -1664,12 +1664,17 @@ export default function Billing() {
         as dollars, so a EUR invoice rendered with a dollar sign; and both arms were `|| 0`,
         so an unreadable amount rendered as a settled invoice for nothing.
       */
+      // MC-05: `amount` is the charge in the row's own currency, for every currency. Rows
+      // written before multi-currency carry no `amount`, and fall back to the column their
+      // denomination selects.
       const amount =
-        denomination === 'INR'
-          ? invoice?.amtINR
-          : denomination === 'USD'
-            ? invoice?.amtUSD
-            : undefined;
+        invoice?.amount !== null && invoice?.amount !== undefined
+          ? invoice.amount
+          : denomination === 'INR'
+            ? invoice?.amtINR
+            : denomination === 'USD'
+              ? invoice?.amtUSD
+              : undefined;
       const paymentReference = rowField(invoice, FIELD.invoicePaymentReference);
       return {
         // Only a React key and a `getRowId`; never rendered.
