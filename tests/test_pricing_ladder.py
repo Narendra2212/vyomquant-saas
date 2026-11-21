@@ -325,99 +325,88 @@ class TestPublishedPricing:
             assert priced.localized_price == paise / 100
             assert priced.checkout_provider == "razorpay"
 
-    def test_there_is_exactly_ONE_published_price_list(self):
-        """Two base columns were two value points, and which one a customer got was a lottery.
-
-        The catalogue published INR and USD independently — ₹499 and $5.00 — with nothing
-        reconciling them. At the prevailing rate ₹499 is about $5.20, so they were ~4% apart, and
-        every currency the catalogue did NOT publish was converted from the USD column. The
-        marketing page advertised the rupee value point while every non-Indian visitor was quoted
-        the dollar one.
+    def test_the_published_price_lists_are_INR_plus_fixed_USD_EUR_GBP(self):
+        """MC-01 (owner decision 2026-11-21): India keeps the rupee list; international buyers
+        get FIXED USD/EUR/GBP price points, charged verbatim. This used to pin a single INR
+        list ("a second column is a second value point"); the owner chose a second value point
+        deliberately, so what is pinned now is exactly which columns exist -- a stray currency
+        is still a price nobody decided on.
         """
+        from backend_app.core.subscription_engine import PUBLISHED_FOREIGN_CURRENCIES
+
         assert PRICE_BASE_CURRENCY == "INR"
+        expected = {PRICE_BASE_CURRENCY, *PUBLISHED_FOREIGN_CURRENCIES}
         for config in SubscriptionEngine.get_all_plans():
             if config.is_custom_priced:
                 assert config.pricing == {}
                 continue
-            assert set(config.pricing) == {PRICE_BASE_CURRENCY}, (
-                f"{config.id} publishes more than one base price: {config.pricing}. "
-                "A second column is a second value point."
-            )
-            if config.pricing_annual:
-                assert set(config.pricing_annual) <= {PRICE_BASE_CURRENCY}
+            if config.pricing.get(PRICE_BASE_CURRENCY, 0) == 0:
+                assert set(config.pricing) == {PRICE_BASE_CURRENCY}, config.pricing  # Free
+                continue
+            assert set(config.pricing) == expected, (config.id, config.pricing)
+            assert set(config.pricing_annual) == expected, (config.id, config.pricing_annual)
+            for ccy in expected:
+                # Annual is ten months in every currency, exactly as in INR.
+                assert config.pricing_annual[ccy] == 10 * config.pricing[ccy], (config.id, ccy)
 
-    def test_every_currency_expresses_THE_SAME_value_point(self):
-        """₹499, $5.20 and €4.58 must all be the same money, within a rounding unit.
-
-        This is the property the two-column catalogue broke. It is asserted by converting each
-        localised figure back to the base currency and comparing against the published price.
-        """
+    def test_an_unpublished_currency_is_the_USD_value_point(self):
+        """Every currency WITHOUT a fixed price is a conversion of the USD price, so all of them
+        are the same money as $X -- the international value point -- within a rounding unit."""
         from backend_app.core.fx_service import FXService
 
         config = SubscriptionEngine.get_plan_config("pro")
-        published_major = config.pricing[PRICE_BASE_CURRENCY] / 100
-
-        for currency in ("INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "JPY"):
+        usd_major = config.pricing["USD"] / 100
+        for currency in ("AED", "SGD", "AUD", "CAD", "CHF", "JPY"):
             priced = run(
                 FXService.localize_plan_price(config.pricing, currency, PRICE_BASE_CURRENCY)
             )
-            back = run(
-                FXService.convert_major(priced.localized_price, currency, PRICE_BASE_CURRENCY)
-            )
-            # Within one rupee: the only loss is rounding to the target currency's minor unit,
-            # which for JPY (no minor unit) is the largest.
-            assert abs(back - published_major) < 1.0, (
-                f"{currency} is a different value point: {priced.localized_price} {currency} "
-                f"is ₹{back:.2f} against a published ₹{published_major:.2f}"
+            back = run(FXService.convert_major(priced.localized_price, currency, "USD"))
+            assert abs(back - usd_major) < 0.05, (
+                f"{currency} is not the USD value point: {priced.localized_price} {currency} "
+                f"is ${back:.2f} against ${usd_major:.2f}"
             )
 
     def test_a_currency_with_no_published_figure_is_converted_and_says_so(self):
-        """`price_source` is how a surface tells a price from an estimate."""
-        from backend_app.core.fx_service import FXService
+        """`price_source` is how a surface tells a fixed price from a conversion.
 
-        config = SubscriptionEngine.get_plan_config("pro")
-        priced = run(FXService.localize_plan_price(config.pricing, "EUR", PRICE_BASE_CURRENCY))
-        assert priced.price_source == "fx"
-        assert priced.localized_price > 0
-
-        # EUR is a DISPLAY currency. It used to be directly chargeable (Stripe took it), so this
-        # asserted `checkout_currency == "EUR"`. Razorpay is now the only gateway and INR is the
-        # only currency this platform can CHARGE, so the quote is converted for presentation and
-        # the charge is taken in the base. Both figures are reported, and is_direct_checkout is
-        # False, which is what lets a surface state the charge instead of implying the displayed
-        # figure is it.
-        assert priced.checkout_currency == PRICE_BASE_CURRENCY
-        assert priced.is_direct_checkout is False
-
-    def test_publishing_a_second_currency_is_honoured_for_DISPLAY_but_not_for_the_CHARGE(self):
-        """The extension point is now HALF available, and this pins which half.
-
-        It used to be whole: publishing a USD price point meant US customers were quoted AND
-        charged that exact figure, because Stripe could take USD. With Razorpay the only gateway
-        and its international capability unmeasured for this account, INR is the only currency
-        this platform can charge. So a published non-INR figure governs the DISPLAYED price
-        (`minor_units`, `price_source == "published"`, no FX estimate) and does NOT govern the
-        charge, which stays on the INR figure.
-
-        The practical consequence, stated here because it is easy to get wrong: publishing
-        ``{"USD": 999}`` next to ``{"INR": 99900}`` advertises $9.99 to a US visitor while
-        actually charging ₹999 -- about $12 at spot. Do not publish a non-INR price point
-        expecting it to be charged until Razorpay's international capability has been measured
-        for this specific account. The catalogue cannot overrule the gateway.
+        AUD has no fixed price, so it is converted (from USD) and says "fx". It is also one of
+        the twelve currencies Razorpay charges directly for this account (MC-02), so the charge
+        is in AUD, not a fallback.
         """
         from backend_app.core.fx_service import FXService
 
-        published = {PRICE_BASE_CURRENCY: 99900, "USD": 999}
-        priced = run(FXService.localize_plan_price(published, "USD", PRICE_BASE_CURRENCY))
+        config = SubscriptionEngine.get_plan_config("pro")
+        priced = run(FXService.localize_plan_price(config.pricing, "AUD", PRICE_BASE_CURRENCY))
+        assert priced.price_source == "fx"
+        assert priced.localized_price > 0
+        assert priced.checkout_currency == "AUD"
+        assert priced.is_direct_checkout is True
+        assert priced.checkout_amount_minor == priced.minor_units
 
-        # The DISPLAY half still works: the committed figure is used verbatim, not converted.
-        assert priced.price_source == "published"
-        assert priced.minor_units == 999
-        assert priced.localized_price == 9.99
+    def test_a_published_price_is_both_DISPLAYED_and_CHARGED_verbatim(self):
+        """The extension point is whole again (MC-02): the owner confirmed multi-currency
+        payments are enabled on the Razorpay account, so a published USD figure is quoted AND
+        charged exactly, with no FX estimate in either."""
+        from backend_app.core.fx_service import FXService
 
-        # The CHARGE half does not, and says so rather than pretending otherwise.
-        assert priced.checkout_currency == PRICE_BASE_CURRENCY
-        assert priced.checkout_amount_minor == 99900
+        config = SubscriptionEngine.get_plan_config("pro")
+        for currency in ("USD", "EUR", "GBP"):
+            priced = run(FXService.localize_plan_price(config.pricing, currency, PRICE_BASE_CURRENCY))
+            assert priced.price_source == "published"
+            assert priced.minor_units == config.pricing[currency]
+            assert priced.checkout_currency == currency
+            assert priced.checkout_amount_minor == config.pricing[currency]
+            assert priced.is_direct_checkout is True
+
+    def test_a_currency_razorpay_cannot_charge_is_shown_locally_and_charged_in_USD(self):
+        """JPY is not chargeable here (zero-decimal; not enabled), so the visitor sees yen for
+        reference and is charged the fixed dollar price -- never rupees."""
+        from backend_app.core.fx_service import FXService
+
+        config = SubscriptionEngine.get_plan_config("pro")
+        priced = run(FXService.localize_plan_price(config.pricing, "JPY", PRICE_BASE_CURRENCY))
+        assert priced.checkout_currency == "USD"
+        assert priced.checkout_amount_minor == config.pricing["USD"]
         assert priced.is_direct_checkout is False
 
     def test_free_consults_no_exchange_rate(self):
@@ -539,8 +528,9 @@ class TestThePublicPlansEndpoint:
                 assert plan["checkout_price"] >= 0
 
     @pytest.mark.parametrize("currency", CURRENCIES)
-    def test_every_currency_is_the_same_money_as_the_published_price(self, currency):
-        """₹499 and its dollar quote must be one value point, within a minor unit of rounding."""
+    def test_every_currency_is_its_published_price_or_the_usd_value_point(self, currency):
+        """MC-01: INR/USD/EUR/GBP quote their fixed price exactly; every other currency is the
+        USD price converted, within a minor unit of rounding (the international value point)."""
         from backend_app.core.fx_service import FXService
 
         payload = self._plans(currency)
@@ -549,22 +539,32 @@ class TestThePublicPlansEndpoint:
         for tier, paise in PUBLISHED_MONTHLY_INR.items():
             if paise == 0:
                 continue
+            config = SubscriptionEngine.get_plan_config(plan_id(tier))
             plan = by_id[plan_id(tier)]
-            back_in_rupees = run(
-                FXService.convert_major(plan["localized_price"], currency, PRICE_BASE_CURRENCY)
-            )
-            # One rupee of tolerance: the only loss is rounding the quote to the display
-            # currency's own minor unit, which for JPY is a whole yen (~₹1.2).
-            assert abs(back_in_rupees - paise / 100) <= 1.5, (
+            if currency in config.pricing:
+                assert plan["localized_price"] == config.pricing[currency] / 100, (
+                    plan["id"], currency, plan["localized_price"])
+                continue
+            back_in_usd = run(FXService.convert_major(plan["localized_price"], currency, "USD"))
+            usd = config.pricing["USD"] / 100
+            # A whole yen is the coarsest rounding here (~$0.007).
+            assert abs(back_in_usd - usd) <= 0.05, (
                 f"{plan['id']} quotes {plan['localized_price']} {currency}, which is "
-                f"₹{back_in_rupees:.2f} against a published ₹{paise / 100}"
+                f"${back_in_usd:.2f} against a published ${usd}"
             )
 
     @pytest.mark.parametrize("currency", CURRENCIES)
     def test_it_says_whether_a_figure_is_published_or_converted(self, currency):
         """`price_source` is how a surface tells a price from an estimate."""
+        from backend_app.core.subscription_engine import PUBLISHED_FOREIGN_CURRENCIES
+
         payload = self._plans(currency)
-        expected = "published" if currency == PRICE_BASE_CURRENCY else "fx"
+        # MC-01: INR and the fixed USD/EUR/GBP points are published; the rest are conversions.
+        expected = (
+            "published"
+            if currency in {PRICE_BASE_CURRENCY, *PUBLISHED_FOREIGN_CURRENCIES}
+            else "fx"
+        )
 
         for plan in payload["plans"]:
             if plan["id"] == "free":

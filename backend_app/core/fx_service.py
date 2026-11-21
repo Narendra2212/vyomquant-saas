@@ -83,14 +83,35 @@ CURRENCY_NAMES: Dict[str, str] = {
 # fell back to charging USD while displaying local), so this is the analogous fallback
 # rather than a new behaviour: the fallback target moved from USD to INR because the gateway
 # that could take USD is gone.
-RAZORPAY_SUPPORTED_CHECKOUT_CURRENCIES = {
-    "INR",
-}
+#
+# MC-02 (owner decision 2026-11-21): multi-currency payments are enabled on the Razorpay
+# account, so checkout now CHARGES in each of these currencies directly. All twelve use two
+# decimal places (Razorpay takes the amount in the currency's smallest unit), which is why
+# zero- and three-decimal currencies (JPY, KRW, KWD, ...) are deliberately not listed.
+#
+# `RAZORPAY_CHECKOUT_CURRENCIES` (comma-separated ISO codes) narrows or changes the set
+# without a code change -- it must match what is enabled on the Razorpay account, or
+# Razorpay refuses the payment. Only two-decimal codes from DEFAULT_... are honoured, and
+# INR and USD are always kept: INR is the base price list and USD is the fallback below.
+DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES = frozenset({
+    "INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD", "AED", "CHF", "HKD", "NZD", "SAR",
+})
 
-#: The currency an unchargeable request falls back to. Asserted to be a currency the gateway
-#: actually accepts, so this constant cannot drift out of the set above and silently start
-#: naming a currency no provider can take.
-_BASE_CHECKOUT_CURRENCY = "INR"
+
+def _configured_checkout_currencies() -> set:
+    raw = os.getenv("RAZORPAY_CHECKOUT_CURRENCIES", "").strip()
+    if not raw:
+        return set(DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES)
+    wanted = {c.strip().upper() for c in raw.split(",") if c.strip()}
+    return (wanted & DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES) | {"INR", "USD"}
+
+
+RAZORPAY_SUPPORTED_CHECKOUT_CURRENCIES = _configured_checkout_currencies()
+
+#: The currency an unchargeable request falls back to. MC-02: USD, the international value
+#: point -- a visitor reading JPY is charged in dollars, not rupees. Asserted to be chargeable,
+#: so this constant cannot drift out of the set above.
+_BASE_CHECKOUT_CURRENCY = "USD"
 assert _BASE_CHECKOUT_CURRENCY in RAZORPAY_SUPPORTED_CHECKOUT_CURRENCIES, (
     "_BASE_CHECKOUT_CURRENCY must be chargeable by the configured gateway"
 )
@@ -542,11 +563,16 @@ class FXService:
                 price_source="published",
             )
 
+        # MC-02: an unpublished currency is converted from the USD price where one is
+        # published (the international value point), else from the base list.
+        fx_source = "USD" if published.get("USD", 0) > 0 else base
+        fx_source_major = cls.major_units(published.get(fx_source, base_minor), fx_source)
+
         async def amount_in(currency: str) -> Tuple[int, str]:
             """``(minor units, source)`` for one currency — published verbatim, or converted."""
             if currency in published:
                 return published[currency], "published"
-            converted = await cls.convert_major(base_major, base, currency)
+            converted = await cls.convert_major(fx_source_major, fx_source, currency)
             return cls.calculate_minor_units(converted, currency), "fx"
 
         minor_units, price_source = await amount_in(target)

@@ -673,6 +673,11 @@ def _exact_minor_units(value: Any) -> Optional[int]:
         return None
 
 
+#: MC-04: every currency plan checkout can charge in (all ISO 4217 exponent 2).
+from backend_app.core.fx_service import DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES as _CHECKOUT_CCYS  # noqa: E402
+_BILLING_TWO_DECIMAL_CURRENCIES = frozenset(_CHECKOUT_CCYS)
+
+
 def _provider_major_amount(value: Any, currency: str) -> Optional[Decimal]:
     """A provider's minor-unit amount as an exact major-unit ``Decimal``, or ``None``.
 
@@ -709,6 +714,16 @@ def _provider_major_amount(value: Any, currency: str) -> Optional[Decimal]:
     minor = _exact_minor_units(value)
     if minor is None:
         return None
+    code = str(currency or "").strip().upper()
+    # MC-04: plan checkout charges in every currency of DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES,
+    # all of which have ISO 4217 exponent 2. marketplace/money.py's table is the
+    # MARKETPLACE's (USD/INR, tied to its listing rules), so billing carries the extra codes
+    # here rather than widening the marketplace's set.
+    if code in _BILLING_TWO_DECIMAL_CURRENCIES and code not in marketplace_money.SUPPORTED_CURRENCIES:
+        if minor < 0 or minor > marketplace_money.MAX_AMOUNT_MINOR:
+            logger.error("[BILLING] MONEY-02: refusing an out-of-range %s amount %r", code, value)
+            return None
+        return (Decimal(minor) / Decimal(100)).quantize(Decimal("0.01"))
     try:
         return marketplace_money.to_major(minor, currency)
     except (marketplace_money.InvalidAmount, marketplace_money.UnsupportedCurrency) as exc:
@@ -730,7 +745,7 @@ def _provider_major_amount(value: Any, currency: str) -> Optional[Decimal]:
 #: ``UnsupportedCurrency`` for anything absent from it. Deriving this set from that
 #: mapping means a currency can never be accepted by the validation below and then
 #: refused by the conversion two lines later.
-_SUPPORTED_PROVIDER_CURRENCIES = frozenset(marketplace_money.SUPPORTED_CURRENCIES)
+_SUPPORTED_PROVIDER_CURRENCIES = frozenset(marketplace_money.SUPPORTED_CURRENCIES) | _BILLING_TWO_DECIMAL_CURRENCIES
 
 
 class ProviderCurrencyMismatch(Exception):
@@ -2151,6 +2166,10 @@ async def get_invoices(
                 "date": inv.get("created_at"),
                 "amtUSD": inv.get("amount_usd", 0),
                 "amtINR": inv.get("amount_inr", 0),
+                # MC-05: the charge in the row's own `currency`, for every currency (the two
+                # columns above only describe USD and INR rows). Null on a row written before
+                # multi-currency, which then falls back to the column its currency selects.
+                "amount": inv.get("amount") if inv.get("amount") not in (None, 0, "0", "0.00") else None,
                 "status": inv.get("status", "unknown"),
                 "currency": inv.get("currency", "USD"),
                 # Provider metadata. Nullable on purpose: rows predating the
@@ -2259,7 +2278,8 @@ async def create_checkout_session(
         # The ML addon's own published price, in the same base currency as the plan list. It was
         # $3.00 against a USD base; ₹299 is that value point in the currency the catalogue now
         # publishes, and it converts for every other currency through the same path as a plan.
-        published = {base_currency: 29900}
+        from backend_app.core.subscription_engine import ML_ADDON_PRICE_MINOR
+        published = dict(ML_ADDON_PRICE_MINOR)
         if is_annual:
             # The addon is a one-off purchase, not a subscription, so there is no annual form of
             # it. Refused rather than silently billed as monthly.
@@ -2327,8 +2347,8 @@ async def create_checkout_session(
                 # reported as "Failed to initialize payment gateway."; see the re-raise there.
                 raise HTTPException(
                     400,
-                    f"Razorpay requires at least {RAZORPAY_MIN_AMOUNT_MINOR} paise "
-                    f"(₹{RAZORPAY_MIN_AMOUNT_MINOR / 100:.2f}); this checkout computed {amount}.",
+                    f"Razorpay requires at least {RAZORPAY_MIN_AMOUNT_MINOR} minor units "
+                    f"of {checkout_currency}; this checkout computed {amount}.",
                 )
             rzp_key = _validate_keys("razorpay")
             import razorpay
@@ -2338,15 +2358,19 @@ async def create_checkout_session(
                     os.environ["RAZORPAY_KEY_SECRET"],
                 )
             )
+            # MC-03: the order is created IN THE CHARGE CURRENCY (multi-currency is enabled
+            # on the Razorpay account). Its `notes.currency` is what the webhook verifies the
+            # captured payment against -- SEC-02 reads the notes from this server-created
+            # order, never from the payment -- so the denomination is server-authoritative.
             order = rzp.order.create(
                 {
                     "amount": amount,
-                    "currency": "INR",
+                    "currency": checkout_currency,
                     "receipt": f"receipt_{user['id'][:8]}",
                     "notes": {
                         "user_id": user["id"], 
                         "item": item_key,
-                        "currency": "INR",
+                        "currency": checkout_currency,
                         "fx_rate": str(localized.fx_rate),
                         "price_source": localized.price_source,
                         "interval": interval,
@@ -2357,7 +2381,7 @@ async def create_checkout_session(
             try:
                 link = rzp.payment_link.create({
                     "amount": amount,
-                    "currency": "INR",
+                    "currency": checkout_currency,
                     "reference_id": order["id"],
                     "description": (
                         f"VyomQuant - {_plan_display_name(item_key)}"
@@ -2371,7 +2395,7 @@ async def create_checkout_session(
                     "notes": {
                         "user_id": user["id"], 
                         "item": item_key,
-                        "currency": "INR",
+                        "currency": checkout_currency,
                         "fx_rate": str(localized.fx_rate),
                         "price_source": localized.price_source,
                         "interval": interval,
@@ -2409,7 +2433,7 @@ async def create_checkout_session(
                 "key_id": rzp_key,
                 "razorpay_key": rzp_key,
                 "provider": "razorpay",
-                "currency": "INR",
+                "currency": checkout_currency,
                 "amount": amount,
                 "interval": interval,
                 "price_source": localized.price_source,
@@ -2679,17 +2703,19 @@ async def razorpay_webhook(
                 # plan-purchase path the payload's own denomination was available and
                 # ignored.
                 #
-                # The literal "INR" below STAYS, and is now load-bearing in a different
-                # way: it is the single denomination this handler can record, because the
-                # invoice insert writes a fixed `amount_inr` column and a fixed
-                # `"currency": "INR"`. The provider's declaration is checked against it
-                # rather than substituted for it -- see `ProviderCurrencyMismatch` for
-                # why substituting is the wrong fix in two separate ways.
+                # MC-04: the expected denomination is the SERVER-CREATED ORDER's
+                # currency. `notes` here are the order's own notes (SEC-02 above returns
+                # them only after checking the payment's currency equals the order's), and
+                # checkout writes the charge currency into them. Orders created before
+                # multi-currency carry "INR". The provider's declaration is still checked
+                # against it rather than substituted for it -- see
+                # `ProviderCurrencyMismatch` for why substituting would be wrong.
+                charge_currency = str(notes.get("currency") or "INR").strip().upper()
                 _currency_ok = True
                 try:
                     _require_provider_currency(
                         payment.get("currency"),
-                        "INR",
+                        charge_currency,
                         provider="razorpay",
                         payment_id=payment_id,
                     )
@@ -2697,7 +2723,7 @@ async def razorpay_webhook(
                     _currency_ok = False
                     logger.critical(
                         "[BILLING] MONEY-07: Razorpay payment %s was NOT recorded as an "
-                        "invoice because its declared currency is not INR (%s). The "
+                        "invoice because its declared currency is not the order's (%s). The "
                         "entitlement was already granted and STANDS -- the customer paid. "
                         "No amount is filed, because filing it against amount_inr would "
                         "record a figure in the wrong unit. %s",
@@ -2725,19 +2751,19 @@ async def razorpay_webhook(
                                 subscription_tier=item_key,
                                 reason_code="PROVIDER_CURRENCY_MISMATCH",
                                 detail={
-                                    "handler_currency": "INR",
+                                    "handler_currency": charge_currency,
                                     "declared_currency": _declared,
                                     "mismatch_code": mismatch.code,
                                 },
                             )
 
-                # MONEY-02: exact paise -> Decimal INR, never float division.
-                payment_amount = _provider_major_amount(payment.get("amount"), "INR")
+                # MONEY-02: exact minor units -> Decimal major units, never float
+                # division, in the order's currency (MC-04).
+                payment_amount = _amount_in_declared_currency(payment.get("amount"), charge_currency)
 
                 # ── Insert billing_invoices record ──
-                # Skipped when the declared currency is not INR: `amount_inr` and
-                # `"currency": "INR"` are fixed, so writing a non-INR payment here would
-                # mislabel it. The refusal is logged at CRITICAL above.
+                # Skipped when the provider's declared currency is not the order's: the
+                # refusal is logged at CRITICAL above.
                 if _currency_ok:
                     # BILL-07: until migration 070 this insert named five columns
                     # -- provider, provider_payment_id, amount_usd, amount_inr,
@@ -2761,11 +2787,17 @@ async def razorpay_webhook(
                             "user_id": user_id,
                             "provider": "razorpay",
                             "provider_payment_id": payment_id or None,
-                            # Zero USD is a true statement about an INR capture,
-                            # not a fabricated figure: no dollars were charged.
-                            "amount_usd": 0,
-                            "amount_inr": str(payment_amount) if payment_amount is not None else None,
-                            "currency": "INR",
+                            # MC-04: `amount` is the charge in `currency`. The two
+                            # per-currency columns are set only when they describe it;
+                            # zero USD is a true statement about a non-USD capture.
+                            "amount": str(payment_amount) if payment_amount is not None else None,
+                            "amount_usd": (
+                                str(payment_amount) if charge_currency == "USD" and payment_amount is not None else 0
+                            ),
+                            "amount_inr": (
+                                str(payment_amount) if charge_currency == "INR" and payment_amount is not None else None
+                            ),
+                            "currency": charge_currency,
                             "status": "paid",
                             "plan": item_key,
                             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -2802,12 +2834,13 @@ async def razorpay_webhook(
                             # entitlement is not.
                             logger.critical(
                                 "[BILLING] BILL-07: invoice NOT recorded for razorpay "
-                                "payment %s (user=%s plan=%s amount_inr=%s currency=INR "
+                                "payment %s (user=%s plan=%s amount=%s currency=%s "
                                 "status=paid): %s: %s. The charge and the entitlement "
                                 "both stand. Reconcile by inserting this row manually; "
                                 "every field needed is in this line.",
                                 payment_id, user_id, item_key,
                                 payment_amount if payment_amount is not None else "unreadable",
+                                charge_currency,
                                 type(inv_err).__name__, inv_err,
                             )
 
@@ -2821,7 +2854,7 @@ async def razorpay_webhook(
                         severity="info",
                         title="Payment Successful",
                         message=(
-                            f"Your payment of \u20b9{payment_amount:.2f} INR was successful. "
+                            f"Your payment of {payment_amount:.2f} {charge_currency} was successful. "
                             f"Plan: {item_key.upper()}."
                             if payment_amount is not None
                             else f"Your payment was successful. Plan: {item_key.upper()}."
@@ -2855,17 +2888,17 @@ async def razorpay_webhook(
                         "payment %s because the charged amount could not be read exactly.",
                         payment_id,
                     )
-                elif payment_amount > 0:
+                elif payment_amount > 0 and _currency_ok:
                     await _record_referral_obligation(
                         provider="razorpay",
                         payment_id=payment_id,
                         user_id=user_id,
                         amount=payment_amount,
-                        # INR because payment_amount above is converted with INR's
-                        # exponent. A capture in another currency was already accrued,
-                        # in ITS currency and scale, by the PROVIDER_CURRENCY_MISMATCH
-                        # branch; (provider, payment_id) is unique, so this is a no-op.
-                        currency="INR",
+                        # MC-04: the order's currency, which payment_amount above was
+                        # converted in. A capture DECLARED in another currency is not
+                        # accrued here (_currency_ok is False): the
+                        # PROVIDER_CURRENCY_MISMATCH branch accrued it in its own unit.
+                        currency=charge_currency,
                         subscription_tier=item_key,
                         reason_code="PAYMENT_CAPTURED",
                         detail={

@@ -260,6 +260,16 @@ CUSTOM_LIMIT = -1
 #:
 #: Existing subscriptions are unaffected either way: a Stripe checkout builds ``price_data`` inline
 #: per session, so a live subscription keeps the amount it was created with.
+#:
+#: MC-01 (owner decision 2026-11-21): THAT COMMERCIAL DECISION HAS NOW BEEN MADE. Each paid plan
+#: publishes fixed USD, EUR and GBP price points beside the rupee list, charged verbatim
+#: (``price_source: "published"``). Annual is ten times monthly in every currency, as in INR.
+#: Every other chargeable currency is converted live FROM THE USD PRICE (``FXService``), so the
+#: international value point is the dollar one, and India keeps the rupee one.
+PUBLISHED_FOREIGN_CURRENCIES = ("USD", "EUR", "GBP")
+
+#: The ML strategy add-on, one-time. INR is the original ₹299; the others are MC-01's fixed points.
+ML_ADDON_PRICE_MINOR = {"INR": 29900, "USD": 400, "EUR": 400, "GBP": 300}
 PRICE_BASE_CURRENCY = "INR"
 
 #: The creator's share of a marketplace subscription payment, in whole percent. The authoritative
@@ -482,9 +492,10 @@ class SubscriptionEngine:
                 Resource.MARKETPLACE_SUBSCRIPTIONS.value: 3,
                 Resource.MARKETPLACE_PUBLISHED.value: 0,
             },
-            # ₹499 / month, ₹4,990 / year. See PRICE_BASE_CURRENCY on why this is the only column.
-            pricing={"INR": 49900},
-            pricing_annual={"INR": 499000},
+            # ₹499 / month, ₹4,990 / year. MC-01: fixed USD/EUR/GBP price points (owner
+            # decision 2026-11-21); see the MC-01 note above PUBLISHED_FOREIGN_CURRENCIES.
+            pricing={"INR": 49900, "USD": 600, "EUR": 600, "GBP": 500},
+            pricing_annual={"INR": 499000, "USD": 6000, "EUR": 6000, "GBP": 5000},
         ),
         Plan.PRO.value: PlanConfig(
             id=Plan.PRO.value,
@@ -545,8 +556,8 @@ class SubscriptionEngine:
                 Resource.MARKETPLACE_PUBLISHED.value: 5,
             },
             # ₹999 / month, ₹9,990 / year.
-            pricing={"INR": 99900},
-            pricing_annual={"INR": 999000},
+            pricing={"INR": 99900, "USD": 1200, "EUR": 1100, "GBP": 1000},
+            pricing_annual={"INR": 999000, "USD": 12000, "EUR": 11000, "GBP": 10000},
         ),
         Plan.ENTERPRISE.value: PlanConfig(
             # NOTE: id "enterprise" is the BUSINESS tier. See the module docstring.
@@ -611,8 +622,8 @@ class SubscriptionEngine:
                 Resource.MARKETPLACE_PUBLISHED.value: 15,
             },
             # ₹2,499 / month, ₹24,990 / year.
-            pricing={"INR": 249900},
-            pricing_annual={"INR": 2499000},
+            pricing={"INR": 249900, "USD": 3000, "EUR": 2800, "GBP": 2400},
+            pricing_annual={"INR": 2499000, "USD": 30000, "EUR": 28000, "GBP": 24000},
         ),
         Plan.SCALE.value: PlanConfig(
             id=Plan.SCALE.value,
