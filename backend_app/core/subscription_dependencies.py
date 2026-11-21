@@ -56,7 +56,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Mapping, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 
 from backend_app.core.cache import redis_manager
 from backend_app.core.dependencies import get_current_user, get_request_supabase
@@ -771,8 +771,23 @@ def quota_guard(resource: str, reserve: bool = False, name: Optional[str] = None
     async def _dependency(
         user: dict = Depends(get_current_user),
         supabase: Any = Depends(get_request_supabase),
+        request: Request = None,  # injected by FastAPI; last so direct callers keep (user, sb)
     ):
-        await enforce_quota(resource, user, supabase, reserve=reserve)
+        if request is None or not (reserve and resource in METERED_RESOURCES):
+            await enforce_quota(resource, user, supabase, reserve=reserve)
+            return True
+        # QUOTA-422-01. FastAPI runs this dependency BEFORE it validates the request body, so a
+        # malformed body used to be refused with a 422 after a unit had already been reserved:
+        # the user paid quota for a run that never started. The reservation is recorded on the
+        # request, and ``main.validation_exception_handler`` hands it back on a 422.
+        key = f"{resource}:{user['id']}:{uuid.uuid4().hex}"
+        await enforce_quota(resource, user, supabase, reserve=True, idempotency_key=key)
+        pending = getattr(request.state, "quota_reservations", None)
+        if pending is None:
+            pending = []
+            request.state.quota_reservations = pending
+        pending.append({"resource": resource, "user_id": user["id"], "key": key,
+                        "supabase": supabase})
         return True
 
     _dependency.__name__ = name or f"check_{resource}_quota"
@@ -1252,3 +1267,24 @@ async def get_user_entitlements(
     # instead of an invented zero.
     entitlements.usage_unavailable = unavailable
     return entitlements
+
+
+async def release_unstarted_reservations(request: Any) -> int:
+    """QUOTA-422-01: return every quota unit this request reserved. Only for a request refused
+    before its handler ran (a 422 from body validation), so no compute was spent. Never raises:
+    a failed release must not turn the user's 422 into a 500."""
+    state = getattr(request, "state", None)
+    pending = getattr(state, "quota_reservations", None) or []
+    released = 0
+    while pending:
+        item = pending.pop()
+        try:
+            await usage_ledger.release(
+                item["resource"], item["user_id"], supabase=item.get("supabase"),
+                idempotency_key=item["key"],
+            )
+            released += 1
+        except Exception as exc:  # pragma: no cover - logged, never raised
+            logger.warning("Could not release the %s reservation for a 422: %s",
+                           item.get("resource"), exc)
+    return released

@@ -26,9 +26,9 @@
     },
     "values": {
       "currency": "USD",
-      "free_margin": 68.33,
-      "margin_ratio": 9.76,
-      "risk_score": 14
+      "free_margin": 78.48,
+      "margin_ratio": 21.52,
+      "risk_score": 21
     }
   },
   "requirement": "25.5",
@@ -196,5 +196,6 @@
       "status": "WARNING"
     }
   },
-  "subject": "backend_app/routers/risk.py::get_risk_status (lines 300-311), get_margin_health (lines 355-360)"
+  "subject": "backend_app/routers/risk.py::get_risk_status (lines 300-311), get_margin_health (lines 355-360)",
+  "_baseline_note_margin01": "MARGIN-01 (2026-11-21): margin-health now reports the capital-utilisation guard's own figure (open-position notional / total equity = 21.52% for the known account) instead of locked_balance / total_equity (9.76%), which a filled position does not move. Keys and types unchanged."
 }

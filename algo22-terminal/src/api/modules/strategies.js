@@ -7,6 +7,18 @@ import { get, post, put, del } from '../../apiClient';
 
 /** Five minutes: long enough for a large synchronous backtest, short enough to still fail. */
 export const BACKTEST_EXECUTE_TIMEOUT_MS = 300000;
+/**
+ * BT-504-01: an error shaped like the API client's (`status`, `data.detail`), so the page's
+ * `runFailureMessage` reads a failed or timed-out run the same way it reads a refusal.
+ */
+const backtestRunError = (message, status, detail) => {
+  const err = new Error(message);
+  err.status = status;
+  err.data = { detail };
+  return err;
+};
+/** BT-504-01: how often a started backtest's result is polled. */
+export const BACKTEST_POLL_INTERVAL_MS = 2000;
 
 /**
  * @typedef {Object} StrategyNode
@@ -571,15 +583,40 @@ export const strategiesApi = {
    * @param {BacktestExecuteBody} body
    * @returns {Promise<BacktestExecuteResponse>}
    */
-  executeBacktest: (strategyId, body) =>
-    post(
-      `/api/strategy-operations/strategies/${encodeURIComponent(strategyId)}/backtests/execute`,
-      body,
-      // A backtest runs synchronously and a multi-year, short-interval run takes longer than the
-      // client's 30 s default. Giving up early reported "could not be run" while the server went on
-      // to finish (or fail) the run, so the trader saw an error that was not the outcome.
-      { timeout: BACKTEST_EXECUTE_TIMEOUT_MS },
-    ),
+  executeBacktest: async (strategyId, body, { pollIntervalMs = BACKTEST_POLL_INTERVAL_MS } = {}) => {
+    // BT-504-01. The synchronous `.../execute` answer was cut at the load balancer's 60 s idle
+    // timeout, so a long window showed a 504 for a run that went on to finish. The run is now
+    // STARTED (202 + the `strategy_backtests` id) and its full execute-shaped result is
+    // collected from `.../backtests/{id}/result`, which answers `status: "running"` until it
+    // is done. Refusals that precede the run (ownership, archive, quota, a bad body) still come
+    // back from `start` itself as the same errors `execute` raised.
+    const sid = encodeURIComponent(strategyId);
+    const started = await post(`/api/strategy-operations/strategies/${sid}/backtests/start`, body);
+    const backtestId = started?.backtest_id;
+    if (!backtestId) return started;
+    const deadline = Date.now() + BACKTEST_EXECUTE_TIMEOUT_MS;
+    for (;;) {
+      const result = await get(
+        `/api/strategy-operations/strategies/${sid}/backtests/${encodeURIComponent(backtestId)}/result`,
+        { cache: false },
+      );
+      const status = result?.status;
+      if (status && status !== 'running') {
+        if (status === 'failed' && result.error && !result.saved_row) {
+          throw backtestRunError(
+            (result.error && result.error.message) || 'The backtest could not be run.',
+            result.status_code || 422, result.error,
+          );
+        }
+        return result;
+      }
+      if (Date.now() > deadline) {
+        const still = 'The backtest is still running. It will appear in Saved Backtest History when it finishes.';
+        throw backtestRunError(still, 504, { message: still });
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+    }
+  },
 
   /**
    * The caller's own persisted backtest runs, newest first (task 17.2).

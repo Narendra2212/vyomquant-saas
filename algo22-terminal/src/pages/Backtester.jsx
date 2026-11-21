@@ -412,7 +412,7 @@ const CAPITAL_FORM = Object.freeze([
     scale: "percent",
     min: 0,
     max: 100,
-    hint: "Of the account, per position. This is the position-sizing control.",
+    hint: "Saved with the run, but not simulated yet (BT-RISK-01): sizing comes from the strategy's own position size.",
   }),
   Object.freeze({
     id: "bt-max-drawdown",
@@ -422,7 +422,7 @@ const CAPITAL_FORM = Object.freeze([
     scale: "percent",
     min: 0,
     max: 100,
-    hint: "The decline at which the run's risk engine stops opening positions.",
+    hint: "Saved with the run, but not enforced during the simulation yet (BT-RISK-01).",
   }),
   Object.freeze({
     id: "bt-daily-loss-limit",
@@ -432,7 +432,7 @@ const CAPITAL_FORM = Object.freeze([
     scale: "percent",
     min: 0,
     max: 100,
-    hint: "The loss in one simulated day at which trading halts for that day.",
+    hint: "Saved with the run, but not enforced during the simulation yet (BT-RISK-01).",
   }),
   Object.freeze({
     id: "bt-slippage",
@@ -465,7 +465,7 @@ const CAPITAL_FORM = Object.freeze([
     min: 0,
     max: 100,
     advanced: true,
-    hint: "The quoted spread the simulator crosses.",
+    hint: "Saved with the run, but not modelled by the simulator yet (BT-RISK-01); slippage and commission are.",
   }),
 ]);
 
@@ -1713,10 +1713,11 @@ export default function Backtester({ strategy: strategyProp, onBack: onBackProp 
     }
 
     try {
-      // Synchronous: the endpoint creates the `strategy_backtests` row, runs, writes the
-      // metrics back, and answers with the persisted result. There is no job id to poll.
+      // Started asynchronously and collected when done (BT-504-01): `executeBacktest` polls
+      // the run's result so a long window no longer hits the 60 s gateway timeout.
       const data = await endpoints.strategies.executeBacktest(strategy.id, payload);
-      setResults(mapBacktestExecutionToUI(data));
+      // BT-504-01: a run whose full result has expired is answered with its saved row.
+      setResults(mapBacktestExecutionToUI(data?.saved_row ? savedRunAsExecution(data.saved_row) : data));
       setRunState(RUN_LIFECYCLE.COMPLETED);
 
       // Task 17.2: the response's `backtest_id` names a row the endpoint has already created

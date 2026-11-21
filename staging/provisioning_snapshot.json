@@ -26679,6 +26679,11 @@
       "step1"
     ],
     [
+      "migrations/082_adv01_pin_function_search_path.sql",
+      "0e64f6a088702ede9322cead99913f4a8bba524a16ee9b66ec0bc566d76bfd5d",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"

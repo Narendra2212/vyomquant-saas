@@ -90,6 +90,24 @@ async def _get_data_engine(user, vault, exchange_id: str) -> DataEngine:
         return DataEngine(exchange)
 
 
+#: TF-500-01: the candle intervals the venues this route serves accept. Anything else used
+#: to reach the exchange client and come back as a 500; it is the caller's input, so 422.
+CANDLE_TIMEFRAMES = frozenset({
+    "1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h",
+    "1d", "3d", "1w", "1M",
+})
+
+
+def _require_timeframe(timeframe: str) -> str:
+    if timeframe not in CANDLE_TIMEFRAMES:
+        raise HTTPException(status_code=422, detail={
+            "error": "INVALID_TIMEFRAME",
+            "message": f"Unsupported timeframe {timeframe!r}. Use one of: "
+                       + ", ".join(sorted(CANDLE_TIMEFRAMES, key=lambda t: (t[-1], len(t), t))) + ".",
+        })
+    return timeframe
+
+
 @router.get("/candles/{symbol}/{timeframe}")
 @limiter.limit("60/minute")  # API-11: previously unlimited
 async def get_candles(
@@ -101,6 +119,7 @@ async def get_candles(
     user: dict = Depends(get_current_user),
     vault=Depends(get_vault),
 ):
+    _require_timeframe(timeframe)
     symbol = unquote(symbol).replace("-", "/")
     de = await _get_data_engine(user, vault, exchange)
     return await de.fetch_historical_ohlcv(symbol, timeframe, limit)
@@ -324,6 +343,7 @@ async def get_historical_data(
     user: dict = Depends(get_current_user),
     vault=Depends(get_vault),
 ):
+    _require_timeframe(timeframe)
     symbol = unquote(symbol).replace("-", "/")
     de = await _get_data_engine(user, vault, exchange)
     # limit defaults to 1000 since start_date/end_date is not supported directly in de.fetch_historical_ohlcv

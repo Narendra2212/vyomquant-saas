@@ -1330,6 +1330,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     The validation error details list is preserved in the ``details`` field.
     """
     from backend_app.core.schemas import create_api_error_response
+    # QUOTA-422-01: a request refused here never reached its handler; give back any metered
+    # quota its guard reserved before the body was validated.
+    from backend_app.core.subscription_dependencies import release_unstarted_reservations
+    await release_unstarted_reservations(request)
     body = create_api_error_response(
         status_code=422,
         detail_or_msg=exc.errors(),  # list of {loc, msg, type} dicts

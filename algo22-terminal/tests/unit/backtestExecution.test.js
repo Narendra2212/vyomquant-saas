@@ -72,8 +72,15 @@ beforeEach(() => {
 });
 
 describe('strategiesApi.executeBacktest', () => {
-  it('posts the version and the window to the canonical execute endpoint', async () => {
-    mockClient.post.mockResolvedValue(executeResponse());
+  // BT-504-01: the run is STARTED (202 + id) and its full result collected from
+  // `.../backtests/{id}/result`, because the synchronous `execute` answer was cut at the
+  // load balancer's 60 s idle timeout.
+  const START = '/api/strategy-operations/strategies/s-1/backtests/start';
+  const RESULT = '/api/strategy-operations/strategies/s-1/backtests/bt-1/result';
+
+  it('starts the version and the window on the canonical start endpoint', async () => {
+    mockClient.post.mockResolvedValue({ backtest_id: 'bt-1', status: 'running' });
+    mockClient.get.mockResolvedValue(executeResponse());
 
     await strategiesApi.executeBacktest('s-1', {
       version_id: 'v-1',
@@ -84,41 +91,64 @@ describe('strategiesApi.executeBacktest', () => {
 
     expect(mockClient.post).toHaveBeenCalledTimes(1);
     const [url, body] = mockClient.post.mock.calls[0];
-
-    expect(url).toBe('/api/strategy-operations/strategies/s-1/backtests/execute');
+    expect(url).toBe(START);
     expect(body.version_id).toBe('v-1');
-    // The legacy job-queue payload's keys, none of which this endpoint accepts.
     for (const forbidden of ['dag', 'strategies', 'symbols', 'timeframe', 'exchange']) {
       expect(body).not.toHaveProperty(forbidden);
     }
   });
 
-  it('waits longer than the 30 s default, because the run is synchronous', async () => {
-    mockClient.post.mockResolvedValue(executeResponse());
-    await strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' });
-    const [, , config] = mockClient.post.mock.calls[0];
-    expect(config?.timeout).toBeGreaterThan(30000);
+  it('polls the result, uncached, until the run is no longer running', async () => {
+    mockClient.post.mockResolvedValue({ backtest_id: 'bt-1', status: 'running' });
+    mockClient.get
+      .mockResolvedValueOnce({ backtest_id: 'bt-1', status: 'running' })
+      .mockResolvedValueOnce(executeResponse());
+
+    const data = await strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' },
+      { pollIntervalMs: 0 });
+
+    expect(mockClient.get).toHaveBeenCalledTimes(2);
+    expect(mockClient.get.mock.calls[0][0]).toBe(RESULT);
+    expect(mockClient.get.mock.calls[0][1]).toEqual({ cache: false });
+    expect(data.backtest_id).toBe('bt-1');
+    expect(data.results.total_return_pct).toBe(12.5);
   });
 
   it('encodes the strategy id rather than interpolating it raw', async () => {
-    mockClient.post.mockResolvedValue(executeResponse());
+    mockClient.post.mockResolvedValue({ backtest_id: 'bt-1', status: 'running' });
+    mockClient.get.mockResolvedValue(executeResponse());
 
     await strategiesApi.executeBacktest('a/b?c', { start_date: 'x', end_date: 'y' });
 
     expect(mockClient.post.mock.calls[0][0]).toBe(
-      '/api/strategy-operations/strategies/a%2Fb%3Fc/backtests/execute',
+      '/api/strategy-operations/strategies/a%2Fb%3Fc/backtests/start',
     );
   });
 
-  it('returns the whole response, with nothing to poll', async () => {
-    mockClient.post.mockResolvedValue(executeResponse());
+  it("a failed run surfaces the server's own refusal", async () => {
+    mockClient.post.mockResolvedValue({ backtest_id: 'bt-1', status: 'running' });
+    mockClient.get.mockResolvedValue({
+      backtest_id: 'bt-1', status: 'failed', status_code: 422,
+      error: { error: 'BACKTEST_DATA_INSUFFICIENT', message: 'Too little data in this window.' },
+    });
 
-    const data = await strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' });
+    await expect(strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' }))
+      .rejects.toMatchObject({ status: 422, data: { detail: { message: 'Too little data in this window.' } } });
+  });
 
-    expect(data.backtest_id).toBe('bt-1');
-    expect(data.results.total_return_pct).toBe(12.5);
-    expect(data).not.toHaveProperty('job_id');
+  it('a refusal before the run starts is raised by start itself', async () => {
+    const refusal = Object.assign(new Error('archived'), { status: 409 });
+    mockClient.post.mockRejectedValue(refusal);
+    await expect(strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' }))
+      .rejects.toBe(refusal);
     expect(mockClient.get).not.toHaveBeenCalled();
+  });
+
+  it('an expired result is answered with the saved row for the page to map', async () => {
+    mockClient.post.mockResolvedValue({ backtest_id: 'bt-1', status: 'running' });
+    mockClient.get.mockResolvedValue({ backtest_id: 'bt-1', status: 'completed', saved_row: { id: 'bt-1' } });
+    const data = await strategiesApi.executeBacktest('s-1', { start_date: 'x', end_date: 'y' });
+    expect(data.saved_row.id).toBe('bt-1');
   });
 });
 

@@ -144,6 +144,9 @@ class PricingService:
             # pivot here is what let a client believe the published price was a dollar figure.
             "base_currency": PRICE_BASE_CURRENCY,
             "fx_rate": fx_result.rate,
+            # FX-META-01: `fx_rate` is quoted from the rate table's pivot (USD), not from
+            # `base_currency` (the INR price list), so state which one it is.
+            "fx_rate_base": FXService.BASE_CURRENCY,
             "fx_rate_timestamp": fx_result.timestamp,
             "currency_source": currency_source,
             "checkout_currency": checkout_curr,
@@ -291,6 +294,7 @@ class PricingService:
             "currency_symbol": pricing_context["currency_symbol"],
             "base_currency": pricing_context["base_currency"],
             "fx_rate": pricing_context["fx_rate"],
+            "fx_rate_base": pricing_context.get("fx_rate_base", FXService.BASE_CURRENCY),
             "fx_rate_timestamp": pricing_context["fx_rate_timestamp"],
             "currency_source": pricing_context["currency_source"],
             "checkout_currency": pricing_context["checkout_currency"],
