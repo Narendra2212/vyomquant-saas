@@ -41,6 +41,8 @@ PAPER_SIG = (
 GUARDED = {
     "create_referral_code_for_user": "uuid",
     "create_referral_payout_request": "uuid, numeric, text, jsonb",
+    # REF-CCY-01 (081): the per-currency payout request, callable by `authenticated`.
+    "create_referral_payout_request_ccy": "uuid, numeric, text, text, jsonb",
     "paper_apply_fill_atomic": PAPER_SIG,
 }
 

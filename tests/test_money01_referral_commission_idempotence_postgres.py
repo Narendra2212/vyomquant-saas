@@ -123,7 +123,7 @@ def _commission_count(conn, payment_id):
 def _wallet_pending(conn, referrer):
     return conn.execute(
         text(
-            "SELECT coalesce(pending_balance_usd, 0) FROM public.referral_wallets "
+            "SELECT coalesce(approved_balance, 0) FROM public.referral_wallets "
             " WHERE user_id = :u"
         ),
         {"u": referrer},
@@ -183,7 +183,9 @@ def test_installed_function_carries_the_atomic_guard(engine):
             text(
                 "SELECT pg_get_functiondef(p.oid) "
                 "  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-                " WHERE n.nspname='public' AND p.proname='process_referral_commission'"
+                # REF-CCY-01 (081): process_referral_commission delegates to the one
+                # accrual path, record_referral_obligation, which carries the guard.
+                " WHERE n.nspname='public' AND p.proname='record_referral_obligation'"
             )
         ).scalar()
     assert "ON CONFLICT (payment_id)" in body, (
@@ -512,7 +514,7 @@ def test_two_concurrent_workers_cannot_both_credit(engine):
             )
             commission_rows = cur.fetchone()[0]
             cur.execute(
-                "SELECT coalesce(pending_balance_usd, 0) FROM public.referral_wallets "
+                "SELECT coalesce(approved_balance, 0) FROM public.referral_wallets "
                 " WHERE user_id = %s",
                 (referrer,),
             )

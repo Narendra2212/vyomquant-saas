@@ -626,6 +626,10 @@ export default function Profile() {
   const activeReferrals = reported(referralBody, FIELD.activeReferralCount);
   const pendingEarnings = reported(referralBody, FIELD.pendingEarningsUsd);
   const lifetimeEarnings = reported(referralBody, FIELD.lifetimeEarningsUsd);
+  // REF-CCY-01: earnings are held per currency (a commission is earned in the currency the
+  // referred customer paid in) and are never summed across currencies. `balances` is absent
+  // only from a backend that predates it; then the USD scalars above are shown as before.
+  const referralBalances = Array.isArray(referralBody?.balances) ? referralBody.balances : null;
 
   /** The three most recent audit rows, each field resolved once against its declaration. */
   const auditRows = useMemo(() => {
@@ -1303,22 +1307,51 @@ export default function Profile() {
                 format="integer"
                 tier={3}
               />
-              <Metric
-                label={FIELD.pendingEarningsUsd.label}
-                value={pendingEarnings}
-                format="currency"
-                precision={2}
-                unit="USD"
-                tier={3}
-              />
-              <Metric
-                label={FIELD.lifetimeEarningsUsd.label}
-                value={lifetimeEarnings}
-                format="currency"
-                precision={2}
-                unit="USD"
-                tier={3}
-              />
+              {referralBalances === null ? (
+                <>
+                  <Metric
+                    label={FIELD.pendingEarningsUsd.label}
+                    value={pendingEarnings}
+                    format="currency"
+                    precision={2}
+                    unit="USD"
+                    tier={3}
+                  />
+                  <Metric
+                    label={FIELD.lifetimeEarningsUsd.label}
+                    value={lifetimeEarnings}
+                    format="currency"
+                    precision={2}
+                    unit="USD"
+                    tier={3}
+                  />
+                </>
+              ) : referralBalances.length === 0 ? (
+                <p className="col-span-2 self-center text-small text-content-secondary">
+                  No commissions yet
+                </p>
+              ) : (
+                referralBalances.map((b) => (
+                  <React.Fragment key={b.currency}>
+                    <Metric
+                      label={`Available (${b.currency})`}
+                      value={b.approved}
+                      format="currency"
+                      precision={2}
+                      unit={b.currency}
+                      tier={3}
+                    />
+                    <Metric
+                      label={`Lifetime (${b.currency})`}
+                      value={b.lifetime}
+                      format="currency"
+                      precision={2}
+                      unit={b.currency}
+                      tier={3}
+                    />
+                  </React.Fragment>
+                ))
+              )}
             </div>
           </Panel>
         </div>

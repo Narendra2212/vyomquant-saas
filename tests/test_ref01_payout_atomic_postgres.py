@@ -69,7 +69,7 @@ def referral_user():
             cur.execute(
                 "INSERT INTO public.referral_wallets (user_id, approved_balance_usd) "
                 "VALUES (%s, 100.00) "
-                "ON CONFLICT (user_id) DO UPDATE SET approved_balance_usd = 100.00",
+                "ON CONFLICT (user_id, currency) DO UPDATE SET approved_balance_usd = 100.00",
                 (user_id,),
             )
     finally:

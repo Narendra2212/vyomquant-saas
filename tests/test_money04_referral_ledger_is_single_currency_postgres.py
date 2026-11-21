@@ -178,7 +178,8 @@ def _commission_rows(cur, payment_id):
 
 def _wallet(cur, referrer):
     cur.execute(
-        "SELECT currency, coalesce(pending_balance_usd, 0) "
+        # REF-CCY-01: a commission is credited as APPROVED (withdrawable) at once.
+        "SELECT currency, coalesce(approved_balance, 0) "
         "  FROM public.referral_wallets WHERE user_id = %s",
         (referrer,),
     )
@@ -241,15 +242,12 @@ def test_a_check_constraint_pins_the_currency(engine, table):
 
     assert rows, f"public.{table} has a currency column but nothing constrains it"
     definitions = " ".join(r.def_ if hasattr(r, "def_") else r[1] for r in rows)
-    assert "USD" in definitions, (
-        f"the currency constraint(s) on {table} do not mention USD: {definitions}"
-    )
-    # Deliberately NOT a multi-currency IN-list. Permitting INR with no defined
-    # conversion is how MONEY-04 was reported in the first place.
-    assert "INR" not in definitions.upper(), (
-        f"the currency constraint on {table} admits INR: {definitions}. This ledger "
-        f"performs no FX and has no defined rate, so admitting a second currency without "
-        f"deciding how balances are denominated reopens MONEY-04."
+    # REF-CCY-01 (081, owner decision 2026-11-21): the ledger is multi-currency and
+    # every amount is stored in the currency it was paid in, so no FX is ever applied.
+    # What stays pinned is that the column holds a well-formed ISO 4217 code.
+    assert "^[A-Z]{3}$" in definitions, (
+        f"the currency constraint(s) on {table} no longer require an ISO 4217 code: "
+        f"{definitions}"
     )
 
 
@@ -284,19 +282,20 @@ def test_every_money_column_is_exact_not_binary_float(engine, table):
 # ══════════════════════════════════════════════════════════════════════════
 
 
-def test_an_explicit_non_usd_payout_is_refused_by_the_database(pair):
-    """The PostgREST-written table, refused at the server.
-
-    `backend_app/routers/referral.py:770-779` inserts here from application code. A
-    future caller that passes a currency is refused rather than silently recorded.
-    """
+def test_a_payout_with_a_malformed_currency_is_refused_by_the_database(pair):
+    """REF-CCY-01: an INR payout is legitimate now; a malformed currency code is not."""
     conn = pair["conn"]
     with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO public.referral_payouts (user_id, amount, payout_method, currency) "
+            "VALUES (%s, %s, 'bank', 'INR') RETURNING currency, amount",
+            (pair["referrer"], "500.00"),
+        )
+        assert cur.fetchone() == ("INR", Decimal("500.00"))
         with pytest.raises(psycopg2.errors.CheckViolation) as exc:
             cur.execute(
-                "INSERT INTO public.referral_payouts "
-                "(user_id, amount_usd, payout_method, currency) "
-                "VALUES (%s, %s, 'bank', 'INR')",
+                "INSERT INTO public.referral_payouts (user_id, amount, payout_method, currency) "
+                "VALUES (%s, %s, 'bank', 'rupees')",
                 (pair["referrer"], "500.00"),
             )
         assert "currency" in str(exc.value).lower()
@@ -360,7 +359,7 @@ def test_an_update_cannot_relabel_a_stored_amount(engine, pair, table):
         elif table == "referral_wallets":
             cur.execute(
                 "INSERT INTO public.referral_wallets (user_id) VALUES (%s) "
-                "ON CONFLICT (user_id) DO NOTHING",
+                "ON CONFLICT (user_id, currency) DO NOTHING",
                 (referrer,),
             )
             where = ("user_id = %s", (referrer,))
@@ -378,7 +377,9 @@ def test_an_update_cannot_relabel_a_stored_amount(engine, pair, table):
             f"pass vacuously"
         )
 
-        with pytest.raises(psycopg2.errors.CheckViolation):
+        # REF-CCY-01: the shape CHECK admits INR, so the trigger 081 adds is what
+        # refuses relabelling an amount that was stored in another currency.
+        with pytest.raises(psycopg2.Error, match="currency cannot be changed"):
             cur.execute(
                 f'UPDATE public."{table}" SET currency = \'INR\' WHERE {where[0]}', where[1]
             )
@@ -645,11 +646,20 @@ def test_re_applying_027_changes_nothing():
     Applied inside a savepoint and rolled back, so the test leaves the database as it
     found it.
     """
-    sql = MIGRATION.read_text(encoding="utf-8")
-    body = sql.replace("BEGIN;", "", 1)
-    index = body.rfind("COMMIT;")
-    assert index != -1, "027 no longer ends with COMMIT; the replay harness assumed it did"
-    body = body[:index]
+    def _unwrapped(path):
+        sql = path.read_text(encoding="utf-8")
+        body = sql.replace("BEGIN;", "", 1)
+        index = body.rfind("COMMIT;")
+        assert index != -1, f"{path.name} no longer ends with COMMIT; the replay harness assumed it did"
+        return body[:index]
+
+    # REF-CCY-01: on a database where 081 has been applied, 027 alone would re-add the
+    # USD-only CHECK that 081 deliberately replaced. A re-provision never re-applies an
+    # applied file (provision_database.py refuses a changed checksum and skips a recorded
+    # one), so the replay that matters is the ORDERED set: 027 and then 081.
+    body = _unwrapped(MIGRATION)
+    if (MIGRATION.parent / "081_ref_multicurrency_ledger.sql").exists():
+        body += "\n" + _unwrapped(MIGRATION.parent / "081_ref_multicurrency_ledger.sql")
 
     conn = psycopg2.connect(TEST_DATABASE_URL, connect_timeout=10)
     try:

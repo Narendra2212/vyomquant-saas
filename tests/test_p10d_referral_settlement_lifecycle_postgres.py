@@ -51,6 +51,8 @@ import os
 import pathlib
 import uuid
 
+import re
+
 import pytest
 
 TEST_DATABASE_URL = os.environ.get("AERORA_TEST_DATABASE_URL", "")
@@ -145,15 +147,23 @@ def test_no_installed_routine_writes_a_referral_settlement_state(conn):
         low = (src or "").lower()
         # `reverse_*` legitimately mentions 'paid' in its predicate (it reverses a paid
         # commission); it is a reversal, not a settlement, so it is excluded by name.
-        if name.startswith("reverse_"):
+        if name.startswith(("reverse_", "referral_reverse_")):
+            continue
+        # REF-CCY-01 (081): the USD mirror trigger copies columns, it settles nothing.
+        if name == "referral_wallets_mirror_usd":
             continue
         if "settled_at" in low or "'settled'" in low or "'completed'" in low \
-                or "approved_balance_usd =" in low:
+                or re.search(r"approved_balance(_usd)?\s*=\s*(public\.referral_wallets\.)?approved_balance", low):
             # SEC-DEF-01 (migration 078) moved user-callable bodies to `<name>__impl` behind
             # a same-name caller-checking wrapper; the body is the same settler.
             settlers.append(name[: -len("__impl")] if name.endswith("__impl") else name)
 
-    known_ref01_settlers = {"create_referral_payout_request", "settle_referral_payout"}
+    # REF-CCY-01 (081): the payout request moved into the per-currency
+    # create_referral_payout_request_ccy (the USD entry point delegates to it), and
+    # referral_credit_wallet is the accrual credit -- commissions are approved at once.
+    known_ref01_settlers = {
+        "create_referral_payout_request_ccy", "settle_referral_payout", "referral_credit_wallet",
+    }
     unexpected = sorted(set(settlers) - known_ref01_settlers)
     assert unexpected == [], (
         f"a referral settlement writer exists that is neither of REF-01's two known "
@@ -187,29 +197,28 @@ def test_no_installed_routine_writes_a_referral_settlement_state(conn):
     )
 
 
-def test_the_approved_balance_has_no_writer_so_payouts_cannot_be_requested(conn):
-    """The user-visible consequence, pinned at the database level.
+def test_the_approval_rule_commissions_are_approved_only_through_the_accrual_credit(conn):
+    """REPLACES the gap this file used to pin ("nothing writes approved_balance_usd, so no
+    payout can ever be requested"), exactly as that test asked to be replaced once
+    commissions were auto-approved.
 
-    `process_referral_commission` credits `pending_balance_usd`. Nothing promotes it to
-    `approved_balance_usd`, which is the only column `POST /referral/payouts` will spend.
+    REF-CCY-01 (081, owner decision 2026-11-21): the platform is non-refundable and every
+    payout is settled by an operator, so a commission is APPROVED when it accrues. The rule
+    pinned here: the only thing that credits a withdrawable balance is
+    referral_credit_wallet, called by the one accrual path, record_referral_obligation.
     """
     cur = conn.cursor()
     cur.execute(
-        "select prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
-        "where n.nspname = 'public' and p.proname = 'process_referral_commission'"
+        "select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+        "where n.nspname = 'public' and p.proname in "
+        "('referral_credit_wallet', 'record_referral_obligation', 'process_referral_commission')"
     )
-    row = cur.fetchone()
-    assert row is not None, "process_referral_commission is not installed"
-    src = row[0].lower()
-
-    assert "pending_balance_usd" in src, (
-        "the installed commission function no longer credits pending_balance_usd"
-    )
-    assert "approved_balance_usd = " not in src.replace("approved_balance_usd =\n", ""), (
-        "the commission function now writes approved_balance_usd directly. If commissions "
-        "are auto-approved, the approval step is no longer a gap and this test should be "
-        "replaced by one asserting the approval RULES."
-    )
+    src = {name: (body or "").lower() for name, body in cur.fetchall()}
+    assert "approved_balance" in src["referral_credit_wallet"]
+    assert "referral_credit_wallet" in src["record_referral_obligation"]
+    assert "referral_credit_wallet" not in src["process_referral_commission"], (
+        "the USD entry point credits a wallet itself instead of going through the one "
+        "accrual path")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
