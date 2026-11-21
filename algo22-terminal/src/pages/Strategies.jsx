@@ -2436,7 +2436,7 @@ export default function Strategies() {
       >
         <div className="flex min-w-0 flex-col gap-3">
           <p className="font-mono text-micro text-content-secondary">
-            Ownership, subscription state and available actions as returned by the server
+            Strategies you own or subscribe to, and what you can do with each
           </p>
 
           {/* Loading (Requirement 12.8). `ds/LoadingState` owns §11.1's single

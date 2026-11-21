@@ -2728,7 +2728,7 @@ export default function PaperTrading() {
               <>
                 {/* ── controls ───────────────────────────────────────────────────── */}
                 <Card className="mb-4" style={{ background: token.surface.raised, borderColor: token.line.default }}>
-        <SectionHeader level={3} title="Session controls" subtitle="Strategy, simulated capital, market, timeframe and the five session operations" />
+        <SectionHeader level={3} title="Session controls" subtitle="Pick a strategy and simulated capital, then start a practice session" />
 
         <PanelBody
           state={selectionState}
@@ -2868,10 +2868,7 @@ export default function PaperTrading() {
                   color: capitalError ? statusToken('loss').fg : token.content.muted,
                 }}
               >
-                {capitalError
-                  || (capitalPreview.ok
-                    ? `Sent as ${formatCount(capitalPreview.minor)} minor units — an exact whole number, never a rounded float.`
-                    : '')}
+                {capitalError || ''}
               </div>
             </div>
           </div>

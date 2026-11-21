@@ -770,7 +770,7 @@ export default function RiskSettings() {
       <PageHeader
         title="Risk Management"
         // fontSize: 13 → --text-body (sentence), set by the primitive.
-        subtitle="Configure risk parameters and institutional safety guards"
+        subtitle="Loss limits and automatic safety guards for your trading"
         actions={
           <>
             <CommandButton

@@ -790,9 +790,8 @@ const STRATEGIES_FIELDS = [
     endpoint: STRATEGIES_ENDPOINT,
     verdict: VERDICT.UNAVAILABLE,
     absence: ABSENCE.UNREPORTED,
-    reason: 'The strategies list does not report an execution environment. A strategy reaches '
-      + 'paper or live through a deployment, and the deployment record is a separate read this '
-      + 'page does not make.',
+    reason: 'Paper or live is chosen when you deploy a strategy. See Paper Trading and Live '
+      + 'Trading for where each one is running.',
     documentedIn: STRATEGIES_MODULE,
     note: 'Not one of Requirement 4.1\'s ten columns — it is declared because §7.2\'s layout '
       + 'sketch draws an `[Environment ▾]` control in the filter row, and `_LIST_COLUMNS` '

@@ -2099,7 +2099,7 @@ export default function Backtester({ strategy: strategyProp, onBack: onBackProp 
                   label="Strategy"
                   required
                   placeholder="Choose a strategy…"
-                  hint="Owned strategies, as the server lists them."
+                  hint="Your saved strategies."
                   value={selectedId}
                   options={strategyOptions}
                   onChange={(event) => {
@@ -2191,9 +2191,8 @@ export default function Backtester({ strategy: strategyProp, onBack: onBackProp 
             <Panel title="Market & data" data-region="market">
               <div className="flex min-w-0 flex-col gap-3">
                 <p className="text-small text-content-secondary" data-market-scope="data-check">
-                  These two scope the data check below. They are not sent with the run: the
-                  execute endpoint accepts no market and no interval, because both are the
-                  version&apos;s own DATA block.
+                  Used to check how much market data is available for your window. The run
+                  itself always uses the market and interval saved in the strategy.
                 </p>
 
                 <div className="flex min-w-0 flex-col gap-1">

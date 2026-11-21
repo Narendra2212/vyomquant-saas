@@ -1713,8 +1713,15 @@ function StrategyCell({ value, observed }) {
   const version = observed?.version ?? null;
   const name = observed?.strategyName ?? null;
   return (
-    <span className={name === null ? 'font-mono' : undefined} title={value}>
-      {name ?? value}
+    <span title={value}>
+      {/* UX: a signal whose strategy is no longer in the caller's list (deleted or archived)
+          used to show the full 36-character id. The full id stays in the tooltip. */}
+      {name ?? (
+        <span className="text-content-secondary">
+          {'Removed strategy '}
+          <span className="font-mono">{value.slice(0, 8)}</span>
+        </span>
+      )}
       {version === null ? null : (
         <span className="text-content-secondary">{` v${version}`}</span>
       )}
