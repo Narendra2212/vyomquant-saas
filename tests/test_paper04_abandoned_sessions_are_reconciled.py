@@ -827,3 +827,36 @@ def test_the_requirement_gives_the_real_reason_resume_is_refused():
     assert "17.9" in clause, "the real obstacle -- the skipped bars -- is not named"
     low = clause.lower()
     assert "discontinuous" in low or "skipped bars" in low
+
+
+def test_the_repository_calls_run_off_the_event_loop_thread():
+    """LOOP-STALL-05: both calls are synchronous supabase-py HTTP; on the loop they froze it
+    (production 2026-11-21, "blocked >2s at paper_repository.py in
+    list_stale_running_sessions")."""
+    import threading
+
+    seen = {}
+
+    class _ThreadRecordingRepo(_FakeRepo):
+        def list_stale_running_sessions(self, supabase, *, stale_before):
+            seen["read"] = threading.get_ident()
+            return super().list_stale_running_sessions(supabase, stale_before=stale_before)
+
+        def transition_session_state(self, supabase, **kwargs):
+            seen["write"] = threading.get_ident()
+            return super().transition_session_state(supabase, **kwargs)
+
+    import backend_app.backend.paper.paper_session_service as module
+
+    original = module.repo
+    module.repo = _ThreadRecordingRepo([_row()])
+    try:
+        async def _go():
+            seen["loop"] = threading.get_ident()
+            return await svc.reconcile_orphaned_sessions(object(), now=NOW)
+        asyncio.run(_go())
+    finally:
+        module.repo = original
+
+    assert seen["read"] != seen["loop"]
+    assert seen["write"] != seen["loop"]
