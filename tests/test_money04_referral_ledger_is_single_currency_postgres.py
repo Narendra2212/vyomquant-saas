@@ -577,35 +577,33 @@ def test_the_constraint_cannot_catch_a_mislabelled_amount(pair):
     )
 
 
-def test_the_razorpay_branch_still_refuses_rather_than_credits():
-    """The code evidence for closing MONEY-04, beside the database evidence.
+def test_the_razorpay_branch_accrues_in_inr_and_never_as_dollars():
+    """The code evidence that MONEY-04 stays closed under REF-CCY-01 (081).
 
-    `tests/test_money02_billing_amount_precision.py` owns the AST-level invariant (exactly
-    one credit call site, in `stripe_webhook`). This asserts the complementary fact in the
-    file that closes the finding: the Razorpay branch carries an explicit, auditable
-    refusal naming the payment, so a skipped commission is recoverable rather than lost.
+    MONEY-04 was an INR amount handed to a USD-only function and recorded as dollars --
+    an ~83x overstatement. The USD-only skip that closed it was itself superseded by the
+    owner's 2026-11-21 decision to support every payment currency. What must remain true:
+    the Razorpay branch never calls the USD entry point, and it accrues through the
+    currency-aware recorder naming INR explicitly, with everything needed to settle it.
     """
     billing = _REPO_ROOT / "backend_app" / "routers" / "billing.py"
     source = billing.read_text(encoding="utf-8", errors="replace")
 
-    assert "MONEY-04" in source, (
-        "the MONEY-04 refusal block has been removed from routers/billing.py. If the "
-        "Razorpay branch now credits referral commissions, the ~83x overstatement is back "
-        "and this finding is not closed."
-    )
-    marker = "referral commission SKIPPED for Razorpay"
-    assert marker in source, (
-        f"the explicit refusal log ({marker!r}) is gone. Without it a skipped Razorpay "
-        f"commission leaves no auditable trace at all."
-    )
-    # The refusal must name enough to settle the payment by hand.
-    block_start = source.index(marker)
-    block = source[block_start : block_start + 1200]
-    for field in ("payment", "user", "plan"):
+    assert 'rpc("process_referral_commission"' not in source, (
+        "billing.py calls the USD-only commission RPC again; an INR amount passed there is "
+        "the ~83x MONEY-04 overstatement")
+    assert "referral commission SKIPPED for Razorpay" not in source, (
+        "the USD-only skip is back; no Razorpay referral would ever earn")
+
+    block_start = source.index('reason_code="PAYMENT_CAPTURED"')
+    block = source[max(0, block_start - 900): block_start + 300]
+    assert "_record_referral_obligation(" in block
+    assert 'currency="INR"' in block, (
+        "the Razorpay accrual no longer names its currency; an amount without its "
+        "currency is how MONEY-04 happened")
+    for field in ("payment_id", "user_id", "subscription_tier"):
         assert field in block, (
-            f"the refusal log does not name {field!r}, so a manual settlement could not "
-            f"identify which payment to settle"
-        )
+            f"the accrual does not pass {field!r}, so the commission could not be settled")
 
 
 # ══════════════════════════════════════════════════════════════════════════
