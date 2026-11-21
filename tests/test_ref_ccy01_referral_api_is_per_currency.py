@@ -58,13 +58,18 @@ def test_a_usd_payout_record_keeps_its_amount_usd():
 
 from tests.test_referral_payout_debit_is_compensated_on_insert_failure import (  # noqa: E402
     USER_ID, harness)  # noqa: F401  (fixture)
+# The harness installs its dependency overrides on the app object ITS module imported. Post
+# to that same object: a test elsewhere (test_cors_configuration) reloads backend_app.main,
+# after which a fresh `from backend_app.main import app` is a different app with no overrides.
+from tests.test_referral_payout_debit_is_compensated_on_insert_failure import (  # noqa: E402
+    app as _harness_app)
 
 
 def _post(body):
     from fastapi.testclient import TestClient
 
-    from backend_app.main import app
-    return TestClient(app, raise_server_exceptions=False).post("/api/referral/payouts", json=body)
+    return TestClient(_harness_app, raise_server_exceptions=False).post(
+        "/api/referral/payouts", json=body)
 
 
 def test_an_inr_payout_draws_on_the_inr_wallet(harness):
