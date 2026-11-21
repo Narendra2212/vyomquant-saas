@@ -482,12 +482,13 @@ def test_razorpay_branch_does_not_call_the_commission_rpc():
     )
 
 
-def test_razorpay_skip_is_logged_loudly_with_settlement_facts():
-    """A silent omission of money owed would be its own defect.
+def test_razorpay_accrues_the_commission_in_inr_with_the_settlement_facts():
+    """REF-CCY-01 (081, owner decision 2026-11-21) replaced MONEY-04's skip with an accrual.
 
-    Scoped to `razorpay_webhook`'s own source range via AST line numbers rather than by
-    slicing on a text marker -- see the note in
-    `test_razorpay_branch_does_not_call_the_commission_rpc`.
+    The Razorpay branch no longer skips the commission: it records the accrual through
+    `_record_referral_obligation`, IN INR (the unit payment_amount is converted in), with
+    every fact needed to settle it. Scoped to `razorpay_webhook`'s own source range via
+    AST line numbers, as before.
     """
     source = _billing_source()
     lines = source.splitlines()
@@ -496,11 +497,13 @@ def test_razorpay_skip_is_logged_loudly_with_settlement_facts():
     _name, start, end = scope[0]
     section = "\n".join(lines[start - 1:end])
 
-    assert "MONEY-04: referral commission SKIPPED" in section
-    assert "logger.error" in section, "the skip must be an error, not a debug line"
+    assert "MONEY-04: referral commission SKIPPED" not in section, (
+        "the USD-only skip is back; every Razorpay referral would earn nothing again")
+    assert 'reason_code="PAYMENT_CAPTURED"' in section
+    assert 'currency="INR"' in section
     for fact in ("payment_id", "payment_amount", "user_id", "item_key"):
         assert fact in section, (
-            f"the skip log omits {fact}; the omission must be settleable from the log."
+            f"the accrual omits {fact}; the commission must be settleable from its row."
         )
 
 
@@ -524,8 +527,10 @@ def test_an_unreadable_amount_blocks_the_obligation_but_not_the_entitlement():
         "`None > 0` raises TypeError in Python 3, inside a handler that has already "
         "granted the entitlement for a captured payment."
     )
-    # And the skip is still loud, so an unrecordable obligation is not a silent one.
-    assert "MONEY-04: referral commission SKIPPED" in source
+    # And an unreadable INR amount is still loud, so an unrecordable commission is not a
+    # silent one (REF-CCY-01 replaced the USD-only skip; this guard is what remains).
+    assert "MONEY-02: no referral commission issued for Razorpay" in source
+    assert "elif payment_amount > 0:" in source
 
 
 # ── 4. negative control: the detectors actually fire ────────────────────────

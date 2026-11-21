@@ -123,12 +123,117 @@ def _get_service_client():
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# REF-CCY-01: PER-CURRENCY LEDGER READS
+# ═══════════════════════════════════════════════════════════════════════════
+# Migration 081 gives every referrer one wallet row PER CURRENCY and stores commission and
+# payout amounts in the currency they were paid in. Nothing here converts or sums across
+# currencies.
+
+#: Smallest payout per currency, in that currency's major unit. A product policy, not a
+#: database invariant. A currency not listed falls back to DEFAULT_MIN_PAYOUT units.
+MIN_PAYOUT_BY_CURRENCY = {"USD": 10, "EUR": 10, "GBP": 10, "INR": 500}
+DEFAULT_MIN_PAYOUT = 10
+
+_WALLET_FIELDS = (
+    ("pending", "pending_balance"),
+    ("approved", "approved_balance"),
+    ("paid", "paid_balance"),
+    ("lifetime", "lifetime_earnings"),
+)
+
+
+def _num(value) -> float:
+    return float(value) if value is not None else 0.0
+
+
+def _wallet_balances(rows) -> list:
+    """``[{currency, pending, approved, paid, lifetime}, ...]``, one per wallet row.
+
+    Reads the neutral 081 columns, falling back to the *_usd columns for a row written
+    before 081 (which can only be a USD row).
+    """
+    out = []
+    for row in rows or []:
+        entry = {"currency": str(row.get("currency") or "USD").upper()}
+        for key, column in _WALLET_FIELDS:
+            value = row.get(column)
+            if value is None:
+                value = row.get(f"{column}_usd")
+            entry[key] = _num(value)
+        out.append(entry)
+    return sorted(out, key=lambda e: e["currency"])
+
+
+def _usd_scalars(balances: list) -> dict:
+    """The legacy scalar fields: the USD wallet only, never a cross-currency sum."""
+    usd = next((b for b in balances if b["currency"] == "USD"), None) or {}
+    return {
+        "pending_earnings": usd.get("pending", 0.0),
+        "approved_earnings": usd.get("approved", 0.0),
+        "paid_earnings": usd.get("paid", 0.0),
+        "lifetime_earnings": usd.get("lifetime", 0.0),
+    }
+
+
+def _commission_record(c: dict) -> "CommissionRecord":
+    currency = str(c.get("currency") or "USD").upper()
+    payment = c.get("payment_amount")
+    commission = c.get("commission_amount")
+    if payment is None:
+        payment = c.get("payment_amount_usd")
+    if commission is None:
+        commission = c.get("commission_amount_usd")
+    return CommissionRecord(
+        id=c["id"],
+        referred_user_id=c["referred_id"],
+        payment_id=c["payment_id"],
+        subscription_tier=c["subscription_tier"],
+        currency=currency,
+        payment_amount=_num(payment),
+        commission_amount=_num(commission),
+        payment_amount_usd=_num(payment) if currency == "USD" else None,
+        commission_amount_usd=_num(commission) if currency == "USD" else None,
+        status=c["status"],
+        created_at=c["created_at"],
+        paid_at=c.get("paid_at"),
+        reversal_reason=c.get("reversal_reason"),
+    )
+
+
+def _payout_record(p: dict) -> "PayoutRecord":
+    currency = str(p.get("currency") or "USD").upper()
+    amount = p.get("amount")
+    if amount is None:
+        amount = p.get("amount_usd")
+    return PayoutRecord(
+        id=p["id"],
+        currency=currency,
+        amount=_num(amount),
+        amount_usd=_num(amount) if currency == "USD" else None,
+        status=p["status"],
+        # Phase 10: the provisioned column is `payout_method`; prefer it and fall back to
+        # `payment_method` for any legacy row written under the other migration's shape.
+        payment_method=p.get("payout_method") or p.get("payment_method"),
+        created_at=p["created_at"],
+        approved_at=p.get("approved_at"),
+        paid_at=p.get("paid_at"),
+        rejection_reason=p.get("rejection_reason"),
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # PYDANTIC MODELS
 # ═══════════════════════════════════════════════════════════════════════════
 
 
 class ReferralProfileResponse(BaseModel):
-    """Referral profile information"""
+    """Referral profile information.
+
+    REF-CCY-01: ``balances`` holds one entry per currency the referrer has earned in
+    (``{currency, pending, approved, paid, lifetime}``); amounts in different currencies are
+    never summed. The four scalar ``*_earnings`` fields are the USD wallet only, kept for
+    clients that predate multi-currency.
+    """
     referral_code: str
     referral_link: str
     total_referrals: int
@@ -137,6 +242,7 @@ class ReferralProfileResponse(BaseModel):
     approved_earnings: float
     paid_earnings: float
     lifetime_earnings: float
+    balances: list = []
 
 
 class ReferralStatsResponse(BaseModel):
@@ -151,6 +257,7 @@ class ReferralStatsResponse(BaseModel):
     lifetime_earnings: float
     commission_history: list
     payout_history: list
+    balances: list = []
 
 
 class CommissionRecord(BaseModel):
@@ -159,8 +266,12 @@ class CommissionRecord(BaseModel):
     referred_user_id: str
     payment_id: str
     subscription_tier: str
-    payment_amount_usd: float
-    commission_amount_usd: float
+    # REF-CCY-01: amounts are in ``currency``; the *_usd fields are set only for USD rows.
+    currency: str = "USD"
+    payment_amount: float = 0.0
+    commission_amount: float = 0.0
+    payment_amount_usd: Optional[float] = None
+    commission_amount_usd: Optional[float] = None
     status: str
     created_at: str
     paid_at: Optional[str] = None
@@ -170,7 +281,9 @@ class CommissionRecord(BaseModel):
 class PayoutRecord(BaseModel):
     """Single payout record"""
     id: str
-    amount_usd: float
+    currency: str = "USD"
+    amount: float = 0.0
+    amount_usd: Optional[float] = None  # set only for USD payouts
     status: str
     payment_method: Optional[str] = None
     created_at: str
@@ -180,13 +293,21 @@ class PayoutRecord(BaseModel):
 
 
 class CreatePayoutRequest(BaseModel):
-    """Request to create a payout"""
-    amount_usd: float = Field(..., gt=0)
+    """Request to create a payout.
+
+    REF-CCY-01: name the wallet with ``currency`` (ISO 4217) and the sum with ``amount``.
+    ``amount_usd`` is the pre-multi-currency field and means ``amount`` in USD.
+    """
+    amount: Optional[float] = Field(None, gt=0)
+    amount_usd: Optional[float] = Field(None, gt=0)
+    currency: str = Field("USD", pattern="^[A-Za-z]{3}$")
     payment_method: str = Field(..., pattern="^(bank_transfer|paypal|upi)$")
     payment_details: dict = Field(..., description="Payment method specific details")
 
-    @validator("amount_usd", pre=True)
+    @validator("amount", "amount_usd", pre=True)
     def validate_amount(cls, v):
+        if v is None:
+            return None
         if isinstance(v, bool) or not isinstance(v, (int, float, Decimal, str)):
             raise ValueError("Amount must be a number")
         try:
@@ -348,17 +469,11 @@ async def get_referral_profile(
             return_exceptions=True
         )
 
-        wallet = (wallet_resp.data[0] if wallet_resp and hasattr(wallet_resp, "data") and wallet_resp.data else {
-            "pending_balance_usd": 0,
-            "approved_balance_usd": 0,
-            "paid_balance_usd": 0,
-            "lifetime_earnings_usd": 0
-        }) if not isinstance(wallet_resp, Exception) else {
-            "pending_balance_usd": 0,
-            "approved_balance_usd": 0,
-            "paid_balance_usd": 0,
-            "lifetime_earnings_usd": 0
-        }
+        # REF-CCY-01: one wallet row per currency.
+        wallet_rows = (
+            (wallet_resp.data or []) if wallet_resp is not None and hasattr(wallet_resp, "data") else []
+        ) if not isinstance(wallet_resp, Exception) else []
+        balances = _wallet_balances(wallet_rows)
         
         relationships = (relationships_resp.data or [] if relationships_resp and hasattr(relationships_resp, "data") else []) if not isinstance(relationships_resp, Exception) else []
         
@@ -372,10 +487,8 @@ async def get_referral_profile(
             referral_link=_get_referral_link(referral_code),
             total_referrals=total_referrals,
             active_referrals=active_referrals,
-            pending_earnings=float(wallet.get("pending_balance_usd", 0)),
-            approved_earnings=float(wallet.get("approved_balance_usd", 0)),
-            paid_earnings=float(wallet.get("paid_balance_usd", 0)),
-            lifetime_earnings=float(wallet.get("lifetime_earnings_usd", 0))
+            **_usd_scalars(balances),
+            balances=balances,
         )
         
     except HTTPException:
@@ -472,17 +585,11 @@ async def get_referral_stats(
             return_exceptions=True
         )
 
-        wallet = (wallet_resp.data[0] if wallet_resp and hasattr(wallet_resp, "data") and wallet_resp.data else {
-            "pending_balance_usd": 0,
-            "approved_balance_usd": 0,
-            "paid_balance_usd": 0,
-            "lifetime_earnings_usd": 0
-        }) if not isinstance(wallet_resp, Exception) else {
-            "pending_balance_usd": 0,
-            "approved_balance_usd": 0,
-            "paid_balance_usd": 0,
-            "lifetime_earnings_usd": 0
-        }
+        # REF-CCY-01: one wallet row per currency.
+        wallet_rows = (
+            (wallet_resp.data or []) if wallet_resp is not None and hasattr(wallet_resp, "data") else []
+        ) if not isinstance(wallet_resp, Exception) else []
+        balances = _wallet_balances(wallet_rows)
 
         relationships = (relationships_resp.data or [] if relationships_resp and hasattr(relationships_resp, "data") else []) if not isinstance(relationships_resp, Exception) else []
 
@@ -490,49 +597,18 @@ async def get_referral_stats(
         active_referrals = sum(1 for r in relationships if r.get("status") == "active")
 
         commission_raw = (commissions_resp.data or [] if commissions_resp and hasattr(commissions_resp, "data") else []) if not isinstance(commissions_resp, Exception) else []
-        commission_history = [
-            CommissionRecord(
-                id=c["id"],
-                referred_user_id=c["referred_id"],
-                payment_id=c["payment_id"],
-                subscription_tier=c["subscription_tier"],
-                payment_amount_usd=float(c["payment_amount_usd"]),
-                commission_amount_usd=float(c["commission_amount_usd"]),
-                status=c["status"],
-                created_at=c["created_at"],
-                paid_at=c.get("paid_at"),
-                reversal_reason=c.get("reversal_reason")
-            )
-            for c in commission_raw
-        ]
+        commission_history = [_commission_record(c) for c in commission_raw]
 
         payout_raw = (payouts_resp.data or [] if payouts_resp and hasattr(payouts_resp, "data") else []) if not isinstance(payouts_resp, Exception) else []
-        payout_history = [
-            PayoutRecord(
-                id=p["id"],
-                amount_usd=float(p["amount_usd"]),
-                status=p["status"],
-                # Phase 10: the provisioned column is `payout_method`; prefer it and fall
-                # back to `payment_method` for any legacy row written under the other
-                # migration's shape. The response field stays `payment_method`.
-                payment_method=p.get("payout_method") or p.get("payment_method"),
-                created_at=p["created_at"],
-                approved_at=p.get("approved_at"),
-                paid_at=p.get("paid_at"),
-                rejection_reason=p.get("rejection_reason")
-            )
-            for p in payout_raw
-        ]
+        payout_history = [_payout_record(p) for p in payout_raw]
 
         return ReferralStatsResponse(
             referral_code=referral_code,
             referral_link=_get_referral_link(referral_code),
             total_referrals=total_referrals,
             active_referrals=active_referrals,
-            pending_earnings=float(wallet.get("pending_balance_usd", 0)),
-            approved_earnings=float(wallet.get("approved_balance_usd", 0)),
-            paid_earnings=float(wallet.get("paid_balance_usd", 0)),
-            lifetime_earnings=float(wallet.get("lifetime_earnings_usd", 0)),
+            **_usd_scalars(balances),
+            balances=balances,
             commission_history=commission_history,
             payout_history=payout_history
         )
@@ -599,21 +675,7 @@ async def get_commission_history(
             # history endpoints answered 500 for every user.
             resp = await resp
         
-        commissions = [
-            CommissionRecord(
-                id=c["id"],
-                referred_user_id=c["referred_id"],
-                payment_id=c["payment_id"],
-                subscription_tier=c["subscription_tier"],
-                payment_amount_usd=float(c["payment_amount_usd"]),
-                commission_amount_usd=float(c["commission_amount_usd"]),
-                status=c["status"],
-                created_at=c["created_at"],
-                paid_at=c.get("paid_at"),
-                reversal_reason=c.get("reversal_reason")
-            )
-            for c in resp.data or []
-        ]
+        commissions = [_commission_record(c) for c in resp.data or []]
         
         return {
             "commissions": commissions,
@@ -658,21 +720,7 @@ async def get_payout_history(
             # history endpoints answered 500 for every user.
             resp = await resp
         
-        payouts = [
-            PayoutRecord(
-                id=p["id"],
-                amount_usd=float(p["amount_usd"]),
-                status=p["status"],
-                # Phase 10: prefer the provisioned `payout_method` column; fall back to
-                # `payment_method` for legacy rows. Response field stays `payment_method`.
-                payment_method=p.get("payout_method") or p.get("payment_method"),
-                created_at=p["created_at"],
-                approved_at=p.get("approved_at"),
-                paid_at=p.get("paid_at"),
-                rejection_reason=p.get("rejection_reason")
-            )
-            for p in resp.data or []
-        ]
+        payouts = [_payout_record(p) for p in resp.data or []]
         
         return {
             "payouts": payouts,
@@ -849,18 +897,35 @@ async def create_payout_request(
                 detail="A payout request is currently being processed. Please wait."
             )
 
-        # Validate minimum payout amount (e.g., $10). A product policy, not a database
-        # invariant, so it stays here rather than in the RPC.
-        if payout_request.amount_usd < 10:
+        # REF-CCY-01: a payout is drawn from ONE currency's wallet, in that currency.
+        # `amount_usd` is the pre-multi-currency spelling of `amount` with currency USD.
+        currency = (payout_request.currency or "USD").upper()
+        amount = payout_request.amount
+        if amount is None and payout_request.amount_usd is not None:
+            if currency != "USD":
+                raise HTTPException(
+                    status_code=400,
+                    detail="amount_usd can only be used for a USD payout; send amount instead.",
+                )
+            amount = payout_request.amount_usd
+        if amount is None:
+            raise HTTPException(status_code=400, detail="amount is required")
+
+        # Minimum payout per currency. A product policy, not a database invariant, so it
+        # stays here rather than in the RPC.
+        minimum = MIN_PAYOUT_BY_CURRENCY.get(currency, DEFAULT_MIN_PAYOUT)
+        if amount < minimum:
             raise HTTPException(
                 status_code=400,
-                detail="Minimum payout amount is $10"
+                detail=f"Minimum payout amount is {minimum} {currency}",
             )
 
         try:
-            rpc_resp = supabase.rpc("create_referral_payout_request", {
+            rpc_resp = supabase.rpc("create_referral_payout_request_ccy", {
                 "p_user_id": user_id,
-                "p_amount_usd": payout_request.amount_usd,
+                # A decimal STRING, so the exact value reaches the numeric column.
+                "p_amount": str(Decimal(str(amount))),
+                "p_currency": currency,
                 "p_payout_method": payout_request.payment_method,
                 "p_payout_details": payout_request.payment_details or {},
             }).execute()
@@ -871,11 +936,11 @@ async def create_payout_request(
             if code == "RF001":
                 raise HTTPException(
                     status_code=400,
-                    detail="Insufficient approved balance for this payout.",
+                    detail=f"Insufficient approved {currency} balance for this payout.",
                 ) from rpc_err
             if code == "RF002":
                 raise HTTPException(
-                    status_code=404, detail="Referral wallet not found"
+                    status_code=404, detail=f"No {currency} referral wallet found"
                 ) from rpc_err
             if code == "RF003":
                 raise HTTPException(
@@ -889,16 +954,18 @@ async def create_payout_request(
         payout = getattr(rpc_resp, "data", None)
         if not payout:
             logger.error(
-                "create_referral_payout_request for user %s returned no row", user_id
+                "create_referral_payout_request_ccy for user %s returned no row", user_id
             )
             raise HTTPException(status_code=500, detail="Failed to create payout request")
 
-        logger.info(f"Payout request created for user {user_id}, amount: ${payout_request.amount_usd}")
+        logger.info(f"Payout request created for user {user_id}, amount: {amount} {currency}")
 
         return {
             "status": "success",
             "payout_id": payout["id"],
-            "amount_usd": payout_request.amount_usd,
+            "currency": currency,
+            "amount": amount,
+            "amount_usd": amount if currency == "USD" else None,
         }
 
     except HTTPException:

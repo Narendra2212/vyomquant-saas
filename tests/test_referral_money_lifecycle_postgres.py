@@ -108,7 +108,7 @@ def referral_pair(engine):
         conn.execute(
             text(
                 "INSERT INTO public.referral_wallets (user_id) VALUES (:i) "
-                "ON CONFLICT (user_id) DO NOTHING"
+                "ON CONFLICT (user_id, currency) DO NOTHING"
             ),
             {"i": referrer},
         )
@@ -304,8 +304,11 @@ def test_balances_cannot_go_negative(engine, referral_pair):
 # ── the money lifecycle ──────────────────────────────────────────────────────
 
 
-def test_a_commission_credits_the_referrers_pending_balance(engine, referral_pair):
-    """``process_referral_commission`` -- the write path that failed outright before."""
+def test_a_commission_credits_the_referrers_approved_balance(engine, referral_pair):
+    """``process_referral_commission`` -- the write path that failed outright before.
+
+    REF-CCY-01 (081, owner decision 2026-11-21): commissions are approved when they accrue
+    (non-refundable platform; every payout is still settled by an operator)."""
     referrer, referred = referral_pair
     payment_id = f"pay_{uuid.uuid4().hex[:12]}"
 
@@ -324,14 +327,11 @@ def test_a_commission_credits_the_referrers_pending_balance(engine, referral_pai
         )
         after = _wallet(conn, referrer)
 
-    assert after["pending_balance_usd"] > before["pending_balance_usd"], (
-        f"pending_balance_usd did not move: {before} -> {after}. The commission was not "
-        f"credited."
+    assert after["approved_balance_usd"] - before["approved_balance_usd"] == Decimal("20.00"), (
+        f"approved_balance_usd did not move by the 20% commission: {before} -> {after}"
     )
-    assert after["lifetime_earnings_usd"] > before["lifetime_earnings_usd"]
-    # Nothing becomes immediately withdrawable: a fresh commission is pending, not
-    # approved. That ordering is what the payout endpoint's "approved" check relies on.
-    assert after["approved_balance_usd"] == before["approved_balance_usd"]
+    assert after["lifetime_earnings_usd"] - before["lifetime_earnings_usd"] == Decimal("20.00")
+    assert after["pending_balance_usd"] == before["pending_balance_usd"]
 
 
 def test_a_commission_can_be_reversed(engine, referral_pair):
@@ -356,8 +356,8 @@ def test_a_commission_can_be_reversed(engine, referral_pair):
         )
         reversed_ = _wallet(conn, referrer)
 
-    assert reversed_["pending_balance_usd"] < credited["pending_balance_usd"], (
-        f"the reversal did not reduce the pending balance: {credited} -> {reversed_}"
+    assert reversed_["approved_balance_usd"] < credited["approved_balance_usd"], (
+        f"the reversal did not reduce the approved balance: {credited} -> {reversed_}"
     )
     assert reversed_["lifetime_earnings_usd"] < credited["lifetime_earnings_usd"]
 
@@ -379,21 +379,9 @@ def test_an_approved_balance_is_readable_and_non_zero(engine, referral_pair):
             text("SELECT process_referral_commission(:r, :p, :t, :a)"),
             {"r": referred, "p": payment_id, "t": "pro", "a": Decimal("500.00")},
         )
-        pending = _wallet(conn, referrer)["pending_balance_usd"]
-        assert pending > 0
-
-        # Approval moves pending -> approved. Done directly because approval is an
-        # operator/scheduled action rather than part of the commission function.
-        conn.execute(
-            text(
-                "UPDATE public.referral_wallets "
-                "SET approved_balance_usd = approved_balance_usd + pending_balance_usd, "
-                "    pending_balance_usd = 0 "
-                "WHERE user_id = :i"
-            ),
-            {"i": referrer},
-        )
+        # REF-CCY-01: the commission function approves the balance itself.
         after = _wallet(conn, referrer)
+        pending = Decimal("100.00")   # 20% of 500.00
 
     assert after["approved_balance_usd"] == pending, (
         f"approved balance is {after['approved_balance_usd']}, expected {pending}"

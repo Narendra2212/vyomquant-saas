@@ -69,7 +69,8 @@ class _Rpc:
     def execute(self):
         self._log["rpc_calls"].append((self._name, dict(self._params)))
         mode = self._log["mode"]
-        if self._name == "create_referral_payout_request":
+        # REF-CCY-01: the handler calls the per-currency RPC.
+        if self._name == "create_referral_payout_request_ccy":
             if mode == "raise":
                 # What a failed RPC call actually surfaces: the client raises. The
                 # SQLSTATE here is deliberately NOT one of RF001-RF004, so the handler
@@ -188,9 +189,12 @@ def test_a_successful_payout_calls_the_atomic_rpc_exactly_once(harness):
 
     assert resp.status_code == 200, resp.text
     assert log["rpc_calls"] == [
-        ("create_referral_payout_request", {
+        # REF-CCY-01: a legacy `amount_usd` request is a USD payout through the
+        # per-currency RPC; the amount travels as an exact decimal string.
+        ("create_referral_payout_request_ccy", {
             "p_user_id": USER_ID,
-            "p_amount_usd": PAYOUT_AMOUNT,
+            "p_amount": "50.0",
+            "p_currency": "USD",
             "p_payout_method": "bank_transfer",
             "p_payout_details": {"account": "xxxx"},
         })

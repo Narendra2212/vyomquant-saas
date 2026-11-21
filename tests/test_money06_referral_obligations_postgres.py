@@ -514,12 +514,12 @@ def test_the_currency_column_is_not_pinned_to_usd():
 
 
 @pg_only
-def test_an_inr_obligation_is_recorded_in_inr_with_no_invented_commission(referral_pair):
-    """THE MONEY-06 CASE, end to end.
+def test_an_inr_obligation_earns_an_inr_commission_with_no_fx(referral_pair):
+    """THE MONEY-06 CASE, end to end, under REF-CCY-01 (081, owner decision 2026-11-21).
 
     An INR payment for a referred user produces a durable row stating the amount in INR,
-    naming the referrer, and leaving the commission NULL -- because stating it would
-    require an FX rate nobody has decided on.
+    naming the referrer, and a commission IN INR: 20% of what was paid, in what was paid.
+    No exchange rate is involved, which is why this is not the MONEY-04 overstatement.
     """
     payment_id = f"pay_p9_{uuid.uuid4().hex[:12]}"
     conn = _conn()
@@ -542,13 +542,12 @@ def test_an_inr_obligation_is_recorded_in_inr_with_no_invented_commission(referr
     assert referrer_id == referral_pair["referrer"], "the referrer was not attributed"
     assert amount == Decimal("4150.00")
     assert currency == "INR", "the amount was not recorded in the currency it was charged in"
-    assert commission is None, (
-        "a commission amount was computed for a non-USD obligation, which requires an FX "
-        "rate. That is the MONEY-04 overstatement in a new place."
+    assert commission == Decimal("830.00"), (
+        "the commission must be 20% of the INR amount, in INR -- never an FX-converted "
+        "figure"
     )
-    assert rate is None
-    assert status == "unresolved"
-    assert reason == "LEDGER_IS_USD_ONLY"
+    assert rate == Decimal("0.20")
+    assert status == "payable"
 
 
 @pg_only
@@ -1045,13 +1044,12 @@ def test_the_obligation_writer_is_not_reachable_by_a_browser_role():
 
 
 @pg_only
-def test_the_obligation_writer_touches_neither_ledger_table():
-    """What makes "atomic consistency with the ledger credit" vacuous rather than unproven.
+def test_the_obligation_writer_credits_the_ledger_in_one_transaction():
+    """REF-CCY-01 (081): record_referral_obligation is now THE accrual path.
 
-    An obligation row exists precisely WHEN no credit was made. The two are mutually
-    exclusive states of one payment, each produced by a single transaction, so there is
-    no cross-table consistency to coordinate. If this function ever wrote a commission or
-    a wallet balance, one payment would produce two economic records.
+    The obligation, the commission and the wallet credit are written by one function body,
+    so one transaction: a payment can never have an obligation without its credit, or a
+    credit without its obligation. Each write is guarded so a redelivery credits nothing.
     """
     conn = _conn()
     try:
@@ -1066,16 +1064,16 @@ def test_the_obligation_writer_touches_neither_ledger_table():
     finally:
         conn.close()
 
-    assert "referral_commissions" not in body
-    assert "referral_wallets" not in body
+    assert "referral_commissions" in body
+    assert "referral_credit_wallet" in body
     assert "ON CONFLICT (provider, provider_payment_id)" in body
+    assert "ON CONFLICT (payment_id)" in body
 
 
 @pg_only
-def test_the_two_paths_agree_on_the_rate():
-    """Both the commission function and the obligation function must owe the same amount
-    for the same payment. Each hardcodes 0.20 because there is no single source to read;
-    this is what stops them drifting."""
+def test_there_is_one_rate_in_one_accrual_path():
+    """REF-CCY-01 (081): process_referral_commission delegates to record_referral_obligation,
+    so the 0.20 rate lives in exactly one place and the two entry points cannot drift."""
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -1092,8 +1090,10 @@ def test_the_two_paths_agree_on_the_rate():
         conn.close()
 
     assert len(bodies) == 2, f"expected both functions, found {sorted(bodies)}"
-    for name, body in bodies.items():
-        assert "0.20" in body, f"{name} no longer carries the 0.20 flat rate"
+    assert "0.20" in bodies["record_referral_obligation"]
+    assert "record_referral_obligation" in bodies["process_referral_commission"]
+    assert "0.20" not in bodies["process_referral_commission"], (
+        "a second copy of the rate reappeared in the USD entry point")
 
 
 def test_the_postgres_requirement_is_explicit():

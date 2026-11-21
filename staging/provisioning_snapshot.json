@@ -9148,10 +9148,21 @@
     ],
     [
       "referral_commissions",
-      "commission_amount_usd",
+      "commission_amount",
       "numeric",
       "",
       "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_commissions",
+      "commission_amount_usd",
+      "numeric",
+      "",
+      "YES",
       "",
       "NO",
       "",
@@ -9203,6 +9214,17 @@
     ],
     [
       "referral_commissions",
+      "obligation_id",
+      "uuid",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_commissions",
       "paid_at",
       "timestamp with time zone",
       "",
@@ -9214,10 +9236,21 @@
     ],
     [
       "referral_commissions",
-      "payment_amount_usd",
+      "payment_amount",
       "numeric",
       "",
       "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_commissions",
+      "payment_amount_usd",
+      "numeric",
+      "",
+      "YES",
       "",
       "NO",
       "",
@@ -9511,10 +9544,21 @@
     ],
     [
       "referral_payouts",
-      "amount_usd",
+      "amount",
       "numeric",
       "",
       "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_payouts",
+      "amount_usd",
+      "numeric",
+      "",
+      "YES",
       "",
       "NO",
       "",
@@ -9819,6 +9863,17 @@
     ],
     [
       "referral_wallets",
+      "approved_balance",
+      "numeric",
+      "",
+      "NO",
+      "0",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_wallets",
       "approved_balance_usd",
       "numeric",
       "",
@@ -9874,11 +9929,33 @@
     ],
     [
       "referral_wallets",
+      "lifetime_earnings",
+      "numeric",
+      "",
+      "NO",
+      "0",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_wallets",
       "lifetime_earnings_usd",
       "numeric",
       "",
       "YES",
       "0.00",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_wallets",
+      "paid_balance",
+      "numeric",
+      "",
+      "NO",
+      "0",
       "NO",
       "",
       "NEVER"
@@ -9912,6 +9989,17 @@
       "50",
       "YES",
       "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "referral_wallets",
+      "pending_balance",
+      "numeric",
+      "",
+      "NO",
+      "0",
       "NO",
       "",
       "NEVER"
@@ -15582,6 +15670,16 @@
       true
     ],
     [
+      "create_referral_payout_request_ccy",
+      "p_user_id uuid, p_amount numeric, p_currency text, p_payout_method text, p_payout_details jsonb",
+      true
+    ],
+    [
+      "create_referral_payout_request_ccy__impl",
+      "p_user_id uuid, p_amount numeric, p_currency text, p_payout_method text, p_payout_details jsonb",
+      true
+    ],
+    [
       "crypt",
       "text, text",
       false
@@ -15907,6 +16005,31 @@
       true
     ],
     [
+      "referral_credit_wallet",
+      "p_user_id uuid, p_currency text, p_amount numeric",
+      true
+    ],
+    [
+      "referral_ledger_currency_is_immutable",
+      "",
+      false
+    ],
+    [
+      "referral_ledger_fill_neutral_amounts",
+      "",
+      false
+    ],
+    [
+      "referral_reverse_commission_for_payment",
+      "p_payment_id text, p_reason text",
+      true
+    ],
+    [
+      "referral_wallets_mirror_usd",
+      "",
+      false
+    ],
+    [
       "refuse_published_disclosure_change",
       "",
       false
@@ -15919,7 +16042,7 @@
     [
       "reverse_referral_commission",
       "p_payment_id character varying, p_reversal_reason text",
-      false
+      true
     ],
     [
       "reverse_referral_obligation",
@@ -17454,6 +17577,11 @@
       "CREATE UNIQUE INDEX uq_referral_commission_payment ON public.referral_commissions USING btree (payment_id) WHERE (payment_id IS NOT NULL)"
     ],
     [
+      "referral_commissions",
+      "uq_referral_commissions_obligation",
+      "CREATE UNIQUE INDEX uq_referral_commissions_obligation ON public.referral_commissions USING btree (obligation_id) WHERE (obligation_id IS NOT NULL)"
+    ],
+    [
       "referral_obligations",
       "idx_referral_obligations_currency",
       "CREATE INDEX idx_referral_obligations_currency ON public.referral_obligations USING btree (currency)"
@@ -17595,8 +17723,8 @@
     ],
     [
       "referral_wallets",
-      "uq_referral_wallets_user",
-      "CREATE UNIQUE INDEX uq_referral_wallets_user ON public.referral_wallets USING btree (user_id)"
+      "uq_referral_wallets_user_currency",
+      "CREATE UNIQUE INDEX uq_referral_wallets_user_currency ON public.referral_wallets USING btree (user_id, currency)"
     ],
     [
       "referrals",
@@ -26546,6 +26674,11 @@
       "step1"
     ],
     [
+      "migrations/081_ref_multicurrency_ledger.sql",
+      "35c1af719b577aae3e2f6e7079edb332cd28e2272296021f8fa9b20a338e738f",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -27847,9 +27980,39 @@
       "guard_profiles_platform_columns"
     ],
     [
+      "referral_commissions",
+      "trg_referral_commissions_currency_immutable",
+      "referral_ledger_currency_is_immutable"
+    ],
+    [
+      "referral_commissions",
+      "trg_referral_commissions_fill_amounts",
+      "referral_ledger_fill_neutral_amounts"
+    ],
+    [
+      "referral_payouts",
+      "trg_referral_payouts_currency_immutable",
+      "referral_ledger_currency_is_immutable"
+    ],
+    [
+      "referral_payouts",
+      "trg_referral_payouts_fill_amounts",
+      "referral_ledger_fill_neutral_amounts"
+    ],
+    [
       "referral_profiles",
       "trg_referral_profiles_updated_at",
       "update_referral_profiles_updated_at"
+    ],
+    [
+      "referral_wallets",
+      "trg_referral_wallets_currency_immutable",
+      "referral_ledger_currency_is_immutable"
+    ],
+    [
+      "referral_wallets",
+      "trg_referral_wallets_mirror_usd",
+      "referral_wallets_mirror_usd"
     ],
     [
       "risk_settings",
@@ -28618,9 +28781,9 @@
     ],
     [
       "referral_commissions",
-      "chk_referral_commissions_currency_usd",
+      "chk_referral_commissions_currency_iso",
       "c",
-      "CHECK ((currency = 'USD'::text))"
+      "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
     ],
     [
       "referral_commissions",
@@ -28678,9 +28841,15 @@
     ],
     [
       "referral_payouts",
-      "chk_referral_payouts_currency_usd",
+      "chk_referral_payouts_amount_positive",
       "c",
-      "CHECK ((currency = 'USD'::text))"
+      "CHECK ((amount > (0)::numeric))"
+    ],
+    [
+      "referral_payouts",
+      "chk_referral_payouts_currency_iso",
+      "c",
+      "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
     ],
     [
       "referral_payouts",
@@ -28732,15 +28901,21 @@
     ],
     [
       "referral_wallets",
-      "chk_referral_wallets_currency_usd",
+      "chk_referral_wallets_balances_non_negative",
       "c",
-      "CHECK ((currency = 'USD'::text))"
+      "CHECK (((pending_balance >= (0)::numeric) AND (approved_balance >= (0)::numeric) AND (paid_balance >= (0)::numeric) AND (lifetime_earnings >= (0)::numeric)))"
     ],
     [
       "referral_wallets",
-      "uq_referral_wallets_user",
+      "chk_referral_wallets_currency_iso",
+      "c",
+      "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
+    ],
+    [
+      "referral_wallets",
+      "uq_referral_wallets_user_currency",
       "u",
-      "UNIQUE (user_id)"
+      "UNIQUE (user_id, currency)"
     ],
     [
       "referrals",

@@ -921,10 +921,12 @@ async def _record_referral_obligation(
         }).execute()
         obligation_id = getattr(resp, "data", None)
         if obligation_id:
-            logger.warning(
-                "[BILLING] MONEY-06: referral commission NOT credited for %s payment %s "
-                "(%s %s, user %s); recorded as obligation %s with reason %s. This is a "
-                "durable payable, not a dropped commission.",
+            # REF-CCY-01: the obligation row is the accrual record. When the payer was
+            # referred, the commission was credited to the referrer's wallet in
+            # `currency` in the same transaction; when not, the row is 'refused'.
+            logger.info(
+                "[BILLING] REF-CCY-01: referral accrual recorded for %s payment %s "
+                "(%s %s, user %s) as obligation %s, reason %s.",
                 provider, payment_id, amount, currency, user_id, obligation_id,
                 reason_code,
             )
@@ -2830,33 +2832,23 @@ async def razorpay_webhook(
                     logger.debug(f"[BILLING] payment_succeeded notification error: {notif_err}")
 
                 # ══════════════════════════════════════════════════════════════
-                # MONEY-04: A RAZORPAY PAYMENT MUST NOT CREDIT AN "USD" COMMISSION
+                # REF-CCY-01: THE REFERRAL COMMISSION ACCRUES IN THE PAYMENT'S CURRENCY
                 # ══════════════════════════════════════════════════════════════
-                # This branch used to call `process_referral_commission` with the INR
-                # amount in the `p_payment_amount_usd` argument, carrying the comment
+                # MONEY-04 history: this branch once passed an INR amount to a function
+                # that recorded it as dollars (an ~83x overstatement), and then -- by way
+                # of a fix -- refused to credit anything, because the ledger was USD-only
+                # and converting needs an FX policy. Every payment on the platform is a
+                # Razorpay payment, so the result was that no referrer could ever earn.
                 #
-                #     "p_payment_amount_usd": payment_amount  # Note: This is INR, not USD
+                # Owner decision (2026-11-21): commissions are supported in every currency
+                # the platform accepts. Migration 081 makes the ledger currency-native: a
+                # commission is 20% of what was paid, IN WHAT WAS PAID, so no exchange rate
+                # is ever involved. record_referral_obligation now writes the obligation,
+                # the commission and the (referrer, currency) wallet credit in ONE
+                # transaction, guarded so a redelivered webhook credits nothing.
                 #
-                # `referral_commissions` has NO currency column — it has
-                # `payment_amount_usd` and `commission_amount_usd`, and the function
-                # computes a flat 20% of whatever it is handed. So an INR payment
-                # credited a commission roughly 83x larger than the real USD value, and
-                # the row recorded it as dollars. The defect was known and annotated;
-                # it was never fixed.
-                #
-                # WHY THIS REFUSES RATHER THAN CONVERTING. Converting would require
-                # choosing an FX policy — which rate, as of when, and who absorbs the
-                # drift between accrual and payout — and that is a product decision
-                # about money owed to a referrer, not something to infer in a webhook
-                # handler. `core/fx_service.py` exists, but reaching for it here would
-                # bake an unreviewed rate-at-time rule into the ledger.
-                #
-                # So the conservative correct action is to record NO commission rather
-                # than a knowingly wrong one. The entitlement is still granted, the
-                # invoice is still written in INR, and the omission is logged loudly
-                # with everything needed to settle it once the model supports a
-                # currency. Recorded in staging/REMEDIATION_REPORT.md as requiring a
-                # product decision before Razorpay referrals can be credited.
+                # A capture declared in another currency is accrued in that currency by
+                # the PROVIDER_CURRENCY_MISMATCH branch above.
                 if payment_amount is None:
                     logger.error(
                         "[BILLING] MONEY-02: no referral commission issued for Razorpay "
@@ -2864,52 +2856,21 @@ async def razorpay_webhook(
                         payment_id,
                     )
                 elif payment_amount > 0:
-                    logger.error(
-                        "[BILLING] MONEY-04: referral commission SKIPPED for Razorpay "
-                        "payment %s (amount %s INR, user %s, plan %s). "
-                        "referral_commissions stores USD only, so crediting an INR "
-                        "amount there would overstate the commission by the USD/INR "
-                        "rate. The obligation is now recorded durably in "
-                        "referral_obligations instead of only in this log line.",
-                        payment_id,
-                        payment_amount,
-                        user_id,
-                        item_key,
-                    )
-                    # ══════════════════════════════════════════════════════════
-                    # MONEY-06: THE OBLIGATION IS NOW A ROW, NOT ONLY A LOG LINE
-                    # ══════════════════════════════════════════════════════════
-                    # The refusal above is CORRECT and is kept exactly as it was -- an
-                    # INR amount must not be credited to a USD-only ledger, and
-                    # converting it would require choosing an FX rate, an as-of instant
-                    # and who absorbs the accrual-to-payout drift. That is a product
-                    # decision about a customer's money.
-                    #
-                    # What was wrong is that the refusal was the ONLY artefact. The
-                    # commission was genuinely owed, the facts needed to settle it were
-                    # printed once to a log, and nothing could query, age, reconcile or
-                    # pay it. `referral_obligations` records the amount in the currency
-                    # it was actually charged in, with the resolved referrer and a
-                    # machine-readable reason, under a real unique constraint on
-                    # (provider, provider_payment_id) so a redelivery cannot duplicate it.
-                    #
-                    # Note what is NOT done here: no `process_referral_commission` call,
-                    # no wallet credit, no conversion. The obligation and a credited
-                    # commission are mutually exclusive states of one payment, and 029's
-                    # postflight asserts the obligation writer touches neither ledger
-                    # table.
                     await _record_referral_obligation(
                         provider="razorpay",
                         payment_id=payment_id,
                         user_id=user_id,
                         amount=payment_amount,
+                        # INR because payment_amount above is converted with INR's
+                        # exponent. A capture in another currency was already accrued,
+                        # in ITS currency and scale, by the PROVIDER_CURRENCY_MISMATCH
+                        # branch; (provider, payment_id) is unique, so this is a no-op.
                         currency="INR",
                         subscription_tier=item_key,
-                        reason_code="LEDGER_IS_USD_ONLY",
+                        reason_code="PAYMENT_CAPTURED",
                         detail={
                             "handler": "razorpay_webhook",
                             "event": "payment.captured",
-                            "ledger_currency": "USD",
                         },
                     )
             except Exception as e:
