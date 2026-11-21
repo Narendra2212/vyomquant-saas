@@ -4809,7 +4809,12 @@ async def reconcile_orphaned_sessions(
     }
 
     try:
-        stale = repo.list_stale_running_sessions(supabase, stale_before=cutoff)
+        # LOOP-STALL-05: a synchronous supabase-py read; run it off the event loop
+        # (production 2026-11-21: "event loop blocked >2s at
+        # paper_repository.py:4221 in list_stale_running_sessions").
+        stale = await asyncio.to_thread(
+            repo.list_stale_running_sessions, supabase, stale_before=cutoff
+        )
     except Exception:  # noqa: BLE001 - see the docstring
         logger.warning(
             "[paper-session] PAPER-04 reconciliation could not read the stale RUNNING "
@@ -4838,7 +4843,8 @@ async def reconcile_orphaned_sessions(
             f"without a beat."
         )
         try:
-            repo.transition_session_state(
+            await asyncio.to_thread(  # LOOP-STALL-05: synchronous write, off the loop
+                repo.transition_session_state,
                 supabase,
                 user_id=user_id,
                 session_id=session_id,
