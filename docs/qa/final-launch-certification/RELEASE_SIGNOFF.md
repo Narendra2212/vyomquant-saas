@@ -113,3 +113,36 @@
 |---|---|---|---|
 | QA (audit) | Claude Code | **GO** (core platform). Marketplace live with M1 outstanding. P2/P3 accepted. | 2026-11-21 |
 | Platform owner | | | |
+
+---
+
+## Addendum 2 — 2026-11-21 (evening): open defects closed
+
+Every P2 and the actionable P3s from the table above are fixed in code, each with a regression
+test proven to fail without its fix. One extra defect, **COPILOT-01**, turned out to be larger
+than its P3 log entry: every Copilot route sent the whole user object as the bearer token, so
+Copilot history had **never** been saved in production (0 sessions, 0 messages).
+
+| ID | Was | Fix | Regression test |
+|---|---|---|---|
+| QUOTA-422-01 | P2 | The quota guard records its reservation on the request; the 422 handler gives it back | `test_quota422_invalid_body_returns_the_reservation.py` |
+| STRAT-QUOTA-01 | P2 | The restart sweep (every 60 s) and the boot resume refuse deployments past the plan's bot / paper limit; the longest-running bots keep their slots; an unreadable plan refuses nothing | `test_strat_quota01_restart_respects_the_bot_quota.py` |
+| MARGIN-01 | P2 | margin-health reports the guard's own utilisation (position notional / equity); account-health without telemetry reports the paper exposure | `test_margin01_health_agrees_with_the_guard.py` (baseline `risk_utilisation.json` re-recorded with a note) |
+| BT-504-01 | P2 | The Backtester starts runs asynchronously and polls `.../backtests/{id}/result`, which returns the full result (owner-keyed, 1 h) | `test_bt504_async_result_is_collectable.py`, `backtestExecution.test.js` |
+| BT-RISK-01 | P2 | The form no longer claims spread / risk per trade / max drawdown / daily loss limit are simulated; they are labelled "saved with the run, not simulated yet". Simulating them remains backlog | Frontend suite |
+| COPILOT-01 (was COPILOT-404-01) | **P1** | Routes pass the caller's access token | `test_copilot01_history_uses_the_callers_token.py` |
+| TF-500-01 | P3 | Unsupported timeframe → 422 `INVALID_TIMEFRAME`, before the exchange is called | `test_tf500_invalid_timeframe_is_a_422.py` |
+| FX-META-01 | P3 | `fx_rate_base: "USD"` states the rate's pivot | Pricing suites |
+| ADV-01 | P3 | Migration **082** pins `search_path` on the 36 flagged functions (needs owner approval to apply). Every elevated-rights function the advisor flagged was checked: each money or user-data one already verifies its caller (`sec_def01_assert_caller_is`) | `test_adv01_function_search_path_is_pinned_postgres.py` |
+| RK-08 | P3 | Already resolved: one label ("Daily Loss Limit") remains after the Portfolio page was removed | — |
+| IDOR-404-01 | P3 | **By design, not changed.** "Not yours" answers the same as "empty" (Requirement 20.2), so an id cannot be probed across tenants; no data leaks | — |
+
+### Still owner-side
+
+| Item | Why it is not done here |
+|---|---|
+| Deploy the frontend (06 Frontend Deploy → Run workflow on `main`) | It does not run on its own after a backend-only merge; production frontend is still the 2026-11-20 build |
+| Apply migration 082 | Production schema change; non-destructive, with a rollback |
+| Enable leaked-password protection | Supabase dashboard → Authentication → Passwords (no API for it here) |
+| M1 marketplace end to end | Needs an approved listing and a real paid subscription from a second identity |
+| PERF-01 | Cold-load latency; a performance pass, not a launch blocker |

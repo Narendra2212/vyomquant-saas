@@ -1118,6 +1118,17 @@ async def get_margin_health(user: dict = Depends(get_current_user)):
     # JSON stays ``{"margin_ratio": 9.76, "free_margin": 68.33, "risk_score": 14}``.
     margin_ratio = float(round((locked / total * 100), 2)) if total > 0 else 0.0
     free_margin = float(round((avail / total * 100), 2)) if total > 0 else 100.0
+
+    # MARGIN-01. The capital-utilisation GUARD measures open-position notional over equity
+    # (``get_capital_utilization_pct``), but this panel measured ``locked_balance`` -- which a
+    # filled paper position does not hold -- so it read ~0 % used / ~100 % free while the guard
+    # was refusing orders at 80 %. Report the guard's own figure whenever it can be measured;
+    # ``locked_balance`` remains only the fallback when it cannot.
+    utilization = paper_svc.get_capital_utilization_pct(uid, access_token=user.get("access_token"))
+    if utilization is not None:
+        used_pct = Decimal(str(utilization)) * 100
+        margin_ratio = float(round(used_pct, 2))
+        free_margin = float(round(max(Decimal(0), Decimal(100) - used_pct), 2))
     risk_score = min(100, int(margin_ratio * 0.8 + (100 - free_margin) * 0.2))
 
     return {
@@ -1163,8 +1174,25 @@ async def account_health(user: dict = Depends(get_current_user)):
         if result and result.get("dataset"):
             cols = [c["name"] for c in result["columns"]]
             return dict(zip(cols, result["dataset"][0]))
-        # No series for this user yet — a new account, not a failed read.
-        return {"current_drawdown_pct": 0.0, "daily_pnl_pct": 0.0, "total_exposure": 0.0}
+        # No telemetry series for this user yet. MARGIN-01: that is not "no exposure" -- a paper
+        # position the capital-utilisation guard is already counting used to show 0.0 here.
+        # Report the paper account's open notional (the guard's numerator) instead.
+        exposure = 0.0
+        try:
+            from backend_app.backend.paper_trading_service import get_paper_trading_service
+
+            svc = get_paper_trading_service()
+            token = user.get("access_token")
+            util = svc.get_capital_utilization_pct(str(user.get("id") or user.get("sub")),
+                                                   access_token=token)
+            if util:
+                acct = svc.get_or_create_account(str(user.get("id") or user.get("sub")),
+                                                 access_token=token)
+                equity = Decimal(str(acct.get("total_equity") or "0"))
+                exposure = float(round(Decimal(str(util)) * equity, 2))
+        except Exception as exc:  # noqa: BLE001 - the telemetry answer still stands
+            logger.debug("[RISK_ACCOUNT_HEALTH] paper exposure unavailable: %s", exc)
+        return {"current_drawdown_pct": 0.0, "daily_pnl_pct": 0.0, "total_exposure": exposure}
     except Exception as e:
         logger.error(
             "[RISK_ACCOUNT_HEALTH] telemetry read failed: "

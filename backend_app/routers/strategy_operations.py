@@ -11,6 +11,7 @@ A deployed Strategy IS the running trading bot.
 
 from datetime import datetime, timezone
 import gzip
+import json
 import inspect
 import logging
 import asyncio
@@ -1651,14 +1652,30 @@ async def start_backtest(request: Request,
 
         loop.call_soon_threadsafe(_resolve)
 
-    run = asyncio.ensure_future(
-        _execute_version_backtest(
-            strategy_id=strategy_id,
-            body=body,
-            user=user,
-            on_record_created=_announce,
-        )
-    )
+    async def _run_and_keep_result() -> Dict[str, Any]:
+        # BT-504-01: keep the FULL execute payload for the page to collect. The saved row
+        # alone lacks win rate, drawdown and the configuration disclosure the result view
+        # shows, so the browser could not use ``start`` without losing them.
+        try:
+            payload = await _execute_version_backtest(
+                strategy_id=strategy_id,
+                body=body,
+                user=user,
+                on_record_created=_announce,
+            )
+        except HTTPException as exc:
+            if row_exists.done():
+                await _keep_backtest_result(user["id"], row_exists.result(), {
+                    "backtest_id": row_exists.result(), "status": "failed",
+                    "error": exc.detail, "status_code": exc.status_code,
+                })
+            raise
+        bt_id = payload.get("backtest_id") or (row_exists.result() if row_exists.done() else None)
+        if bt_id:
+            await _keep_backtest_result(user["id"], str(bt_id), payload)
+        return payload
+
+    run = asyncio.ensure_future(_run_and_keep_result())
     # Referenced before anything can await, so the task cannot be collected in between.
     _RUNNING_BACKTESTS.add(run)
     run.add_done_callback(_retire_background_backtest)
@@ -1681,6 +1698,68 @@ async def start_backtest(request: Request,
         "backtest_id": payload.get("backtest_id"),
         "status": payload.get("status") or "completed",
     }
+
+
+#: BT-504-01: how long a finished async run's full payload waits to be collected.
+BACKTEST_RESULT_TTL_SECONDS = 3600
+
+
+def _backtest_result_key(user_id: str, backtest_id: str) -> str:
+    # The owner is part of the key, so one tenant can never read another's result by id.
+    return f"backtest_result:{user_id}:{backtest_id}"
+
+
+async def _keep_backtest_result(user_id: str, backtest_id: str, payload: Dict[str, Any]) -> None:
+    """Store a finished run's payload. Never raises: the row is already the durable record."""
+    try:
+        from backend_app.core.cache.redis_manager import redis_manager
+
+        await redis_manager.set(
+            _backtest_result_key(user_id, backtest_id),
+            json.dumps(payload, default=str),
+            ex=BACKTEST_RESULT_TTL_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Backtest %s result not cached (%s); the saved row still holds it.",
+                       backtest_id, exc)
+
+
+@router.get("/strategies/{strategy_id}/backtests/{backtest_id}/result")
+@router.get("/strategy-operations/strategies/{strategy_id}/backtests/{backtest_id}/result")
+@limiter.limit("120/minute")
+async def get_backtest_result(request: Request,
+    strategy_id: str,
+    backtest_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """BT-504-01: the poll for ``.../backtests/start``.
+
+    **200** the run's full ``execute``-shaped payload once it has finished (``status`` says
+    ``completed`` or ``failed``; a failure carries the refusal ``execute`` would have
+    answered). **202** ``{status: "running"}`` while it runs. When the cached payload has
+    expired or was never written, the caller's own saved row answers instead, under
+    ``saved_row``. **404** for a run that is not the caller's.
+    """
+    try:
+        from backend_app.core.cache.redis_manager import redis_manager
+
+        cached = await redis_manager.get(_backtest_result_key(user["id"], backtest_id))
+    except Exception:  # noqa: BLE001
+        cached = None
+    if cached:
+        payload = json.loads(cached) if isinstance(cached, (str, bytes)) else cached
+        if str(payload.get("strategy_id") or strategy_id) == strategy_id:
+            return payload
+
+    backtest_service = await get_backtest_service()
+    row = await backtest_service.get_backtest(user=user, backtest_id=backtest_id)
+    if not row or str(row.get("strategy_id") or strategy_id) != strategy_id:
+        raise HTTPException(status_code=404, detail={
+            "error": "BACKTEST_NOT_FOUND", "message": f"Backtest {backtest_id} not found"})
+    status_ = str(row.get("status") or "running")
+    if status_ == "running":
+        return JSONResponse(status_code=202, content={"backtest_id": backtest_id, "status": "running"})
+    return {"backtest_id": backtest_id, "status": status_, "saved_row": row}
 
 
 @router.get("/strategies/{strategy_id}/backtests")

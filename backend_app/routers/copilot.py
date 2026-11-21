@@ -118,7 +118,7 @@ async def copilot_chat_stream(
     - Real-time token streaming
     """
     user_id = str(user["id"])
-    supabase = await create_request_supabase_async(user)
+    supabase = await create_request_supabase_async(user.get("access_token"))
     
     # 1. Resolve or create conversation session
     session_id = body.session_id
@@ -241,7 +241,7 @@ async def list_copilot_sessions(
 ):
     """List all chat sessions for the authenticated user."""
     user_id = str(user["id"])
-    supabase = await create_request_supabase_async(user)
+    supabase = await create_request_supabase_async(user.get("access_token"))
     if not supabase:
         return []
 
@@ -268,7 +268,7 @@ async def get_session_messages(
 ):
     """Retrieve message history for a session with tenant isolation."""
     user_id = str(user["id"])
-    supabase = await create_request_supabase_async(user)
+    supabase = await create_request_supabase_async(user.get("access_token"))
     if not supabase:
         return []
 
@@ -310,7 +310,7 @@ async def delete_copilot_session(
 ):
     """Delete a chat session and cascade delete its messages."""
     user_id = str(user["id"])
-    supabase = await create_request_supabase_async(user)
+    supabase = await create_request_supabase_async(user.get("access_token"))
     if not supabase:
         return {"status": "deleted"}
 

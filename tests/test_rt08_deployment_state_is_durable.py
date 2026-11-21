@@ -168,6 +168,11 @@ def _bot(dep="d1", **kw):
 
 def _fleet(store):
     fleet = FleetManager(state_store=store)
+
+    async def _no_limit(*_a):  # STRAT-QUOTA-01 is covered in its own file; no quota here
+        return None
+
+    fleet.quota_limit_for = _no_limit
     return fleet
 
 

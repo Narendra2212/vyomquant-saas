@@ -74,6 +74,35 @@ class FleetManager:
             self._state_store = DeploymentStateStore()
         return self._state_store
 
+    #: STRAT-QUOTA-01: ``async (user_id, environment) -> limit | -1 | None``. ``None`` = the
+    #: plan's limit, read with the service role (see ``deployment_quota.plan_limit``).
+    quota_limit_for = None
+
+    async def _over_quota_ids(self, store) -> set:
+        """STRAT-QUOTA-01: counted deployments outside their owner's plan limit. Empty when the
+        rows cannot be read -- this is a count limit, and an unreadable table must not stop
+        bots on a restart."""
+        from backend_app.backend import deployment_quota
+
+        try:
+            rows = await store.rows_in(deployment_quota.COUNTED_STATES)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("STRAT-QUOTA-01: counted deployments unreadable (%s); not enforced.", exc)
+            return set()
+        limit_for = self.quota_limit_for or deployment_quota.plan_limit
+        return await deployment_quota.over_quota_deployment_ids(rows, limit_for)
+
+    async def _refuse_over_quota(self, store, row) -> None:
+        env = "paper" if str(row.get("environment") or row.get("mode") or "") == "paper" else "live"
+        kind = "paper strategy" if env == "paper" else "live strategy"
+        await store.mark_failed(
+            str(row["id"]),
+            f"Not restarted: your plan's {kind} limit is already in use. Stop another "
+            f"{kind} or upgrade your plan, then deploy again.",
+        )
+        logger.warning("STRAT-QUOTA-01: deployment %s is over its owner's %s quota; "
+                       "not restarted.", row.get("id"), kind)
+
     @staticmethod
     def _deployment_id_of(bot: Any) -> Optional[str]:
         blueprint = getattr(bot, "blueprint", None)
@@ -478,6 +507,7 @@ class FleetManager:
                     "STOPPING-SWEEP-01: deployment %s was stopping with no runtime; "
                     "recorded as stopped.", row["id"],
                 )
+        over_quota = None  # STRAT-QUOTA-01: read once, only when a row would be started
         # `running` only, never `deploying`: a deploy in flight in ANOTHER process writes its
         # row as `deploying` a moment before its `start_bot` takes the claim, and a sweep
         # landing in that gap must not race it. A row reaches `running` only after a start
@@ -499,6 +529,12 @@ class FleetManager:
                 outcome["skipped"] += 1
                 continue
             deployment_id = str(row["id"])
+            if over_quota is None:
+                over_quota = await self._over_quota_ids(store)
+            if deployment_id in over_quota:
+                await self._refuse_over_quota(store, row)
+                outcome["over_quota"] = outcome.get("over_quota", 0) + 1
+                continue
             try:
                 built = rebuild(row)
                 if inspect.isawaitable(built):
@@ -532,8 +568,28 @@ class FleetManager:
         for row in await store.rows_in(("stopping",)):
             if await store.mark_stopped(str(row["id"])):
                 outcome["finalised_stop"] += 1
-        for row in await store.rows_in(("running", "deploying")):
+        rows = await store.rows_in(("running", "deploying"))
+        over_quota = await self._over_quota_ids(store) if rows else set()
+        for row in rows:
             deployment_id = str(row["id"])
+            if deployment_id in over_quota:
+                # STRAT-QUOTA-01. Refused only when no process is running it: a bot that is
+                # live elsewhere is left alone (RES-OWN-01), never failed from here.
+                from backend_app.core.bot_ownership import claim_is_live
+
+                symbol = str(row.get("exchange_symbol") or "")
+                try:
+                    live_elsewhere = await asyncio.to_thread(
+                        claim_is_live, str(row.get("user_id")), symbol
+                    ) if symbol else False
+                except Exception:  # noqa: BLE001
+                    live_elsewhere = None
+                if live_elsewhere is False:
+                    await self._refuse_over_quota(store, row)
+                    outcome["over_quota"] = outcome.get("over_quota", 0) + 1
+                else:
+                    outcome["owned_elsewhere"] = outcome.get("owned_elsewhere", 0) + 1
+                continue
             try:
                 built = rebuild(row)
                 if inspect.isawaitable(built):

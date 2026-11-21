@@ -64,6 +64,11 @@ def _run(rows, *, claim, local=(), rebuild=None):
         return True, "ok"
 
     fleet.start_bot = _start
+
+    async def _no_limit(*_a):  # STRAT-QUOTA-01 has its own file; no quota is in play here
+        return None
+
+    fleet.quota_limit_for = _no_limit
     rebuild = rebuild or (lambda row: ({"symbol": row["exchange_symbol"]}, True))
     with patch("backend_app.core.bot_ownership.claim_is_live", lambda *_a: claim):
         outcome = asyncio.run(fleet.resume_orphaned_deployments(rebuild))
