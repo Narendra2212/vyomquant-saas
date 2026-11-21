@@ -257,11 +257,11 @@ export default function SupportCenter() {
             <HelpCircle size={22} color={token.brand.base} />
           </div>
           <div>
-            <h1 style={{ color: token.content.primary, fontSize: 18, fontWeight: 900, fontFamily: "monospace", margin: 0 }}>
-              INSTITUTIONAL SUPPORT & HELP CENTER
+            <h1 style={{ color: token.content.primary, fontSize: 20, fontWeight: 700, margin: 0 }}>
+              Support & Help Center
             </h1>
-            <div style={{ color: token.content.secondary, fontSize: 11, fontFamily: "monospace", marginTop: 2 }}>
-              Server-authoritative diagnostic support, execution tracing, and knowledge base
+            <div style={{ color: token.content.secondary, fontSize: 13, marginTop: 2 }}>
+              Get help from our team, track your requests and browse the knowledge base
             </div>
           </div>
         </div>

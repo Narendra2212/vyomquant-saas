@@ -322,8 +322,8 @@ function NotificationCenter() {
                   </span>
                 )}
               </div>
-              <p style={{ margin: '2px 0 0', fontSize: 12, color: token.content.muted, fontFamily: 'monospace' }}>
-                LIVE EVENT TELEMETRY & SYSTEM ALERTS
+              <p style={{ margin: '2px 0 0', fontSize: 13, color: token.content.muted }}>
+                Trade, strategy, risk and account alerts
               </p>
             </div>
           </div>

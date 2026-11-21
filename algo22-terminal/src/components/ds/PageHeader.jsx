@@ -213,7 +213,7 @@ export function PageHeader({
               name than none, and inventing one would be worse still. The block keeps
               its height either way, which is what the route transition depends on. */}
           {hasText(title) ? (
-            <h1 className="truncate text-page font-semibold text-content-primary">{title}</h1>
+            <h1 className="max-w-full shrink-0 truncate text-page font-semibold text-content-primary">{title}</h1>
           ) : null}
           {showsEnvironment ? (
             <TradingEnvironmentBadge environment={environment} variant="chip" />

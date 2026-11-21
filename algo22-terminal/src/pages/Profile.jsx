@@ -713,8 +713,8 @@ export default function Profile() {
           --text-body (sentence — Q1, the subtitle), both set by `ds/PageHeader` rather than
           by this page. */}
       <PageHeader
-        title="PROFILE & ACCOUNT"
-        subtitle="Trading terminal identity, automation context, security posture, and account preferences"
+        title="Profile & Account"
+        subtitle="Your account details, security settings and referral programme"
         actions={
           <CommandButton
             intent="secondary"
@@ -838,14 +838,20 @@ export default function Profile() {
                   {/* fontSize: 9 → --text-micro (chip — Q5). The literal `"USER"` is gone; a
                       role is a server enum, and the chip loses its monospace because the
                       words around the value are a label. */}
-                  <p className="mt-1 inline-flex items-center gap-1 rounded-sm border border-line-default bg-surface-inset px-1.5 py-0.5 text-micro uppercase tracking-wide text-brand">
-                    {`${FIELD.accountRole.label}:`}
-                    {accountRole.available ? (
-                      String(accountRole.value).toUpperCase()
-                    ) : (
-                      <Marker field={FIELD.accountRole} reason={accountRole.reason} />
-                    )}
-                  </p>
+                  {/* UX: every signed-in customer's role is the platform's generic
+                      "authenticated", which tells them nothing; the chip is shown only for a
+                      role that means something (an admin, say). */}
+                  {accountRole.available
+                    && String(accountRole.value).toLowerCase() === 'authenticated' ? null : (
+                    <p className="mt-1 inline-flex items-center gap-1 rounded-sm border border-line-default bg-surface-inset px-1.5 py-0.5 text-micro uppercase tracking-wide text-brand">
+                      {`${FIELD.accountRole.label}:`}
+                      {accountRole.available ? (
+                        String(accountRole.value).toUpperCase()
+                      ) : (
+                        <Marker field={FIELD.accountRole} reason={accountRole.reason} />
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
 

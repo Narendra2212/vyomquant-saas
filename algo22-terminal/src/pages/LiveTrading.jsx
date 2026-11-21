@@ -2999,14 +2999,16 @@ export default function LiveTrading() {
             {misEnvironmented.length === 0 ? null : (
               <Alert
                 severity="warning"
-                title="A deployment below is not labelled live"
+                title={misEnvironmented.length === 1
+                  ? "One deployment below is not a live deployment"
+                  : `${misEnvironmented.length} deployments below are not live deployments`}
                 data-deployments-environment="disagrees"
               >
-                {`This page reads the live ledger, but ${misEnvironmented.length} of the `
-                  + `${deploymentRows.length} deployments listed reports its own environment as `
-                  + `something else: ${misEnvironmented
-                    .map((row) => `${deploymentLabel(row)} (${scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])})`)
-                    .join(", ")}. The label is the deployment record's, not this route's.`}
+                {`${misEnvironmented.length} of the ${deploymentRows.length} deployments listed `
+                  + `${misEnvironmented.length === 1 ? "runs" : "run"} in another environment `
+                  + `(${[...new Set(misEnvironmented.map((row) => scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])))].join(", ")}), `
+                  + "not live. Only live deployments trade real funds; paper deployments and their "
+                  + "figures are on the Paper Trading page."}
               </Alert>
             )}
 

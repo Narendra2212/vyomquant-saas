@@ -4527,7 +4527,7 @@ function StrategyBuilderCanvas({
                 style={{ color: token.content.muted, margin: '6px 0 0' }}
               >
                 {registry.isReady
-                  ? `${totalMatches} block${totalMatches === 1 ? '' : 's'} · registry ${registry.registryVersion}`
+                  ? `${totalMatches} block${totalMatches === 1 ? '' : 's'}`
                   : registry.isLoading
                     ? 'Loading the block registry…'
                     : '0 blocks'}

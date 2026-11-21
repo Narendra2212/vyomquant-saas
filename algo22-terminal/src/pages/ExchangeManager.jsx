@@ -1303,8 +1303,8 @@ export default function ExchangeManager() {
           --text-body (sentence — Q1, the subtitle), both set by `ds/PageHeader`. The page's
           own `background: #0f172a` is gone: the shell owns the canvas. */}
       <PageHeader
-        title="EXCHANGE MANAGEMENT"
-        subtitle="Manage institutional API connections via CCXT engine"
+        title="Exchange Connections"
+        subtitle="Connect your exchange accounts and manage their API keys"
         actions={
           // fontSize: 13 → --text-body, set by `ds/CommandButton`.
           <CommandButton

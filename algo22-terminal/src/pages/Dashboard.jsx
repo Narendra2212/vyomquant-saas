@@ -491,9 +491,9 @@ const PANEL_LINK_CLASSES =
   + "text-brand hover:text-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 "
   + "focus-visible:outline-brand";
 
-function PanelLink({ to, children }) {
+function PanelLink({ to, children, "aria-label": ariaLabel }) {
   return (
-    <Link to={to} className={PANEL_LINK_CLASSES}>
+    <Link to={to} className={PANEL_LINK_CLASSES} aria-label={ariaLabel}>
       {children}
       <ArrowRight size={12} aria-hidden="true" />
     </Link>
@@ -2579,7 +2579,7 @@ export default function Dashboard() {
                     New strategy
                   </CommandButton>
                 ) : null}
-                <PanelLink to="/app/strategies">Manage strategies</PanelLink>
+                <PanelLink to="/app/strategies" aria-label="Manage strategies">Manage</PanelLink>
               </>
             )}
             data-region="activeStrategyCount"
@@ -2766,11 +2766,11 @@ export default function Dashboard() {
 
           {/* ── SYSTEM & EXCHANGE HEALTH — the measured figures, then the venues ───── */}
           <Panel
-            title="System &amp; exchange health"
+            title="Exchange health"
             state={healthState}
             loading={{ kind: "skeleton-cards", rows: 3 }}
             empty={HEALTH_EMPTY}
-            actions={<PanelLink to="/app/exchange">Manage venues</PanelLink>}
+            actions={<PanelLink to="/app/exchange" aria-label="Manage exchange connections">Manage</PanelLink>}
             data-region="exchangeHealth"
           >
             <div className="mb-4 grid grid-cols-2 gap-4">
