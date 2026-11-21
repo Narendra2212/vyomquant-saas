@@ -255,6 +255,11 @@ class OrderWatchdog:
         config: Optional[WatchdogConfig] = None
     ):
         self.db = db_session
+        #: LOOP-STALL-04. The two loops (monitoring and reconciliation) share `self.db`. Their
+        #: reads now run off the event loop (see `_off_loop`), so a session in use in a worker
+        #: thread must never be touched by the other loop at the same time: each cycle's
+        #: database work, and each error reset, holds this lock.
+        self._db_lock_obj = asyncio.Lock()
         self.config = config or WatchdogConfig()
         self._running = False
         self._watchdog_task: Optional[asyncio.Task] = None
@@ -370,38 +375,39 @@ class OrderWatchdog:
                     await asyncio.sleep(self.config.check_interval_seconds)
                     continue
 
-                await self._check_stale_orders()
+                async with self._db_lock:  # LOOP-STALL-04
+                    await self._check_stale_orders()
 
-                # TRADE-07. The OTHER stale population: EXECUTING rows with NO venue
-                # order id, which `_check_stale_orders` filters out by design (it
-                # reconciles by venue order id, and there isn't one). Before this call
-                # nothing adjudicated them, so a crash during submission left a row
-                # EXECUTING forever -- and because `check_idempotent_execution` returns
-                # `skip_already_running` for EXECUTING with no age test, it also blocked
-                # that strategy/symbol/bucket permanently.
-                #
-                # Driven from the SAME loop rather than a new background task, so there is
-                # one schedule to reason about and no second lifecycle to start, stop and
-                # cancel. The cost is bounded: `classify_stale_executions` is one indexed
-                # query that returns nothing in the normal case, and it only considers
-                # rows older than `RECOVERY_STALE_AFTER_SECONDS` (900s) -- far longer than
-                # this loop's 30s interval, so the work is rare rather than per-tick.
-                await self.recover_unsubmitted_executions()
+                    # TRADE-07. The OTHER stale population: EXECUTING rows with NO venue
+                    # order id, which `_check_stale_orders` filters out by design (it
+                    # reconciles by venue order id, and there isn't one). Before this call
+                    # nothing adjudicated them, so a crash during submission left a row
+                    # EXECUTING forever -- and because `check_idempotent_execution` returns
+                    # `skip_already_running` for EXECUTING with no age test, it also blocked
+                    # that strategy/symbol/bucket permanently.
+                    #
+                    # Driven from the SAME loop rather than a new background task, so there is
+                    # one schedule to reason about and no second lifecycle to start, stop and
+                    # cancel. The cost is bounded: `classify_stale_executions` is one indexed
+                    # query that returns nothing in the normal case, and it only considers
+                    # rows older than `RECOVERY_STALE_AFTER_SECONDS` (900s) -- far longer than
+                    # this loop's 30s interval, so the work is rare rather than per-tick.
+                    await self.recover_unsubmitted_executions()
 
-                # DUP-01. The population `recover_unsubmitted_executions` could not
-                # close out: rows it already moved to UNKNOWN because the venue could
-                # not be asked at all, which `classify_stale_executions` cannot see a
-                # second time -- it only selects `EXECUTING` rows, and these left that
-                # status on their first pass. Without this call such a row sat UNKNOWN
-                # forever, silently, with no further attempt and no escalation beyond
-                # the one alert already raised. Same bounded-cost reasoning as above:
-                # `classify_unresolved_submissions` is one indexed query that returns
-                # nothing in the normal case, and it only considers rows whose
-                # `submitted_at` is older than `CONFIRMATION_LOST_AFTER_SECONDS` (24h).
-                await self.recheck_unresolved_submissions()
+                    # DUP-01. The population `recover_unsubmitted_executions` could not
+                    # close out: rows it already moved to UNKNOWN because the venue could
+                    # not be asked at all, which `classify_stale_executions` cannot see a
+                    # second time -- it only selects `EXECUTING` rows, and these left that
+                    # status on their first pass. Without this call such a row sat UNKNOWN
+                    # forever, silently, with no further attempt and no escalation beyond
+                    # the one alert already raised. Same bounded-cost reasoning as above:
+                    # `classify_unresolved_submissions` is one indexed query that returns
+                    # nothing in the normal case, and it only considers rows whose
+                    # `submitted_at` is older than `CONFIRMATION_LOST_AFTER_SECONDS` (24h).
+                    await self.recheck_unresolved_submissions()
 
-                self.checks_run += 1
-                self._end_cycle_transaction()
+                    self.checks_run += 1
+                    self._end_cycle_transaction()
 
                 # Wait before next check
                 await asyncio.sleep(self.config.check_interval_seconds)
@@ -415,8 +421,31 @@ class OrderWatchdog:
                 break
             except Exception as e:
                 logger.error(f"Watchdog error: {e}", exc_info=True)
-                self._reset_session_after_error()
+                async with self._db_lock:  # LOOP-STALL-04: never mid-cycle in the other loop
+                    self._reset_session_after_error()
                 await asyncio.sleep(5)  # Short wait on error
+
+    @property
+    def _db_lock(self) -> asyncio.Lock:
+        """LOOP-STALL-04's lock, created on first use so an instance built without
+        ``__init__`` (several tests do) still has one."""
+        lock = getattr(self, "_db_lock_obj", None)
+        if lock is None:
+            lock = self._db_lock_obj = asyncio.Lock()
+        return lock
+
+    async def _off_loop(self, fn):
+        """LOOP-STALL-04: run a synchronous read of `self.db` without blocking the event loop.
+
+        Production found `_find_open_orders` / `_find_stale_orders` holding the loop for over
+        2 s while the database was slow -- every request on the worker waited with them. On
+        PostgreSQL the read runs in a worker thread (the caller holds `_db_lock`, so the
+        session is used by one thread at a time). SQLite connections are bound to the thread
+        that made them, so a SQLite session (local runs, unit tests) is read in place.
+        """
+        if _watchdog_session_dialect(self.db) == "sqlite":
+            return fn()
+        return await asyncio.to_thread(fn)
 
     def _end_cycle_transaction(self) -> None:
         """TXN-IDLE-01. Close the shared session's transaction at the end of every cycle.
@@ -476,8 +505,9 @@ class OrderWatchdog:
                     await asyncio.sleep(self.config.check_interval_seconds)
                     continue
 
-                await self._reconcile_open_orders()
-                self._end_cycle_transaction()
+                async with self._db_lock:  # LOOP-STALL-04
+                    await self._reconcile_open_orders()
+                    self._end_cycle_transaction()
 
                 # Wait 5-10 seconds before next reconciliation
                 # Randomize slightly to prevent thundering herd
@@ -489,7 +519,8 @@ class OrderWatchdog:
                 break
             except Exception as e:
                 logger.error(f"STEP 9: Reconciliation loop error: {e}", exc_info=True)
-                self._reset_session_after_error()
+                async with self._db_lock:  # LOOP-STALL-04: never mid-cycle in the other loop
+                    self._reset_session_after_error()
                 await asyncio.sleep(5)  # Wait before retry
     
     async def _reconcile_open_orders(self):
@@ -504,7 +535,7 @@ class OrderWatchdog:
         """
         try:
             # Find all open orders (not just stale ones)
-            open_orders = self._find_open_orders()
+            open_orders = await self._off_loop(self._find_open_orders)
             
             if not open_orders:
                 return
@@ -753,7 +784,7 @@ class OrderWatchdog:
     
     async def _check_stale_orders(self):
         """Check for and fix stale orders."""
-        stale_orders = self._find_stale_orders()
+        stale_orders = await self._off_loop(self._find_stale_orders)
         
         if not stale_orders:
             return
