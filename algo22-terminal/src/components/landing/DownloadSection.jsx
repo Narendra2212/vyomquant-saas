@@ -11,7 +11,8 @@
  * For two years all four `/releases/…` URLs returned 403 — CI's `dist/` carried no `releases/`
  * directory and `aws s3 sync dist/ --delete` removed that prefix on every deploy — so task 4.3
  * withdrew the links rather than relabel them. The artifacts are now built by
- * `07-desktop-build.yml` and served from `/downloads/desktop-v0.1.2/`, each one magic-byte
+ * `07-desktop-build.yml` and served from a version-scoped `/downloads/desktop-v<version>/`,
+ * each one magic-byte
  * identified and then re-fetched with no credentials to confirm HTTP 200, a byte-exact
  * `Content-Length` and a matching SHA-256 before a single URL was written down.
  *
