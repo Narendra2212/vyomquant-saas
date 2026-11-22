@@ -43,6 +43,13 @@ vi.mock('../../src/api', () => ({
       reconnect: vi.fn(),
     },
   },
+  // A factory replaces the whole module, so `useEntitlements`' unguarded
+  // `isAuthenticated()` would throw as an unhandled rejection rather than fail an
+  // assertion — green report, red job. This file never signs in: it writes no
+  // `sessionStorage` token and asserts only on what the venue row renders, so
+  // `false` is what it actually means by signed in.
+  // See tests/test_api_mock_factories_declare_isauthenticated.py.
+  isAuthenticated: () => false,
 }));
 
 /** One venue, shaped as `GET /api/exchanges/` returns it. */
