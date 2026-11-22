@@ -315,11 +315,29 @@ jobs:
         run: |
           set -euo pipefail
           PREFIX="downloads/desktop-v${{ inputs.version }}/"
-          EXISTING=$(aws s3 ls "s3://${{ env.S3_BUCKET }}/$PREFIX" 2>/dev/null | wc -l | tr -d '[:space:]')
+
+          # `s3api list-objects-v2`, NOT `s3 ls`, and the difference is a bug this already
+          # hit. `aws s3 ls` on a prefix that holds nothing prints nothing and exits 1, so
+          # `EXISTING=$(aws s3 ls ... | wc -l)` aborted the step under `set -euo pipefail`
+          # before it could print anything -- and the failure LOOKED like "this version is
+          # already published" when in fact the prefix was empty and the publish was correct
+          # to proceed. Measured on run 45007971563, which refused to publish 0.1.3 while
+          # all six URLs were returning 403.
+          #
+          # `list-objects-v2` exits 0 for an empty prefix and `length(Contents || [])`
+          # renders 0, so the count means what it says. The `|| \`[]\`` matters: without it
+          # the query returns `None` on an empty prefix and the `-gt` comparison below dies
+          # on a non-integer.
+          EXISTING=$(aws s3api list-objects-v2 \
+                       --bucket '${{ env.S3_BUCKET }}' \
+                       --prefix "$PREFIX" \
+                       --query 'length(Contents || `[]`)' \
+                       --output text)
           echo "Objects already under $PREFIX: $EXISTING"
 
           if [ "$EXISTING" -gt 0 ]; then
-            aws s3 ls "s3://${{ env.S3_BUCKET }}/$PREFIX" | sed 's/^/  /'
+            aws s3api list-objects-v2 --bucket '${{ env.S3_BUCKET }}' --prefix "$PREFIX" \
+              --query 'Contents[].{Key:Key,Size:Size}' --output table | sed 's/^/  /'
             if [ '${{ inputs.allow_republish }}' != 'true' ]; then
               echo ""
               echo "FAIL: desktop-v${{ inputs.version }} is already published."
@@ -396,7 +414,11 @@ jobs:
 
           while read -r WANT_SHA NAME; do
             [ -n "$NAME" ] || continue
-            CODE=$(curl -sS -o fetched.bin -w '%{http_code}' -L "$BASE/$NAME")
+            # `|| CODE=000` so a transport failure reports as a failed artifact instead of
+            # aborting the step under `set -e` with no indication of which URL was being
+            # fetched. `:` guarantees the file exists for the hash below even then.
+            : > fetched.bin
+            CODE=$(curl -sS -o fetched.bin -w '%{http_code}' -L "$BASE/$NAME") || CODE=000
             GOT_SHA=$(sha256sum fetched.bin | cut -d' ' -f1)
             SIZE=$(wc -c < fetched.bin | tr -d '[:space:]')
             if [ "$CODE" = "200" ] && [ "$GOT_SHA" = "$WANT_SHA" ]; then
@@ -410,7 +432,8 @@ jobs:
             rm -f fetched.bin
           done < manifest.txt
 
-          CODE=$(curl -sS -o notes.txt -w '%{http_code}' -L "$BASE/RELEASE-NOTES.txt")
+          : > notes.txt
+          CODE=$(curl -sS -o notes.txt -w '%{http_code}' -L "$BASE/RELEASE-NOTES.txt") || CODE=000
           if [ "$CODE" = "200" ] && grep -q 'SHA-256' notes.txt \
                && grep -q '${{ inputs.version }}' notes.txt; then
             echo "OK:   RELEASE-NOTES.txt http $CODE and usable"
