@@ -126,7 +126,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Server size={24} style={{ color: token.brand.base }} />
-          <span style={{ fontSize: 18, fontWeight: 700, color: token.content.primary }}>Deployment Console</span>
+          <span style={{ fontSize: token.text.section /* was 18: region heading */, fontWeight: 700, color: token.content.primary }}>Deployment Console</span>
         </div>
       </div>
 
@@ -141,7 +141,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
               background: activeTab === tab ? token.surface.inset : "transparent",
               border: activeTab === tab ? `1px solid ${token.line.default}` : "none",
               borderRadius: 6,
-              fontSize: 11,
+              fontSize: token.text.body /* was 11: control */,
               fontFamily: "monospace",
               fontWeight: 600,
               color: activeTab === tab ? token.content.primary : token.content.muted,
@@ -161,7 +161,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
             {deployments.length === 0 ? (
               <div style={{ textAlign: "center", padding: 40, color: token.content.muted }}>
                 <Server size={48} style={{ margin: "0 auto 16", opacity: 0.5 }} />
-                <div style={{ fontSize: 14 }}>No active deployments</div>
+                <div style={{ fontSize: token.text.title /* was 14: empty marker */ }}>No active deployments</div>
               </div>
             ) : (
               deployments.map(deployment => (
@@ -169,7 +169,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {getStatusIcon(deployment.status)}
-                      <span style={{ fontSize: 14, fontWeight: 600, color: token.content.primary }}>
+                      <span style={{ fontSize: token.text.title /* was 14: value */, fontWeight: 600, color: token.content.primary }}>
                         {deployment.environment.toUpperCase()}
                       </span>
                       <Tag2 cls={getStatusColor(deployment.status)}>{deployment.status}</Tag2>
@@ -200,50 +200,50 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
                   
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         Worker
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {deployment.worker || "N/A"}
                       </div>
                     </div>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         Started
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {new Date(deployment.started_at).toLocaleString()}
                       </div>
                     </div>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         CPU
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {deployment.health?.cpu_percent?.toFixed(1) || 0}%
                       </div>
                     </div>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         Memory
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {deployment.health?.memory_percent?.toFixed(1) || 0}%
                       </div>
                     </div>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         Latency
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {deployment.health?.latency_ms?.toFixed(1) || 0}ms
                       </div>
                     </div>
                     <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                         Uptime
                       </div>
-                      <div style={{ fontSize: 12, color: token.content.primary }}>
+                      <div style={{ fontSize: token.text.body /* was 12: value */, color: token.content.primary }}>
                         {Math.floor((deployment.health?.uptime_seconds || 0) / 3600)}h
                       </div>
                     </div>
@@ -258,7 +258,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
           <Card className="p-5">
             <PanelTitle title="Worker Status" sub="Worker health and metrics" />
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 11, color: token.content.muted }}>
+              <div style={{ fontSize: token.text.body /* was 11: sentence */, color: token.content.muted }}>
                 Worker details for selected deployment
               </div>
             </div>
@@ -269,7 +269,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
           <Card className="p-5">
             <PanelTitle title="Health Monitoring" sub="System health metrics" />
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 11, color: token.content.muted }}>
+              <div style={{ fontSize: token.text.body /* was 11: sentence */, color: token.content.muted }}>
                 Health metrics for selected deployment
               </div>
             </div>
@@ -279,7 +279,7 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
         {activeTab === "logs" && selectedDeployment && (
           <Card className="p-5">
             <PanelTitle title="Execution Logs" sub="Runtime logs and events" />
-            <div style={{ marginTop: 12, fontFamily: "monospace", fontSize: 10, color: token.content.secondary }}>
+            <div style={{ marginTop: 12, fontFamily: "monospace", fontSize: token.text.body /* was 10: sentence */, color: token.content.secondary }}>
               <div>Logs will be displayed here</div>
             </div>
           </Card>

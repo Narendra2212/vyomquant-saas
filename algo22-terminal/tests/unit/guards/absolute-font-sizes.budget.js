@@ -935,8 +935,28 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // and one of the two page-local `C` objects the previous redesign recorded as
   // G4. RESTING — no task in this spec lowers it.
   'components/SupportCenter.jsx': 69,
-  // 9×6, 12×6, 11×3, 14×2, 10×1, 18×1. RESTING.
-  'components/DeploymentConsole.jsx': 19,
+  // `components/DeploymentConsole.jsx` stood here at 19 — 9×6, 12×6, 11×3, 14×2, 10×1, 18×1.
+  // RESTING, like every other entry in this group, because no typography task reached it.
+  //
+  // Cleared with the same §2.4 reading the `SupportCenter.jsx` pass established, and it is
+  // the six label/value PAIRS that make this file worth a note: a 9px uppercase eyebrow over
+  // a 12px value, six times. Q4 sends the eyebrow to `micro` and Q7 sends the value to
+  // `body`, so the pair now reads 10/13 instead of 9/12 — the gap is preserved and both ends
+  // clear the floor. 16 of 19 grew, 3 are unchanged, none shrank.
+  //
+  // THREE OF THESE SITES STYLE PLACEHOLDER COPY, and resolving their type does not make them
+  // real: the `worker`, `health` and `logs` tabs render `Worker details for selected
+  // deployment`, `Health metrics for selected deployment` and `Logs will be displayed here`.
+  // They are unimplemented surfaces. `no-placeholders` does not catch them because its
+  // phrase list is `coming soon` / `under construction` / `not implemented` / `work in
+  // progress` / `stay tuned` / `lorem ipsum` / `TODO` / `FIXME`, and none of those three
+  // strings matches any of them — they read like real copy. That is a gap in that guard, not
+  // in this one, and it is raised rather than fixed here because widening the phrase list is
+  // a change to a different ratchet with its own allowlist.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION, and the
+  // file is held at zero from here by `accounts for every file that still carries an absolute
+  // size`.
   // 12×6, 11×5, 13×3, 10×1, 15×1, 22×1. The other G4 file. RESTING.
   'components/NotificationCenter.jsx': 17,
   // 9×6, 18×5, 11×3, 14×2, 10×1. RESTING.
