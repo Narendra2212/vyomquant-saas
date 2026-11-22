@@ -20,10 +20,21 @@ const STEPS = [
 export default function FirstTradeWizard({ onComplete }) {
   const appState = useAppState();
   
-  // Try to load persisted progress
+  // Try to load persisted progress.
+  //
+  // The value is CLAMPED to a real step, and that is not defensive habit — the unclamped
+  // version crashed this component. `parseInt` returns `NaN` for any non-numeric string, and
+  // the render reads `STEPS[currentStep - 1].title`, so `STEPS[NaN - 1]` is `undefined` and
+  // `.title` throws a TypeError that takes the whole tree down. An out-of-range number does
+  // the same: `'99'` parses fine and `STEPS[98]` is still `undefined`.
+  //
+  // What made it worth fixing rather than noting: `localStorage` is writable by anything on
+  // this origin and it PERSISTS, so one bad value breaks the first screen a new account sees
+  // on every subsequent visit, until they clear site data. There is no in-app recovery.
   const [currentStep, setCurrentStep] = useState(() => {
-    const saved = localStorage.getItem('algo22_wizard_step');
-    return saved ? parseInt(saved, 10) : 1;
+    const saved = parseInt(localStorage.getItem('algo22_wizard_step'), 10);
+    const isRealStep = Number.isInteger(saved) && saved >= 1 && saved <= STEPS.length;
+    return isRealStep ? saved : 1;
   });
 
   const [isVisible, setIsVisible] = useState(() => {
