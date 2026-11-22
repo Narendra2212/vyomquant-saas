@@ -298,10 +298,15 @@ async def lifespan(app: FastAPI):
     # global tag. `"unknown"` rather than a plausible-looking default, because a process
     # that has not declared where it runs should be visibly unlabelled.
     # Regression: tests/test_api05_documentation_exposure_matrix.py
+    # OBS-02: the release is the deployed artifact, not a constant. This was `"2.4.0"`, so
+    # every event production has ever sent was filed against that one string and Sentry
+    # could not attribute a regression to the deploy that caused it. `SENTRY_RELEASE` is
+    # stamped with the image tag by `scripts/ecs_deploy_and_diagnose.py`; absent it the
+    # stream is left unlabelled rather than mislabelled, exactly as `environment` is.
     initialize_sentry(
         dsn=os.getenv("SENTRY_DSN"),
         environment=deployment_environment() or "unknown",
-        release="2.4.0",
+        release=os.getenv("SENTRY_RELEASE") or None,
         trading_mode=get_vyomquant_mode("safe"),
     )
     # LOOP-STALL-01: started first, so a freeze anywhere in the rest of startup -- or in a

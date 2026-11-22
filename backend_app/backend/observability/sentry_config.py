@@ -58,7 +58,7 @@ def before_send(event: Dict[str, Any], hint: Dict[str, Any]) -> Optional[Dict[st
 def initialize_sentry(
     dsn: Optional[str] = None,
     environment: str = "unknown",
-    release: str = "1.0.0",
+    release: Optional[str] = None,
     traces_sample_rate: float = 0.1,    # 10% transaction tracing
     profiles_sample_rate: float = 1.0,  # 100% profile tracing
     trading_mode: Optional[str] = None,
@@ -94,6 +94,15 @@ def initialize_sentry(
     does not say where it is running should produce a visibly unlabelled stream rather than
     a convincing-looking production one — mislabelling is worse than admitting ignorance,
     because an alert rule cannot tell the difference.
+
+    ``release`` defaults to ``None`` for the same reason, and that default changed: it used
+    to be the literal ``"1.0.0"`` while both callers passed a hardcoded ``"2.4.0"``. The
+    effect was that every event this project has ever sent was filed against one release,
+    so Sentry could not say which deploy introduced a regression — the single question a
+    release marker exists to answer. ``None`` lets the SDK fall back to ``SENTRY_RELEASE``,
+    which ``scripts/ecs_deploy_and_diagnose.py`` now stamps with the deployed image tag,
+    and an un-stamped process is left honestly unlabelled rather than attributed to a
+    version number nobody shipped.
 
     Regression: tests/test_api05_documentation_exposure_matrix.py
     """
