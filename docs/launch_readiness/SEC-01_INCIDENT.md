@@ -1,13 +1,52 @@
 # SEC-01 — Live production secrets published in a public repository
 
-**Status: LIVE EXPOSURE CLOSED, 2026-10-23.** All three leaked secrets are rotated and
-independently verified. `scripts/audit_secrets_in_git_history.py` prints
-`NO LIVE SECRET IS RECOVERABLE FROM GIT HISTORY` and exits 0.
+**Status: REOPENED for `database_url`, 2026-11-22.** Two of the three rotations are still
+good. The database password is exposed again and is live.
+
+`08 Secret History Audit` has failed on `main` on 2026-11-20, 2026-11-21 and 2026-11-22.
+`scripts/audit_secrets_in_git_history.py` now prints:
+
+```
+*** EXPOSED   vyomquant/production/database_url   (whole value, password component)  LIVE
+
+CRITICAL   vyomquant/production/database_url   (password)
+  commits touching it : 4
+  files that held it  : 15
+  present at HEAD     : no
+  first published     : 2026-08-14  (12a799e603)
+```
+
+`jwt_secret` and `master_encryption_keys` both still report **`clean`**, so the two rotations
+that needed no operator have held. Only the one that needed a human has not.
+
+**This is not a stale report.** `exposed` requires all three of live, in-history, and not
+public-by-design (`audit_secrets_in_git_history.py` §`main`), and `is_live()` is true only for
+secret ARNs **referenced by the running ECS task**. The value is fetched from Secrets Manager
+at scan time and the script refuses to run on a shallow clone. The sweep also still classifies
+`supabase_anon_key` as `NOT AN INCIDENT`, so it has not become indiscriminate.
+
+**Leading hypothesis, NOT yet verified — it needs an AWS read nobody has done:** the live
+secret has been reverted to the value this document recorded as kept in `AWSPREVIOUS`. The
+evidence for it is that the audit matches commits from **August** (`12a799e603`, `8992f2eda7`,
+`659c04df77`, `fbaf266fdb`) with `present at HEAD: no` — that is the *pre-rotation* password,
+not a newly committed one. Nothing published since 2026-10-23 could match it. The competing
+explanation, that a new commit re-introduced the current password, is inconsistent with those
+commit dates.
+
+If that hypothesis holds, production is serving on the published password, and §`Required
+actions` item 1 is the remedy — unchanged, and its pre-flight is still valid.
+
+**Do not mark this closed again from a deployment log.** The Resolution summary below did
+exactly that on 2026-10-23 and was contradicted four weeks later by the scheduled sweep. The
+only evidence that settles it is `audit_secrets_in_git_history.py` exiting 0, read on the day.
 
 **Repository visibility:** `PUBLIC` (`gh repo view` → `"visibility": "PUBLIC"`, 0 forks,
-1 collaborator, 0 deploy keys). **Still public.**
+1 collaborator, 0 deploy keys). **Still public.** Re-confirmed 2026-11-22.
 
-## Resolution summary
+## Resolution summary — as recorded on 2026-10-23, and no longer true of `database_url`
+
+The `database_url` row below is retained as the record of what was done and verified that day.
+It is **superseded** by the status block above; the other two rows still hold.
 
 | Secret | Rotated | Evidence |
 |---|---|---|
@@ -28,7 +67,12 @@ generated in-process and never printed, prompted for, pasted, or placed on a com
 Only the database password needed an operator, because Supabase had to be told the same
 string.
 
-## What remains, none of it a live credential
+## What remains
+
+This heading read "What remains, none of it a live credential" until 2026-11-22. That is no
+longer true: the `database_url` password is live and exposed, per the status block at the top.
+The four items below were always the non-credential remainder and are unchanged — they are
+**not** the outstanding exposure, and item 1 in particular is still a delete-not-rotate task.
 
 1. **Two orphaned secrets** still hold the old published values:
    `/vyomquant/production/MASTER_ENCRYPTION_KEYS` and `/vyomquant/production/JWT_SECRET`.
