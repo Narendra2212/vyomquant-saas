@@ -1149,15 +1149,76 @@ if CorrelationIdMiddleware:
 # The migrations are the only source of truth for schema now; nothing here replaces
 # that, because nothing here should.
 
-#  CORS — origins are strictly env-var driven; no hardcoded fallbacks to prevent domain-hijack vulnerability.
+#  CORS — WEB origins are strictly env-var driven; no hardcoded fallbacks to prevent domain-hijack vulnerability.
 _cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:1420,http://localhost:3000,http://127.0.0.1:1420,http://127.0.0.1:3000")
-_allowed_origins = [
+
+# THE PACKAGED DESKTOP APP'S ORIGINS, WHICH ARE NOT DEPLOYMENT CONFIGURATION.
+#
+# THE MEASURED FAILURE. Every panel of the installed desktop app rendered "No connection to
+# VyomQuant" on Windows, macOS and Linux alike, while the user stayed signed in. The app was
+# reaching the right host: `algo22-terminal/src/runtime/desktop.js` declares
+# `https://app.vyomquant.in` and that host answers. What it could not do is READ the answer.
+# A packaged Tauri v2 app is served from its own protocol, so the webview sends that as the
+# `Origin` on every call, and this allow-list did not contain it:
+#
+#   Origin                      OPTIONS   Access-Control-Allow-Origin
+#   http://tauri.localhost        400       (none)      <- Windows
+#   tauri://localhost             400       (none)      <- macOS and Linux
+#   https://app.vyomquant.in      200       echoed      <- the web app, for contrast
+#
+# Starlette's CORSMiddleware answers a disallowed origin with 400 and no allow-origin
+# header, so the webview discarded every response, axios reported "Network Error" with no
+# response, and the UI rendered that as "No connection" on every panel. Sign-in kept working
+# throughout because Supabase auth goes straight to `*.supabase.co`, which has its own
+# permissive policy — so the app looked authenticated and completely disconnected at once.
+# That is the SAME SYMPTOM `algo22-terminal/src/config.js` documents for the earlier CSP
+# incident, at a different layer: that one was refused by the browser before leaving the
+# page, this one by the server after arriving.
+#
+# WHY THESE ARE CONSTANTS AND THE WEB ORIGINS ARE NOT, i.e. why this does not reintroduce
+# the vulnerability the comment above guards against. That rule exists so an UNSET env var
+# cannot silently re-enable a production DOMAIN the operator may no longer control — a
+# domain is registrable, transferable and hijackable. These two values are neither domains
+# nor deployment-specific: they are fixed identifiers of the Tauri runtime, byte-identical in
+# every environment, and nobody can register `tauri://localhost`. Putting them in
+# `CORS_ORIGINS` would make the desktop app's ability to function depend on a string in a
+# task definition that no test can see and no review can check — which is precisely the
+# failure mode `runtime/desktop.js` records for `VITE_API_BASE_URL`, where a name mismatch in
+# a workflow shipped a broken installer with nothing able to catch it.
+#
+# WHY WIDENING THE POLICY HERE LEAKS NOTHING. `tauri://localhost` is not unique to this
+# application; any Tauri app presents it. That is safe because this API authenticates with a
+# BEARER TOKEN (`apiClient.js` sets `Authorization: Bearer …`) and sets no cookies anywhere,
+# so an allow-listed origin grants no authority on its own — a caller still needs a valid
+# token, which CORS cannot supply. `allow_credentials` stays True for the web app's benefit;
+# with no cookies in play it changes nothing for these two.
+#
+# BOTH SPELLINGS ARE REQUIRED. Tauri v2 serves from `tauri://localhost` on macOS and Linux
+# but `http://tauri.localhost` on Windows, because Windows WebView2 cannot register a custom
+# scheme. Shipping one would fix one platform and leave the other reporting the same defect.
+_DESKTOP_APP_ORIGINS = (
+    "tauri://localhost",       # macOS, Linux
+    "http://tauri.localhost",  # Windows (WebView2 has no custom-scheme support)
+)
+
+_configured_origins = [
     origin.strip()
     for origin in _cors_origins.split(",")
     if origin.strip()
 ]
+# Order preserved, duplicates removed, so an operator who also lists a desktop origin in
+# `CORS_ORIGINS` does not produce a repeated entry.
+_allowed_origins = list(dict.fromkeys([*_configured_origins, *_DESKTOP_APP_ORIGINS]))
+
+# The emptiness test reads `_configured_origins`, NOT `_allowed_origins`, and that is a
+# deliberate preservation rather than a change of policy. The original guard disabled
+# credentials when the allow-list came out empty, meaning "nothing was configured". Now that
+# the two desktop constants are always appended, `_allowed_origins` can never be empty, so
+# that guard would have become unreachable and the "operator configured nothing" case would
+# have silently started allowing credentials. Asking the configured list keeps the original
+# meaning exactly.
 _allow_credentials = True
-if "*" in _allowed_origins or not _allowed_origins:
+if "*" in _allowed_origins or not _configured_origins:
     _allow_credentials = False
 
 app.add_middleware(
