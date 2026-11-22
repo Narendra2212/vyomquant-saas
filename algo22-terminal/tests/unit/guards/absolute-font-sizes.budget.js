@@ -988,13 +988,36 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION, and the
   // file is held at zero from here by `accounts for every file that still carries an absolute
   // size`.
-  // 12×6, 11×5, 13×3, 10×1, 15×1, 22×1. The other G4 file. RESTING.
-  'components/NotificationCenter.jsx': 17,
-  // 9×6, 18×5, 11×3, 14×2, 10×1. RESTING.
-  'components/ResearchConsole.jsx': 17,
-  // 9×4, 10×4, 12×2, 13×1, 18×1. A shared primitive module, so each size here is
-  // rendered by every caller. RESTING.
-  'components/common/primitives.jsx': 12,
+  // `components/NotificationCenter.jsx` stood here at 17 — 12×6, 11×5, 13×3, 10×1, 15×1,
+  // 22×1, the other G4 file. RESTING. Cleared at 19 sites rather than 17, because the
+  // absent-vs-zero fix in the same branch added two: 7 grew, 8 unchanged, 4 shrank.
+  //
+  // Worth recording what the first render test of that file found, since the typography was
+  // the lesser half. A failed `list()` left `notifications` at `[]`, so the empty state
+  // rendered beneath the failure banner — and its copy read "Your quantitative trading systems
+  // and risk engines are running normally." That is an affirmative claim about system health,
+  // made at the moment the platform had just failed to read its own feed. The two shrinks are
+  // the unread-count and connection-state chips, 11px → `micro`, both landing at the floor.
+  //
+  // `components/ResearchConsole.jsx` stood here at 17 — 9×6, 18×5, 11×3, 14×2, 10×1. RESTING.
+  // Live, not dead: `pages/StrategyDetail.jsx` renders it on the `research` tab. 8 grew, 9
+  // unchanged, none shrank. The six 9px uppercase labels over 14/18px values are the same
+  // label/value pair idiom `DeploymentConsole.jsx` had, and resolve the same way — Q4 to
+  // `micro`, Q7 to the value's step. The five 18px headline figures took `section` rather than
+  // `ds/Metric`'s `figure` (28) because this file's tier was never recorded in
+  // `design/pageHierarchy.js`, and inventing a tier to justify a +10px jump is a worse error
+  // than keeping the measured size on a declared step.
+  //
+  // `components/common/primitives.jsx` stood here at 12 — 9×4, 10×4, 12×2, 13×1, 18×1. A
+  // shared module, so each size renders for every caller, which is why this one was resolved
+  // conservatively: 7 grew, 5 unchanged, none shrank.
+  //
+  // THE CALL THAT MATTERED HERE WAS A Q1 REFUSAL. `SectionH`'s and `PanelTitle`'s `sub` props
+  // carry text like "Worker health and metrics" — no finite verb, no terminal stop, does not
+  // wrap as prose. Q1 therefore does NOT fire, and they stay at `micro` (10). Reading them as
+  // sentences would have sent every panel subtitle in the application from 10px to 13px in one
+  // commit, on a module with no page-level owner to review the result. Q4 is the right
+  // question for them: they name the panel beside them.
   // `components/FirstTradeWizard.jsx` stood here at 7 — 13×3, 11×2, 16×1, 18×1. The first-run
   // surface a new retail account sees first, which is the reason §3.5 rejected narrowing the
   // roots. RESTING, because no task reached it.
@@ -1022,9 +1045,24 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   //
   // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION. Held at
   // zero from here by `accounts for every file that still carries an absolute size`.
-  // 9×4, 10×1. Four of the five are at 9px, below Requirement 2.2's floor.
-  // RESTING.
-  'components/DeployPreflightPanel.jsx': 5,
+  // `components/DeployPreflightPanel.jsx` stood here at 5 — 9×4, 10×1, four of the five below
+  // Requirement 2.2's floor. RESTING. **This was the only entry in the map that needed a
+  // DECOMPOSITION rather than a substitution**, and it is the reason it was taken last.
+  //
+  // The 10px was on `panelStyle`, a CONTAINER, and §2.4 runs on rendered text rather than on
+  // style objects. Eight text nodes inherited from it across four different roles: the
+  // `PRE-FLIGHT VALIDATION:` eyebrow, the condition name, the verdict glyph, the `message`,
+  // `reason` and `note` sentences, the `label: value` detail line, and the panel's own verdict
+  // sentence. A single declared step on the container is wrong for at least three of those
+  // whichever step it is, so the container LOST its `fontSize` and each child took its own —
+  // which is exactly how §2.4's worked example resolves this shape.
+  //
+  // The finding that came out of doing it: the panel's verdict line — the sentence that states
+  // whether a deploy is blocked and why — was rendering at the same 10px as a detail label,
+  // and the `message`/`reason` lines explaining a refusal were the smallest text in the panel.
+  // All of those are Q1 sentences and now read at `body`. The glyph needed an explicit `micro`
+  // despite being decorative, because with the container's size gone it would have fallen back
+  // to the browser default and broken its own `lineHeight: '14px'` row alignment.
   // `components/waitlist/WaitlistForm.jsx` stood here at 5 — 10×5, all written as
   // `text-[10px]`, one per validation message on the five waitlist fields (name, email,
   // trader type, experience level, monthly volume). It was marked RESTING because no
