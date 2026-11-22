@@ -74,8 +74,8 @@ export default function FirstTradeWizard({ onComplete }) {
     }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
         <div>
-          <h2 style={{ color: token.content.primary, fontSize: 18, fontWeight: 700, marginBottom: 4 }}>First Trade Wizard</h2>
-          <p style={{ color: token.content.secondary, fontSize: 13 }}>Complete these steps to deploy your first automated strategy.</p>
+          <h2 style={{ color: token.content.primary, fontSize: token.text.section /* was 18: h2 region heading */, fontWeight: 700, marginBottom: 4 }}>First Trade Wizard</h2>
+          <p style={{ color: token.content.secondary, fontSize: token.text.body /* was 13: sentence */ }}>Complete these steps to deploy your first automated strategy.</p>
         </div>
         <button 
           onClick={handleComplete}
@@ -156,7 +156,7 @@ export default function FirstTradeWizard({ onComplete }) {
               </div>
               <div style={{ 
                 color: isActive ? token.content.primary : token.content.muted, 
-                fontSize: 11, 
+                fontSize: token.text.small /* was 11: tracker step name, 5 siblings in a row */, 
                 fontWeight: isActive ? 700 : 500,
                 textAlign: "center",
                 fontFamily: "monospace"
@@ -179,13 +179,13 @@ export default function FirstTradeWizard({ onComplete }) {
         alignItems: "center"
       }}>
         <div>
-          <div style={{ color: token.brand.base, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>
+          <div style={{ color: token.brand.base, fontSize: token.text.micro /* was 11: uppercase eyebrow naming the step below */, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>
             Step {currentStep} of 5
           </div>
-          <h3 style={{ color: token.content.primary, fontSize: 16, fontWeight: 600, marginBottom: 4 }}>
+          <h3 style={{ color: token.content.primary, fontSize: token.text.title /* was 16: h3 nested under the section heading */, fontWeight: 600, marginBottom: 4 }}>
             {STEPS[currentStep - 1].title}
           </h3>
-          <p style={{ color: token.content.secondary, fontSize: 13 }}>
+          <p style={{ color: token.content.secondary, fontSize: token.text.body /* was 13: sentence */ }}>
             {STEPS[currentStep - 1].desc}
           </p>
         </div>
@@ -199,7 +199,7 @@ export default function FirstTradeWizard({ onComplete }) {
             border: "none",
             borderRadius: 6,
             padding: "8px 16px",
-            fontSize: 13,
+            fontSize: token.text.body /* was 13: control */,
             fontWeight: 600,
             cursor: "pointer",
             display: "flex",
