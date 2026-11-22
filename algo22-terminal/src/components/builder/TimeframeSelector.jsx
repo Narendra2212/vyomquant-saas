@@ -71,7 +71,7 @@ export function TimeframeSelector({
   const statusId = `${controlId}-tf-status`;
   const errorId = `${controlId}-tf-error`;
 
-  const { timeframes, isLoading, isReady, isError, error, reload } = useTimeframeSet({
+  const { timeframes, sources, isLoading, isReady, isError, error, reload } = useTimeframeSet({
     enabled: !disabled,
   });
 
@@ -95,7 +95,10 @@ export function TimeframeSelector({
     if (isReady) {
       const count = timeframes.length;
       return (
-        `${count} interval${count === 1 ? '' : 's'} available`
+        `${count} interval${count === 1 ? '' : 's'} every stage of the pipeline can process` +
+        (sources.length > 0
+          ? ` · intersection of ${sources.length} pipeline vocabular${sources.length === 1 ? 'y' : 'ies'}`
+          : '')
       );
     }
     return 'The supported interval set has not been loaded yet.';
