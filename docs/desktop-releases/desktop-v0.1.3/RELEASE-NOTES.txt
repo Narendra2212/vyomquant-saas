@@ -1,0 +1,114 @@
+VyomQuant Terminal 0.1.3 - desktop (Windows / macOS / Linux, unsigned)
+======================================================================
+
+Published by Aerora Dynamics Private Limited.
+Dependency security re-cut. If you installed 0.1.2, replacing it is recommended
+but not urgent; if you installed 0.1.0 or 0.1.1, replace it now.
+
+
+WHY 0.1.3 EXISTS
+----------------
+Four crates in the 0.1.2 dependency tree carried soundness advisories with a
+published fix. This build moves past all four:
+
+  anyhow          1.0.102 -> 1.0.104   RUSTSEC-2026-0190
+                  unsoundness in Error::downcast_mut()
+  event-listener  5.4.1   -> 5.4.2     RUSTSEC-2026-0221
+                  !Send tags could cross thread boundaries via StackSlot
+  rustix          1.1.4   -> 1.1.6     RUSTSEC-2026-0486
+                  xattr functions marked unwritten bytes as initialized
+  tokio           1.51.0  -> 1.54.1    RUSTSEC-2026-0386
+                  AsyncFd::new and related constructors violated I/O safety
+
+The Tauri runtime moved with them: 2.12.5 to 2.12.7 (tauri-build 2.7.4 to
+2.7.6, wry 0.57.1 to 0.57.3, tao 0.37.2 to 0.37.3).
+
+The `greet` command is also gone. It was scaffolding left from `tauri create`,
+never called by the application, but still reachable from the webview over IPC.
+0.1.2 exists only to escape an origin-confusion flaw in that same IPC layer
+(GHSA-7gmj-67g7-phm9 / CVE-2026-42184), so this build registers no IPC commands
+at all.
+
+Nothing about how the app looks or behaves has changed. That is precisely why
+the version had to move: there is otherwise no way to tell the two apart.
+
+
+ONE KNOWN ADVISORY IS NOT FIXED, AND CANNOT BE FIXED HERE YET
+-------------------------------------------------------------
+glib 0.18.5 is affected by RUSTSEC-2024-0429, an unsoundness in the Iterator
+impls for glib::VariantStrIter, fixed upstream in glib 0.20.0.
+
+It is not fixable in this build: glib 0.18 is required by the whole gtk-rs 0.18
+family (gtk, gdk, gio, pango, cairo-rs, atk) together with webkit2gtk 2.0.2 and
+javascriptcore-rs 1.1.2 - the Linux webview stack Tauri 2 is built on. It can
+move only when upstream migrates to gtk-rs 0.20.
+
+Scope, stated plainly: it affects the Linux builds only, and the defect is in an
+API this application never calls.
+
+Five further advisories in the tree (chrono, proc-macro-error, zbus_names,
+zvariant, zvariant_derive) are "unmaintained" notices rather than defects, and
+have no patched version to move to. proc-macro-error is a build-time proc macro
+and is not part of the shipped binary.
+
+
+THESE BUILDS ARE UNSIGNED, AND THE macOS DISK IMAGE IS UNNOTARIZED
+------------------------------------------------------------------
+No Authenticode certificate and no Apple Developer ID is configured for this
+project, so your operating system will warn about or refuse the first launch.
+
+  Windows        SmartScreen says "Windows protected your PC".
+                 Choose More info, then Run anyway.
+
+  macOS          Gatekeeper refuses with "cannot be opened because the
+                 developer cannot be verified". Right-click the app, choose
+                 Open, then Open again.
+
+  Linux AppImage chmod +x VyomQuant_0.1.3_amd64.AppImage
+
+  Debian/Ubuntu  sudo apt install ./VyomQuant_0.1.3_amd64.deb
+
+
+DOWNLOADS
+---------
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant_0.1.3_x64-setup.exe
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant_0.1.3_x64_en-US.msi
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant_0.1.3_universal.dmg
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant_0.1.3_amd64.AppImage
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant_0.1.3_amd64.deb
+  https://www.vyomquant.in/downloads/desktop-v0.1.3/VyomQuant-0.1.3-1.x86_64.rpm
+
+The .msi and .rpm are published for people who need them; the download page
+offers the four primary formats.
+
+
+SHA-256
+-------
+5a48df630478036f1287016e4919f058b74ac15ca1c18617bc8d14d5c237335c  VyomQuant_0.1.3_amd64.AppImage
+68c20c8b79fb2838d57efff53d958266b32487e7034137e7c680b03b13eaaed2  VyomQuant_0.1.3_amd64.deb
+64419cde8fc04298ff183178273ce913d6bc16889bfd951dc59e8e19c9a15d6d  VyomQuant_0.1.3_universal.dmg
+0c2ba791de32ec3d3398440fb8fc787ba7afb0e06b0af13e1d6ebad29efc27ab  VyomQuant_0.1.3_x64_en-US.msi
+6cd552dd11d193db7ae19739c9699283c81c54a2c0a604aa692c4f9135bc6016  VyomQuant_0.1.3_x64-setup.exe
+bc8852f193420c0d7c70ebe871c421e8bc81f1ffedd97129b469182c5bd9667a  VyomQuant-0.1.3-1.x86_64.rpm
+
+Verify with:
+  shasum -a 256 <file>                      (macOS / Linux)
+  Get-FileHash <file> -Algorithm SHA256     (Windows PowerShell)
+
+
+PROVENANCE
+----------
+Built from commit a1a6dcda37f271afe9c5deef611af11358fa745e by run 45001072115
+of the "07 Desktop Build (native, unsigned)" workflow, on windows-latest,
+macos-latest and ubuntu-22.04 runners. That commit is the head of pull request
+#395; the build enforced the committed Cargo.lock with `--locked`, so the
+dependency versions listed above are the ones compiled in.
+
+Every file was identified by its container magic bytes before publication
+(PE MZ, OLE compound file, UDIF koly trailer, ELF, ar archive, RPM lead),
+checked against a 1 MiB floor, checked for the empty-string digest, and its
+byte count reconciled against the figure the build machine reported for the
+same file.
+
+Rust builds are not bit-reproducible: these digests belong to run 45001072115
+specifically, not to the source commit in general.
