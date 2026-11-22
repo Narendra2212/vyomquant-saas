@@ -302,3 +302,77 @@ def test_cors_credentials_still_disabled_when_nothing_configured(monkeypatch):
     import backend_app.main
     importlib.reload(backend_app.main)
     assert backend_app.main._allow_credentials is False
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# WHICH RESPONSE HEADERS THE CLIENT MAY READ CROSS-ORIGIN
+#
+# `allow_headers` is about REQUEST headers. What JavaScript may read BACK from a
+# cross-origin response is the six CORS-safelisted headers plus whatever
+# `expose_headers` names. Everything else reads as `null` — no error, no warning.
+#
+# The web app is same-origin through CloudFront and reads every header. The
+# packaged desktop app is cross-origin, so before `expose_headers` was set it read
+# `null` for `ETag` and refetched the ~250 KB block registry on every visit to the
+# Strategy Builder. Measured in Chromium at `http://tauri.localhost` under the CSP
+# from `src-tauri/tauri.conf.json`: request completes, `headers.get('etag')` null.
+#
+# These assertions exist because that failure is SILENT. Nothing errors, nothing
+# logs; the only symptom is a cache that never hits, which no existing test could
+# see and no user would report.
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Read by `src/lib/registryClient.js` (ETag -> If-None-Match) and
+# `src/api/modules/assets.js` (`discover()` returns both of the others).
+HEADERS_THE_CLIENT_READS = ["ETag", "X-Asset-Universe-Hash", "Retry-After"]
+
+
+def test_cors_exposes_the_response_headers_the_client_reads(monkeypatch):
+    """Each header the frontend reads is named in Access-Control-Expose-Headers."""
+    monkeypatch.setenv("CORS_ORIGINS", ",".join(VYOMQUANT_IN_ORIGINS))
+    import importlib
+    import backend_app.main
+    importlib.reload(backend_app.main)
+    client = TestClient(backend_app.main.app)
+    response = client.get("/health/live", headers={"Origin": "https://app.vyomquant.in"})
+    exposed = response.headers.get("access-control-expose-headers") or ""
+    lowered = [h.strip().lower() for h in exposed.split(",")]
+    for header in HEADERS_THE_CLIENT_READS:
+        assert header.lower() in lowered, (
+            f"{header} is read by the frontend but is not exposed, so it reads as null "
+            f"in the packaged desktop app"
+        )
+
+
+def test_cors_exposes_headers_to_the_desktop_origin(monkeypatch):
+    """The desktop app is the only caller that CORS exposure actually affects."""
+    monkeypatch.setenv("CORS_ORIGINS", ",".join(VYOMQUANT_IN_ORIGINS))
+    import importlib
+    import backend_app.main
+    importlib.reload(backend_app.main)
+    client = TestClient(backend_app.main.app)
+    for origin in DESKTOP_ORIGINS:
+        response = client.get("/health/live", headers={"Origin": origin})
+        exposed = (response.headers.get("access-control-expose-headers") or "").lower()
+        assert "etag" in exposed, (
+            f"ETag must be readable from {origin}, or registryClient can never hold a tag "
+            f"and the block registry is refetched on every visit"
+        )
+
+
+def test_cors_does_not_expose_headers_nothing_reads(monkeypatch):
+    """The exposed list names what the client uses, and is not a dumping ground.
+
+    `X-Registry-Version` is sent by `_registry_response` but read nowhere in `src/`,
+    so it is deliberately absent. If a client starts reading it, add it here with
+    that reason rather than pre-emptively.
+    """
+    monkeypatch.setenv("CORS_ORIGINS", ",".join(VYOMQUANT_IN_ORIGINS))
+    import importlib
+    import backend_app.main
+    importlib.reload(backend_app.main)
+    assert "X-Registry-Version" not in backend_app.main._EXPOSED_RESPONSE_HEADERS
+    assert "*" not in backend_app.main._EXPOSED_RESPONSE_HEADERS, (
+        "a wildcard is ignored by browsers when allow_credentials is true, so it would "
+        "look permissive while exposing nothing"
+    )

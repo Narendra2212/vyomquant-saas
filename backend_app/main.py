@@ -1221,12 +1221,59 @@ _allow_credentials = True
 if "*" in _allowed_origins or not _configured_origins:
     _allow_credentials = False
 
+# RESPONSE HEADERS THE CLIENT IS ALLOWED TO READ CROSS-ORIGIN.
+#
+# `allow_headers` governs the REQUEST headers a caller may send; it has nothing to do with
+# what JavaScript may read back. For a cross-origin response the browser exposes only the
+# six CORS-safelisted response headers -- Cache-Control, Content-Language, Content-Length,
+# Content-Type, Expires, Last-Modified, Pragma -- plus whatever is named here. Everything
+# else reads as `null`, with no error and no console warning.
+#
+# THE ASYMMETRY THIS FIXES. The web app is SAME-ORIGIN (CloudFront proxies `/api/*` to the
+# ALB), so it never consults CORS and reads every header. The packaged desktop app is
+# cross-origin from `tauri://localhost`, so until now it silently read `null` for all three
+# headers below. Measured in a real Chromium at that exact origin, under the CSP from
+# `src-tauri/tauri.conf.json`: the request completes with 200/401 as appropriate and
+# `response.headers.get('etag')` is `null`.
+#
+# WHAT EACH ONE COSTS WHEN UNREADABLE, so the list is justified rather than copied:
+#
+#   ETag                     `src/lib/registryClient.js` stores it and returns it as
+#                            `If-None-Match`, which is how an unchanged block registry
+#                            costs a 304 with no body instead of a ~250 KB payload. With
+#                            `null` the tag is never held, `If-None-Match` is never sent,
+#                            and the desktop app refetches the whole registry on every
+#                            visit to the Strategy Builder. Same for the timeframe set.
+#   X-Asset-Universe-Hash    `src/api/modules/assets.js` returns it from `discover()`.
+#   Retry-After              Also from `discover()`, and it is how the asset selector tells
+#                            the user how long to wait after a 503 or 429.
+#
+# NOT A HARD FAILURE, DELIBERATELY RECORDED AS SUCH. `registryClient.js` only sends
+# `If-None-Match` when it holds a tag, so a `null` tag degrades caching and cannot produce
+# the "304 for a copy this client does not hold" error. `assetUniverse.js` reads
+# `universe_hash` from the response BODY and takes `retry_after_seconds` from the body or
+# the header. So this is a performance and polish fix, and it is NOT the cause of any
+# "No connection" report -- that was the allow-list, fixed separately.
+#
+# `X-Registry-Version` is sent by `_registry_response` but is deliberately NOT exposed:
+# nothing in `src/` reads it, and this list should name what the client actually uses.
+#
+# Safe by construction: these are headers the server already chose to send, on responses it
+# already chose to allow. Exposure controls only whether the caller's JavaScript may read
+# them, and none carries anything the response body does not already reveal.
+_EXPOSED_RESPONSE_HEADERS = [
+    "ETag",
+    "X-Asset-Universe-Hash",
+    "Retry-After",
+]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
     allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=_EXPOSED_RESPONSE_HEADERS,
 )
 
 #  Mount REST routers 
