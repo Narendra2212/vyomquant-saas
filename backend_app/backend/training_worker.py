@@ -3391,10 +3391,11 @@ async def _main() -> None:  # pragma: no cover - process entry point
         from backend_app.core.runtime_env import deployment_environment
         from backend_app.core.safety_config import get_vyomquant_mode
 
+        # OBS-02: the deployed image tag, not a constant. See main.py's call site.
         initialize_sentry(
             dsn=_os.getenv("SENTRY_DSN"),
             environment=deployment_environment() or "unknown",
-            release="2.4.0",
+            release=_os.getenv("SENTRY_RELEASE") or None,
             trading_mode=get_vyomquant_mode("safe"),
         )
     except Exception as exc:  # noqa: BLE001 - telemetry must never stop the worker

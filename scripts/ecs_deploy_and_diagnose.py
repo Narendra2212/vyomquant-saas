@@ -367,6 +367,36 @@ def ensure_observability_env(container: dict) -> list:
     return added
 
 
+def apply_release_env(container: dict, image_uri: str) -> list:
+    """OBS-02: stamp SENTRY_RELEASE with the image tag this deploy is shipping.
+
+    This OVERWRITES, which is the opposite of `ensure_observability_env`'s never-overwrite
+    rule, and deliberately so. A DSN and an environment name are operator choices that
+    should survive a deploy; a release marker names the artifact actually running, so a
+    value left over from the previous deploy is worse than no value at all -- Sentry would
+    file today's regressions against yesterday's commit, which is precisely the mistake
+    that left this project with one release ("2.4.0") for its entire history.
+
+    Skipped when SENTRY_RELEASE arrives from `secrets`, whose values this script must not
+    read, and when the tag is absent or the mutable `latest` (which names no commit).
+    """
+    tag = image_uri.rsplit(":", 1)[-1] if ":" in image_uri else ""
+    if not tag or tag == "latest":
+        return []
+    if "SENTRY_RELEASE" in {s.get("name") for s in container.get("secrets", [])}:
+        return []
+
+    env = container.setdefault("environment", [])
+    for entry in env:
+        if entry.get("name") == "SENTRY_RELEASE":
+            if entry.get("value") == tag:
+                return []
+            entry["value"] = tag
+            return ["SENTRY_RELEASE"]
+    env.append({"name": "SENTRY_RELEASE", "value": tag})
+    return ["SENTRY_RELEASE"]
+
+
 def ensure_model_store_env(container: dict) -> list:
     """ML-STORE-01: point a container at the shared model bucket unless it already is.
 
@@ -472,6 +502,9 @@ def register_task_definition(image_uri: str, base_task_def_arn: str = "") -> Tup
                 added = ensure_observability_env(container) + ensure_model_store_env(container)
                 if added:
                     print(f"[ecs_deploy] OBS-01: added {added} to the API container")
+                if apply_release_env(container, image_uri):
+                    print(f"[ecs_deploy] OBS-02: SENTRY_RELEASE -> "
+                          f"{image_uri.rsplit(':', 1)[-1]}")
                 for name, old, new in apply_live_trading_policy_env(container):
                     # Values are policy constants, not secrets; the old allowlist is a
                     # list of tenant ids, so it is reported by length rather than printed.
@@ -954,6 +987,9 @@ def register_worker_task_definition(image_uri: str, current_task_def_arn: str) -
         added = ensure_observability_env(container) + ensure_model_store_env(container)
         if added:
             print(f"[ecs_deploy] OBS-01: added {added} to worker container {container.get('name')}")
+        if apply_release_env(container, image_uri):
+            print(f"[ecs_deploy] OBS-02: SENTRY_RELEASE -> "
+                  f"{image_uri.rsplit(':', 1)[-1]} on {container.get('name')}")
 
     for key in ['taskDefinitionArn', 'revision', 'status', 'requiresAttributes',
                 'compatibilities', 'registeredAt', 'registeredBy', 'deregisteredAt']:
