@@ -413,3 +413,8 @@ staging/pg_dsn.txt
 # does not decide it. Same for .json -- 48 removed, 5 kept, including
 # provisioning_snapshot.json, which DATABASE_PROVISIONING_RUNBOOK.md calls "the artefact".
 staging/*.xml
+
+# UX audit capture output. 	ests/e2e/uxAudit.spec.ts writes PNGs here for a human to
+# look at; they are a local artefact of a run, not a baseline to diff against, so they are
+# not committed. Delete the directory freely.
+ux-audit/
