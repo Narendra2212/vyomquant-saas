@@ -158,7 +158,7 @@ export default function DownloadPage() {
                   <button key={tab.id} onClick={() => setActivePlatform(tab.id)}
                     className={`relative flex items-center gap-2 px-5 py-3 rounded-lg text-sm font-medium transition-all ${isActive ? 'bg-brand-wash text-brand border border-brand/30' : 'text-content-secondary hover:text-content-primary hover:bg-surface-raised border border-transparent'}`}>
                     {tab.label}
-                    {isRecommended && <span className="ml-1 text-[10px] bg-brand text-content-inverse px-1.5 py-0.5 rounded-full font-bold">Recommended</span>}
+                    {isRecommended && <span className="ml-1 text-micro bg-brand text-content-inverse px-1.5 py-0.5 rounded-full font-bold">Recommended</span>}
                   </button>
                 )
               })}

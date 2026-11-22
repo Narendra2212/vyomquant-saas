@@ -950,8 +950,22 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // 9×4, 10×1. Four of the five are at 9px, below Requirement 2.2's floor.
   // RESTING.
   'components/DeployPreflightPanel.jsx': 5,
-  // 10×5, all `text-[Npx]`. RESTING.
-  'components/waitlist/WaitlistForm.jsx': 5,
+  // `components/waitlist/WaitlistForm.jsx` stood here at 5 — 10×5, all written as
+  // `text-[10px]`, one per validation message on the five waitlist fields (name, email,
+  // trader type, experience level, monthly volume). It was marked RESTING because no
+  // typography task in either spec reached the landing surface's form.
+  //
+  // Cleared by substitution, not by a rewrite: `--text-micro` is `0.625rem`, which is
+  // exactly the 10px these declared, so all five became `text-micro` with no visual
+  // change at the reader's default font size. What changes is that the size is now a
+  // `rem` and honours the reader's preference, which is Requirement 1.3's whole point —
+  // a px error message stays 10px no matter how large the reader has set their text, and
+  // these five are the error text on the first form a visitor meets.
+  //
+  // The entry is DELETED rather than lowered to 0 (Requirement 1.5), per THE INVERSION.
+  // The file stays held at zero by `accounts for every file that still carries an
+  // absolute size`: a px size returning here fails as UNBUDGETED, and re-adding this
+  // line is not the remedy.
   // `components/ds/Chart.jsx` was here at 2 — `:722`'s `TICK` and `:729`'s
   // `AXIS_LABEL_STYLE` (§3.5 calls the second one `AXIS_LABEL`; the file does
   // not), two declarations behind the axis labels of every chart on all eleven
@@ -961,8 +975,20 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // held at zero by `accounts for every file that still carries an absolute
   // size`: if a px size returns here, it fails as UNBUDGETED, and re-adding this
   // line is not the remedy.
-  // 10×1, `text-[Npx]`. RESTING.
-  'components/download/DownloadPage.jsx': 1,
+  // `components/download/DownloadPage.jsx` stood here at 1 — 10×1, `text-[10px]`, the
+  // "Recommended" pill on whichever platform tab matches the visitor's detected OS.
+  // RESTING for the same reason as the waitlist form: no typography task reached it.
+  //
+  // Cleared the same way, and for the same reason it was safe to: `--text-micro` is
+  // `0.625rem` = the 10px it declared, so the pill is unchanged at default text size and
+  // now scales with the reader's preference. This one is worth naming precisely because
+  // the pill is the only thing on the page telling a visitor which build is theirs, so
+  // it is the last label that should stop growing when a reader enlarges their text.
+  //
+  // The entry is DELETED rather than lowered to 0 (Requirement 1.5), per THE INVERSION.
+  // The file stays held at zero by `accounts for every file that still carries an
+  // absolute size`: a px size returning here fails as UNBUDGETED, and re-adding this
+  // line is not the remedy.
   // `components/admin/AdminDashboard.jsx: 1` stood here — 10×1, `text-[Npx]` — and
   // reached zero as a SIDE EFFECT rather than by a typography task: commit dba2be4b
   // (DEPLOY-05) removed the vestigial download-analytics block this page carried, and the

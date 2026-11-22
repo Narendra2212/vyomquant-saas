@@ -139,7 +139,7 @@ export default function WaitlistForm() {
                 className={`w-full bg-surface-canvas border ${errors.name ? 'border-status-loss' : 'border-line-strong'} rounded-lg py-2.5 pl-10 pr-4 text-sm text-content-primary placeholder:text-content-secondary focus:outline-none focus:border-brand transition-colors`}
               />
             </div>
-            {errors.name && <p className="text-[10px] text-status-loss ml-1">{errors.name}</p>}
+            {errors.name && <p className="text-micro text-status-loss ml-1">{errors.name}</p>}
           </div>
 
           <div className="space-y-1.5 col-span-2 sm:col-span-1">
@@ -156,7 +156,7 @@ export default function WaitlistForm() {
                 className={`w-full bg-surface-canvas border ${errors.email ? 'border-status-loss' : 'border-line-strong'} rounded-lg py-2.5 pl-10 pr-4 text-sm text-content-primary placeholder:text-content-secondary focus:outline-none focus:border-brand transition-colors`}
               />
             </div>
-            {errors.email && <p className="text-[10px] text-status-loss ml-1">{errors.email}</p>}
+            {errors.email && <p className="text-micro text-status-loss ml-1">{errors.email}</p>}
           </div>
         </div>
 
@@ -177,7 +177,7 @@ export default function WaitlistForm() {
               ))}
             </select>
           </div>
-          {errors.trader_type && <p className="text-[10px] text-status-loss ml-1">{errors.trader_type}</p>}
+          {errors.trader_type && <p className="text-micro text-status-loss ml-1">{errors.trader_type}</p>}
         </div>
 
         <div className="space-y-1.5">
@@ -197,7 +197,7 @@ export default function WaitlistForm() {
               ))}
             </select>
           </div>
-          {errors.experience_level && <p className="text-[10px] text-status-loss ml-1">{errors.experience_level}</p>}
+          {errors.experience_level && <p className="text-micro text-status-loss ml-1">{errors.experience_level}</p>}
         </div>
 
         <div className="space-y-1.5">
@@ -217,7 +217,7 @@ export default function WaitlistForm() {
               ))}
             </select>
           </div>
-          {errors.monthly_volume && <p className="text-[10px] text-status-loss ml-1">{errors.monthly_volume}</p>}
+          {errors.monthly_volume && <p className="text-micro text-status-loss ml-1">{errors.monthly_volume}</p>}
         </div>
 
         <button
