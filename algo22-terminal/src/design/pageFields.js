@@ -1777,8 +1777,9 @@ const SIGNAL_TRACE_FIELDS = [
  * Vite never copies, so it never entered `dist/` and never survived a sync.
  *
  * THE FOUR ARTIFACTS ARE NOW PUBLISHED, AND NOT THROUGH THIS TABLE. They are built by
- * `07-desktop-build.yml` on all three runners and served from the frontend bucket under
- * `downloads/desktop-v0.1.2/`. The published url, exact byte count and SHA-256 of each live
+ * `07-desktop-build.yml` on all three runners and served from the frontend bucket under a
+ * version-scoped `downloads/desktop-v<version>/` prefix. The published url, exact byte count
+ * and SHA-256 of each live
  * in `design/desktopReleases.js`, NOT here, because `entry()`'s own contract makes this
  * table the wrong home: `path` must be non-null exactly when the verdict is `available`, and
  * a static file has no response path to name.
@@ -1831,13 +1832,13 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Windows installer is published for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.2_x64-setup.exe` under `/downloads/desktop-v0.1.2/`; '
+    note: 'PUBLISHED as `VyomQuant_0.1.3_x64-setup.exe` under `/downloads/desktop-v0.1.3/`; '
       + 'the live '
       + 'url, byte count and SHA-256 are in `design/desktopReleases.js` and this reason is now '
       + 'only the fallback. History: a 112,117,309-byte `releases/windows/'
       + 'VyomQuant-Setup-0.1.0.exe` sat in the tree as a sibling of `public/`, so Vite never '
       + 'copied it into `dist/` and the S3 sync never published it. The current artifact is a '
-      + 'Tauri NSIS installer at 2.5 MiB rather than that Electron build — Tauri uses the OS '
+      + 'Tauri NSIS installer at 2.6 MiB rather than that Electron build — Tauri uses the OS '
       + 'webview instead of shipping a browser engine, which is why it is ~42x smaller.',
   }),
   entry({
@@ -1851,8 +1852,8 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No macOS build has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.2_universal.dmg` (arm64 + x86_64) under '
-      + '`/downloads/desktop-v0.1.2/`; url, byte count and SHA-256 in '
+    note: 'PUBLISHED as `VyomQuant_0.1.3_universal.dmg` (arm64 + x86_64) under '
+      + '`/downloads/desktop-v0.1.3/`; url, byte count and SHA-256 in '
       + '`design/desktopReleases.js`. It is '
       + 'UNNOTARIZED, which is a harder problem than unsigned: Gatekeeper refuses the first '
       + 'launch outright, so the card carries the right-click-Open step. History: no DMG '
@@ -1870,10 +1871,10 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Linux AppImage has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.2_amd64.AppImage` under `/downloads/desktop-v0.1.2/`; '
+    note: 'PUBLISHED as `VyomQuant_0.1.3_amd64.AppImage` under `/downloads/desktop-v0.1.3/`; '
       + 'url, '
       + 'byte count and SHA-256 in `design/desktopReleases.js`. Built on ubuntu-22.04 on '
-      + 'purpose, so it does not demand a newer glibc than older desktops carry. At 79.2 MiB '
+      + 'purpose, so it does not demand a newer glibc than older desktops carry. At 79.3 MiB '
       + 'it is much larger than the other bundles because an AppImage carries its own GTK and '
       + 'WebKit rather than using the ones already on the host. History: a 64-byte TEXT file '
       + 'named `.AppImage` sat under `public/releases/` and was publishable; task 4.2 '
@@ -1891,7 +1892,7 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Debian package has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.2_amd64.deb` under `/downloads/desktop-v0.1.2/`; url, '
+    note: 'PUBLISHED as `VyomQuant_0.1.3_amd64.deb` under `/downloads/desktop-v0.1.3/`; url, '
       + 'byte '
       + 'count and SHA-256 in `design/desktopReleases.js`. An `.rpm` and an `.msi` are served '
       + 'from the same '
