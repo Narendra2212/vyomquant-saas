@@ -303,7 +303,7 @@ function NotificationCenter() {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <h1 style={{ fontSize: 22, fontWeight: 800, color: token.content.primary, margin: 0, letterSpacing: '-0.02em' }}>
+                <h1 style={{ fontSize: token.text.page /* was 22: h1 page title */, fontWeight: 800, color: token.content.primary, margin: 0, letterSpacing: '-0.02em' }}>
                   Notifications
                 </h1>
                 {unreadCount > 0 && (
@@ -313,7 +313,7 @@ function NotificationCenter() {
                     // brand fill. This was pure `#000`, which is not in the palette — the
                     // same substitution `pages/Billing.jsx` and `pages/Wizard.jsx` made.
                     color: token.content.inverse,
-                    fontSize: 11,
+                    fontSize: token.text.micro /* was 11: unread count chip */,
                     padding: '2px 8px',
                     borderRadius: 12,
                     fontWeight: 700
@@ -322,7 +322,7 @@ function NotificationCenter() {
                   </span>
                 )}
               </div>
-              <p style={{ margin: '2px 0 0', fontSize: 13, color: token.content.muted }}>
+              <p style={{ margin: '2px 0 0', fontSize: token.text.body /* was 13: sentence */, color: token.content.muted }}>
                 Trade, strategy, risk and account alerts
               </p>
             </div>
@@ -346,7 +346,7 @@ function NotificationCenter() {
                 animation: wsConnected ? 'pulse 2s infinite' : 'none'
               }} />
               <span style={{ 
-                fontSize: 11, 
+                fontSize: token.text.micro /* was 11: connection state chip */, 
                 color: wsConnected ? token.status.profit.fg : token.status.loss.fg,
                 fontFamily: 'monospace',
                 fontWeight: 700
@@ -368,7 +368,7 @@ function NotificationCenter() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
-                fontSize: 12,
+                fontSize: token.text.body /* was 12: control */,
                 fontWeight: 600
               }}
             >
@@ -389,7 +389,7 @@ function NotificationCenter() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: 12,
+                  fontSize: token.text.body /* was 12: control */,
                   fontWeight: 700
                 }}
               >
@@ -411,7 +411,7 @@ function NotificationCenter() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: 12
+                  fontSize: token.text.body /* was 12: control */
                 }}
                 title="Clear all notifications"
               >
@@ -446,7 +446,7 @@ function NotificationCenter() {
                 background: 'transparent',
                 border: 'none',
                 color: token.content.primary,
-                fontSize: 12,
+                fontSize: token.text.body /* was 12: input */,
                 outline: 'none',
                 width: '100%'
               }}
@@ -470,7 +470,7 @@ function NotificationCenter() {
               borderRadius: 8,
               padding: '6px 14px',
               color: unreadOnly ? token.brand.base : token.content.secondary,
-              fontSize: 12,
+              fontSize: token.text.body /* was 12: control */,
               fontWeight: 600,
               cursor: 'pointer',
               display: 'flex',
@@ -507,7 +507,7 @@ function NotificationCenter() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: 11,
+                  fontSize: token.text.body /* was 11: control */,
                   fontFamily: 'monospace',
                   fontWeight: active ? 700 : 500,
                   transition: 'all 0.15s'
@@ -534,7 +534,7 @@ function NotificationCenter() {
           gap: 8,
         }}>
           <AlertCircle size={16} color={token.status.loss.fg} />
-          <span style={{ color: token.status.loss.fg, fontSize: 13 }}>{error}</span>
+          <span style={{ color: token.status.loss.fg, fontSize: token.text.body /* was 13: sentence */ }}>{error}</span>
         </div>
       )}
 
@@ -545,7 +545,44 @@ function NotificationCenter() {
         borderRadius: 12,
         overflow: 'hidden'
       }}>
-        {filteredNotifications.length === 0 ? (
+        {error ? (
+          /* A FAILED read is not an empty feed, and this branch exists because conflating the
+             two was actively dangerous here rather than merely wrong.
+          
+             `notifications` holds `[]` both before a read and after a failed one, so a rejected
+             `list()` fell through to the empty state below — whose copy reads "Your
+             quantitative trading systems and risk engines are running normally." That is an
+             affirmative claim about system health, rendered at the moment the platform had just
+             failed to read its own notification feed, and shown directly beneath a banner
+             saying the read failed. Of the two contradictory statements on screen, the
+             reassuring one is the more legible.
+          
+             The banner above keeps the reason and the retry, so this states only what is true:
+             the feed is not known. It deliberately makes no claim either way about the risk
+             engines, because this component has no evidence about them. */
+          <div style={{ padding: '64px 20px', textAlign: 'center' }}>
+            <div style={{
+              width: 52,
+              height: 52,
+              borderRadius: '50%',
+              background: token.surface.inset,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 16px'
+            }}>
+              <AlertCircle size={24} color={token.content.muted} />
+            </div>
+            <h3 style={{ color: token.content.primary, fontSize: token.text.title /* was 15: unavailable marker heading */, fontWeight: 700, marginBottom: 6 }}>
+              Notifications Unavailable
+            </h3>
+            <p style={{ color: token.content.muted, fontSize: token.text.body /* was 13: sentence */, maxWidth: 380, margin: '0 auto' }}>
+              Your notification feed could not be read, so it is not shown. This is not a
+              statement that you have none, and it says nothing about whether your strategies
+              are running.
+            </p>
+          </div>
+        ) : filteredNotifications.length === 0 ? (
           <div style={{ padding: '64px 20px', textAlign: 'center' }}>
             <div style={{
               width: 52,
@@ -559,10 +596,10 @@ function NotificationCenter() {
             }}>
               <Bell size={24} color={token.content.muted} />
             </div>
-            <h3 style={{ color: token.content.primary, fontSize: 15, fontWeight: 700, marginBottom: 6 }}>
+            <h3 style={{ color: token.content.primary, fontSize: token.text.title /* was 15: empty marker heading */, fontWeight: 700, marginBottom: 6 }}>
               {unreadOnly ? "No Unread Notifications" : "No Notifications"}
             </h3>
-            <p style={{ color: token.content.muted, fontSize: 13, maxWidth: 380, margin: '0 auto' }}>
+            <p style={{ color: token.content.muted, fontSize: token.text.body /* was 13: sentence */, maxWidth: 380, margin: '0 auto' }}>
               {searchQuery 
                 ? `No notifications matching "${searchQuery}".`
                 : selectedCategory === 'all'
@@ -639,7 +676,7 @@ function NotificationCenter() {
                         <span style={{
                           background: `${alpha(token.brand.base, 8)}`,
                           color: token.brand.base,
-                          fontSize: 10,
+                          fontSize: token.text.micro /* was 10: category chip */,
                           padding: '1px 6px',
                           borderRadius: 4,
                           fontWeight: 700,
@@ -658,7 +695,7 @@ function NotificationCenter() {
                         )}
                       </div>
                       <span style={{ 
-                        fontSize: 11, 
+                        fontSize: token.text.small /* was 11: row cell */, 
                         color: token.content.muted, 
                         fontFamily: 'monospace',
                         flexShrink: 0
@@ -669,7 +706,7 @@ function NotificationCenter() {
                     
                     <p style={{ 
                       margin: 0, 
-                      fontSize: 13, 
+                      fontSize: token.text.body /* was 13: sentence */, 
                       color: isUnread ? token.content.secondary : token.content.muted,
                       lineHeight: 1.45,
                       marginBottom: (notification.strategy_id || notification.exchange || notification.metadata?.ticket_id) ? 8 : 0
@@ -679,7 +716,7 @@ function NotificationCenter() {
 
                     {/* Metadata & Navigation Badges */}
                     {(notification.strategy_id || notification.exchange || notification.metadata?.ticket_id) && (
-                      <div style={{ display: 'flex', gap: 10, fontSize: 11, color: token.content.muted, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 10, fontSize: token.text.small /* was 11: row cell */, color: token.content.muted, flexWrap: 'wrap' }}>
                         {notification.metadata?.ticket_id && (
                           <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: token.brand.base, fontWeight: 600 }}>
                             <HelpCircle size={11} />

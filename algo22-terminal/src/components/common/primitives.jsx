@@ -178,7 +178,7 @@ export const Tag2 = ({ c = "accent", children, interactive = false }) => {
         boxShadow: isHovered && interactive ? token.shadow.raised : token.shadow.panel,
         borderRadius: token.radius.sm,
         padding: "2px 8px",
-        fontSize: 9,
+        fontSize: token.text.micro /* was 9: Tag2 chip */,
         fontFamily: "monospace",
         fontWeight: 700,
         letterSpacing: 0.5,
@@ -201,7 +201,7 @@ export const Inp = ({ id, lbl, ph, type = "text", icon: Icon, hint, val, onChang
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: token.space["1"] }}>
       {lbl && (
-        <label htmlFor={inputId} style={{ color: token.content.secondary, fontSize: 9, fontFamily: "monospace", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>
+        <label htmlFor={inputId} style={{ color: token.content.secondary, fontSize: token.text.small /* was 9: Inp label, as ds/Field renders its own */, fontFamily: "monospace", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>
           {lbl}
         </label>
       )}
@@ -221,7 +221,7 @@ export const Inp = ({ id, lbl, ph, type = "text", icon: Icon, hint, val, onChang
             background: token.surface.inset, border: `1px solid ${isFocused ? token.brand.base : token.line.default}`, color: token.content.primary,
             paddingLeft: Icon ? 32 : 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8,
             opacity: disabled ? 0.45 : 1, cursor: disabled ? "not-allowed" : "text",
-            borderRadius: token.radius.md, fontSize: 12, fontFamily: "monospace",
+            borderRadius: token.radius.md, fontSize: token.text.body /* was 12: Inp editable text */, fontFamily: "monospace",
             width: "100%", outline: isFocused ? `2px solid ${token.brand.base}` : "none", outlineOffset: "1px",
             boxShadow: isFocused ? `0 0 0 3px ${alpha(token.brand.base, 13)}` : "none",
             transition: "all 0.15s cubic-bezier(0.4, 0, 0.2, 1)"
@@ -229,7 +229,7 @@ export const Inp = ({ id, lbl, ph, type = "text", icon: Icon, hint, val, onChang
           {...rest}
         />
       </div>
-      {hint && <p style={{ color: token.content.muted, fontSize: 9, fontFamily: "monospace" }}>{hint}</p>}
+      {hint && <p style={{ color: token.content.muted, fontSize: token.text.micro /* was 9: Inp hint, a phrase not a sentence */, fontFamily: "monospace" }}>{hint}</p>}
     </div>
   );
 };
@@ -237,8 +237,8 @@ export const Inp = ({ id, lbl, ph, type = "text", icon: Icon, hint, val, onChang
 export const SectionH = ({ title, sub, right }) => (
   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: token.space["4"] }}>
     <div>
-      <h2 style={{ color: token.content.primary, fontSize: 18, fontWeight: 800, letterSpacing: -0.5 }}>{title}</h2>
-      {sub && <p style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", marginTop: token.space["1"] }}>{sub}</p>}
+      <h2 style={{ color: token.content.primary, fontSize: token.text.section /* was 18: SectionH h2 */, fontWeight: 800, letterSpacing: -0.5 }}>{title}</h2>
+      {sub && <p style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: SectionH sub, a noun phrase so Q1 does not fire */, fontFamily: "monospace", marginTop: token.space["1"] }}>{sub}</p>}
     </div>
     {right}
   </div>
@@ -247,8 +247,8 @@ export const SectionH = ({ title, sub, right }) => (
 export const PanelTitle = ({ title, sub, right }) => (
   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: token.space["3"] }}>
     <div>
-      <h3 style={{ color: token.content.primary, fontSize: 13, fontWeight: 700, letterSpacing: -0.3 }}>{title}</h3>
-      {sub && <p style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", marginTop: token.space["1"] }}>{sub}</p>}
+      <h3 style={{ color: token.content.primary, fontSize: token.text.title /* was 13: PanelTitle h3 */, fontWeight: 700, letterSpacing: -0.3 }}>{title}</h3>
+      {sub && <p style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: PanelTitle sub, a noun phrase so Q1 does not fire */, fontFamily: "monospace", marginTop: token.space["1"] }}>{sub}</p>}
     </div>
     {right}
   </div>
@@ -280,7 +280,7 @@ export const Toast = ({ id, type, message, onClose }) => {
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: token.surface.raised, border: `1px solid ${token.line.default}`, borderLeft: `3px solid ${colors[type] || token.brand.base}`, borderRadius: 6, boxShadow: token.shadow.raised, minWidth: 240, maxWidth: 360, animation: "slideIn 0.2s ease-out" }}>
       <style>{`@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }`}</style>
       {icons[type] || icons.info}
-      <span style={{ color: token.content.primary, fontSize: 12, fontFamily: "monospace", flex: 1 }}>{message}</span>
+      <span style={{ color: token.content.primary, fontSize: token.text.body /* was 12: Toast message sentence */, fontFamily: "monospace", flex: 1 }}>{message}</span>
       <button onClick={() => onClose(id)} style={{ background: "transparent", border: "none", color: token.content.muted, cursor: "pointer", padding: 0 }}><XCircle size={14} /></button>
     </div>
   );
@@ -360,8 +360,8 @@ export const RiskMeter = React.memo( ({ value, max, label, warningAt = 0.7, dang
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ color: token.content.secondary, fontSize: 10, fontWeight: 600 }}>{label}</span>
-        <span style={{ color, fontSize: 10, fontWeight: 700 }}>{status}</span>
+        <span style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: RiskMeter label */, fontWeight: 600 }}>{label}</span>
+        <span style={{ color, fontSize: token.text.micro /* was 10: RiskMeter state word */, fontWeight: 700 }}>{status}</span>
       </div>
       <div style={{ height: 6, background: token.surface.inset, borderRadius: 3, overflow: "hidden", position: "relative" }}>
         <div style={{ position: "absolute", left: `${warningAt * 100}%`, top: 0, bottom: 0, width: 1, background: token.status.warning.fg, opacity: 0.5 }} />
@@ -372,7 +372,7 @@ export const RiskMeter = React.memo( ({ value, max, label, warningAt = 0.7, dang
             carried across as `'none'`: see the docblock. */}
         <div style={{ width: `${percentage}%`, height: "100%", background: color, borderRadius: 3, transition: "width 0.5s ease, background 0.3s ease" }} />
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: token.content.muted }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: token.text.micro /* was 9: RiskMeter bound labels */, color: token.content.muted }}>
         <span>{value.toLocaleString()}</span><span>{max.toLocaleString()}</span>
       </div>
     </div>

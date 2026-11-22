@@ -228,7 +228,19 @@ const panelStyle = {
   borderRadius: 8,
   padding: '10px 12px',
   marginBottom: 16,
-  fontSize: 10,
+  // `fontSize: 10` WAS HERE, and it is deliberately gone rather than retokenised.
+  //
+  // §2.4 runs on rendered text, not on style objects, and this one is a container: five text
+  // nodes below inherited from it — the `PRE-FLIGHT VALIDATION:` heading, the condition name,
+  // the verdict glyph, and the `message` and `reason` sentences. Those are four different
+  // roles, so a single declared step here is wrong for at least three of them whichever step
+  // it is. §2.4's own worked example is this exact shape and resolves it the same way: the
+  // container "loses its `fontSize` entirely and each child takes its own step".
+  //
+  // Each of those five now carries its own size. Nothing in this panel inherits a text size
+  // any more, which is also why the glyph span had to be given one explicitly — without it it
+  // would have fallen back to the browser default and broken its own `lineHeight: '14px'`
+  // alignment against the row.
   ...mono,
   // `#94a3b8` was Tailwind's slate-400, with no token behind it. This app's one
   // neutral TEXT colour is `content.secondary` (#8B95A5, 6.2:1); `content.muted`
@@ -287,11 +299,12 @@ export default function DeployPreflightPanel({
           marginBottom: 8,
         }}
       >
-        <div style={{ color: token.brand.base, fontWeight: 900 }}>PRE-FLIGHT VALIDATION:</div>
+        {/* was inherited 10: uppercase eyebrow naming the panel */}
+        <div style={{ color: token.brand.base, fontWeight: 900, fontSize: token.text.micro }}>PRE-FLIGHT VALIDATION:</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {/* Requirement 13.6: the panel is re-read while the modal is open, so saying when
               it was last answered is the difference between a live verdict and a stale one. */}
-          <span style={{ color: token.content.muted, fontSize: 9 }} data-testid="preflight-checked-at">
+          <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 9: label */ }} data-testid="preflight-checked-at">
             {isLoading && !hasRows
               ? 'checking...'
               : checkedAt
@@ -309,7 +322,7 @@ export default function DeployPreflightPanel({
                 borderRadius: 6,
                 color: token.brand.base,
                 cursor: 'pointer',
-                fontSize: 9,
+                fontSize: token.text.body, /* was 9: control */
                 padding: '2px 6px',
                 ...mono,
               }}
@@ -375,33 +388,41 @@ export default function DeployPreflightPanel({
                 title={name ?? undefined}
                 style={rowStyle(presentation)}
               >
-                <span aria-hidden="true" style={{ color: presentation.color, lineHeight: '14px' }}>
+                {/* was inherited 10. Decorative, but it still needs an explicit size: with the
+                    container's `fontSize` gone it would fall back to the browser default and
+                    break its own `lineHeight: '14px'` alignment against the row. */}
+                <span aria-hidden="true" style={{ color: presentation.color, lineHeight: '14px', fontSize: token.text.micro }}>
                   {presentation.glyph}
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                    <span style={{ color: token.content.primary, fontWeight: 700 }}>
+                    {/* was inherited 10: the row's subject, one of a column of sibling rows */}
+                    <span style={{ color: token.content.primary, fontWeight: 700, fontSize: token.text.small }}>
                       {conditionLabel(name)}
                     </span>
                     <span
-                      style={{ color: presentation.color, fontSize: 9, letterSpacing: 1, fontWeight: 900 }}
+                      style={{ color: presentation.color, fontSize: token.text.micro /* was 9: state word */, letterSpacing: 1, fontWeight: 900 }}
                     >
                       {presentation.word}
                     </span>
                     {condition?.code && (
-                      <span style={{ color: token.content.muted, fontSize: 9 }}>{condition.code}</span>
+                      <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 9: label */ }}>{condition.code}</span>
                     )}
                   </div>
-                  {/* The gate's own wording, printed as it arrived. */}
+                  {/* The gate's own wording, printed as it arrived.
+                      All three were inherited 10 and are sentences, so Q1 sends them to `body`.
+                      These are the lines a user reads to find out WHY a deploy was refused, and
+                      they were the smallest text in the panel. */}
                   {message && (
-                    <div style={{ color: presentation.color, marginTop: 2 }}>{message}</div>
+                    <div style={{ color: presentation.color, marginTop: 2, fontSize: token.text.body }}>{message}</div>
                   )}
                   {reason && (
-                    <div style={{ color: presentation.color, marginTop: 2 }}>{reason}</div>
+                    <div style={{ color: presentation.color, marginTop: 2, fontSize: token.text.body }}>{reason}</div>
                   )}
-                  {note && <div style={{ color: presentation.color, marginTop: 2 }}>{note}</div>}
+                  {note && <div style={{ color: presentation.color, marginTop: 2, fontSize: token.text.body }}>{note}</div>}
                   {details.length > 0 && (
-                    <div style={{ color: token.content.muted, marginTop: 2 }}>
+                    /* was inherited 10: `label: value` pairs, so Q4 sends them to `micro` */
+                    <div style={{ color: token.content.muted, marginTop: 2, fontSize: token.text.micro }}>
                       {details.map(([label, value]) => `${label}: ${value}`).join(' · ')}
                     </div>
                   )}
@@ -410,9 +431,11 @@ export default function DeployPreflightPanel({
             );
           })
         ) : (
+          /* was inherited 10: a sentence, and the only thing on screen when there is nothing
+             to show, so Q1 sends it to `body` */
           <div
             data-testid="preflight-unavailable"
-            style={{ color: error ? FAILED_STATUS.fg : token.content.muted }}
+            style={{ color: error ? FAILED_STATUS.fg : token.content.muted, fontSize: token.text.body }}
           >
             {isLoading && !error ? 'Running the deployment checks...' : UNAVAILABLE_NOTE}
           </div>
@@ -420,11 +443,15 @@ export default function DeployPreflightPanel({
       </div>
 
       <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {/* was inherited 10. This is the panel's verdict sentence — the line that states
+            whether a deploy is blocked and why — and it was the same 10px as a detail label.
+            Q1 sends it to `body`. */}
         <span
           data-testid="preflight-verdict"
           style={{
             color: deployable ? PASSED_STATUS.fg : PENDING_STATUS.fg,
             fontWeight: 900,
+            fontSize: token.text.body,
           }}
         >
           {deployable
@@ -437,7 +464,7 @@ export default function DeployPreflightPanel({
         {/* The server's flag and its own condition list disagreeing is not a display
             detail: the button follows the conditions, and the author is told why. */}
         {reported === true && !deployable && hasRows && (
-          <span data-testid="preflight-disagreement" style={{ color: PENDING_STATUS.fg }}>
+          <span data-testid="preflight-disagreement" style={{ color: PENDING_STATUS.fg, fontSize: token.text.body /* was inherited 10: sentence */ }}>
             The summary reported itself deployable, but its own conditions do not agree, so
             deployment stays blocked.
           </span>
