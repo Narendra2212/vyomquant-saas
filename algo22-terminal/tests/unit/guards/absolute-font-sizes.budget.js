@@ -930,11 +930,42 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   //    The ten that remain are a ratchet's resting position — budgeted so they
   //    cannot grow, with no promise in this spec that they shrink. ------------
 
-  // 11×31, 10×17, 12×7, 9×6, 13×3, 16×2, 8×1, 14×1, 18×1. The largest count
-  // under `components/` and the fourth largest in the tree. Trader-reachable,
-  // and one of the two page-local `C` objects the previous redesign recorded as
-  // G4. RESTING — no task in this spec lowers it.
-  'components/SupportCenter.jsx': 69,
+  // `components/SupportCenter.jsx` stood here at 69 — 11×31, 10×17, 12×7, 9×6, 13×3, 16×2,
+  // 8×1, 14×1, 18×1 — the largest count under `components/` and the fourth largest in the
+  // tree. It was RESTING because no task in either spec reached it.
+  //
+  // Cleared by running §2.4's procedure over all 69 call sites (PR #401). Q9 fired first and
+  // had to be answered: the page's text is mostly BUTTON AND CONTROL LABELS, and §2.4 has no
+  // question for those — a tab reading "Knowledge Base & FAQs" names a region it reveals but
+  // is not a heading, and Q3 only covers text inside an editable field. Rather than guess a
+  // step, the role was taken from the design system's own answer:
+  //
+  //     ds/ActionControl.jsx:63   button / command label   `text-body`
+  //     ds/Field.jsx:138, :332    input text / `<label>`   `text-body` / `text-small`
+  //     ds/Panel.jsx:392, :195    panel heading / reason   `text-title` / `text-body`
+  //     ds/StatusBadge.jsx:91     state chip               `text-micro`
+  //     ds/DataTable.jsx:613,:220 column header / cell     `text-micro` / `text-small`
+  //
+  // So controls resolve to `body`, which made the pass overwhelmingly UPWARD: 44 of 69 grew,
+  // 24 unchanged, 1 shrank. §2.5 predicted that. Two below-floor sizes are gone — the `STAFF`
+  // chip at 8px (+25%) and six chips at 9px. The heading scale also stopped being arbitrary:
+  // `h1`/`h2`/`h3` were 20/16/13 and are now `page`/`section`/`title` = 24/18/14.
+  //
+  // THIS ENTRY WAS DELETED ONCE AND CAME BACK, which is worth recording because the cause was
+  // a merge and not a code change. PR #401 removed it and PR #402 — branched BEFORE #401 and
+  // merged AFTER it — carried the older copy of this file and silently restored both the entry
+  // and its old `RESTING` note. `main` was then red on `requires progress to be recorded, not
+  // banked`: the source file measured 0 while this map still claimed 69. Nothing was wrong
+  // with either diff in isolation.
+  //
+  // The lesson is specific to this file: two PRs clearing two different source files both edit
+  // THIS map, so the second one to merge must be rebased onto the first or it reverts it. A
+  // clean three-way merge is not enough, because the conflicting edits are adjacent lines
+  // rather than the same line.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION, and the
+  // file is held at zero from here by `accounts for every file that still carries an absolute
+  // size`.
   // `components/DeploymentConsole.jsx` stood here at 19 — 9×6, 12×6, 11×3, 14×2, 10×1, 18×1.
   // RESTING, like every other entry in this group, because no typography task reached it.
   //
