@@ -134,7 +134,10 @@ describe('Phase 5E Profile Trader UX Test Battery', () => {
 
     render(<MemoryRouter><Profile /></MemoryRouter>);
 
-    expect(await screen.findByText('PROFILE & ACCOUNT')).toBeDefined();
+    // Title case, not caps: every other page header is "Live Trading", "Risk Management",
+    // "Trade History". "PROFILE & ACCOUNT" was the only shouting one, so the page was brought
+    // into line with the other thirteen rather than the convention being bent back to it.
+    expect(await screen.findByText('Profile & Account')).toBeDefined();
     expect(screen.getByText('Apex Quant Trader')).toBeDefined();
     expect(screen.getByText('@quant_master')).toBeDefined();
     expect(screen.getByText('trader@vyomquant.io')).toBeDefined();

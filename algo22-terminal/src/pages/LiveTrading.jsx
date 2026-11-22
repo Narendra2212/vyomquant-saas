@@ -3004,10 +3004,16 @@ export default function LiveTrading() {
                   : `${misEnvironmented.length} deployments below are not live deployments`}
                 data-deployments-environment="disagrees"
               >
+                {/* The rows are NAMED, each with the environment it reports. A trader is about
+                    to scope this page by one of them, and "1 of 1 runs in another environment"
+                    does not say which row to avoid — on a page that trades real funds, the
+                    offending row has to be identifiable before the click, not after. */}
                 {`${misEnvironmented.length} of the ${deploymentRows.length} deployments listed `
-                  + `${misEnvironmented.length === 1 ? "runs" : "run"} in another environment `
-                  + `(${[...new Set(misEnvironmented.map((row) => scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])))].join(", ")}), `
-                  + "not live. Only live deployments trade real funds; paper deployments and their "
+                  + `${misEnvironmented.length === 1 ? "runs" : "run"} in another environment, `
+                  + `not live: ${misEnvironmented
+                    .map((row) => `${deploymentLabel(row)} (${scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])})`)
+                    .join(", ")}. `
+                  + "Only live deployments trade real funds; paper deployments and their "
                   + "figures are on the Paper Trading page."}
               </Alert>
             )}
