@@ -930,11 +930,41 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   //    The ten that remain are a ratchet's resting position — budgeted so they
   //    cannot grow, with no promise in this spec that they shrink. ------------
 
-  // 11×31, 10×17, 12×7, 9×6, 13×3, 16×2, 8×1, 14×1, 18×1. The largest count
-  // under `components/` and the fourth largest in the tree. Trader-reachable,
-  // and one of the two page-local `C` objects the previous redesign recorded as
-  // G4. RESTING — no task in this spec lowers it.
-  'components/SupportCenter.jsx': 69,
+  // `components/SupportCenter.jsx` stood here at 69 — 11×31, 10×17, 12×7, 9×6, 13×3, 16×2,
+  // 8×1, 14×1, 18×1 — the largest count under `components/` and the fourth largest in the
+  // tree. It was RESTING because no task in either spec reached it.
+  //
+  // Cleared by running §2.4's procedure over all 69 call sites. Q9 fired immediately and had
+  // to be answered before anything could move: the page's text is mostly BUTTON AND CONTROL
+  // LABELS, and §2.4 has no question for those — a tab reading "Knowledge Base & FAQs" names
+  // a region it reveals but is not a heading, and Q3 only covers text inside an editable
+  // field. Rather than guess a step, the role was taken from the design system's own answer,
+  // which is the one place it is already decided:
+  //
+  //     ds/ActionControl.jsx:63   button / command label   `text-body`
+  //     ds/Field.jsx:138, :332    input text / `<label>`   `text-body` / `text-small`
+  //     ds/Panel.jsx:392, :195    panel heading / reason   `text-title` / `text-body`
+  //     ds/StatusBadge.jsx:91     state chip               `text-micro`
+  //     ds/DataTable.jsx:613,:220 column header / cell     `text-micro` / `text-small`
+  //
+  // So controls resolve to `body`, which is why this pass is overwhelmingly UPWARD: 41 of the
+  // 69 grew. §2.5 predicted exactly that ("growth is the normal case ... a pass that produces
+  // no layout changes has not done the work"). The uppercase eyebrow labels stayed at `micro`
+  // because they match `ds/DataTable`'s `text-micro uppercase tracking-wider` header idiom
+  // rather than `ds/Field`'s sentence-case `<label>`.
+  //
+  // Two below-floor sizes are gone, which is the accessibility point: the `STAFF` chip at
+  // **8px** (+25%) and six chips at 9px, none of which cleared Requirement 2.2's floor.
+  //
+  // ONE DELIBERATE SHRINK, recorded because §2.5 says a shrink chosen to dodge a layout
+  // change is illegal. The detail view's `#id` was 11px while the list view's identical
+  // `#id` was 10px — the same datum at two sizes. Both now read `micro`. It does not cross
+  // the floor, it is at it, and it was taken to harmonise the two, not to avoid reflow.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION. The file
+  // is held at zero from here by `accounts for every file that still carries an absolute
+  // size`: a px size returning fails as UNBUDGETED, and re-adding this line is not the
+  // remedy.
   // 9×6, 12×6, 11×3, 14×2, 10×1, 18×1. RESTING.
   'components/DeploymentConsole.jsx': 19,
   // 12×6, 11×5, 13×3, 10×1, 15×1, 22×1. The other G4 file. RESTING.
