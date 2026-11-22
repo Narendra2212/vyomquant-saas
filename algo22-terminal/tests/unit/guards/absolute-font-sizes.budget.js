@@ -995,9 +995,33 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // 9×4, 10×4, 12×2, 13×1, 18×1. A shared primitive module, so each size here is
   // rendered by every caller. RESTING.
   'components/common/primitives.jsx': 12,
-  // 13×3, 11×2, 16×1, 18×1. The first-run surface a new retail account sees
-  // first, which is the reason §3.5 rejected narrowing the roots. RESTING.
-  'components/FirstTradeWizard.jsx': 7,
+  // `components/FirstTradeWizard.jsx` stood here at 7 — 13×3, 11×2, 16×1, 18×1. The first-run
+  // surface a new retail account sees first, which is the reason §3.5 rejected narrowing the
+  // roots. RESTING, because no task reached it.
+  //
+  // THIS FILE IS THE EXCEPTION TO §2.5's "growth is the normal case", and the reason is worth
+  // stating so the next reader does not take 0 growth as evidence of a renaming pass. Nothing
+  // here was below Requirement 2.2's floor: the seven sizes were 18, 16, 13×3 and 11×2, so
+  // there was no floor to clear. 5 resolved unchanged, 2 shrank, none grew. The win on this
+  // file is entirely the `px` → `rem` conversion, which is what makes the onboarding panel
+  // track the reader's font-size preference instead of ignoring it.
+  //
+  // Both shrinks are role-driven, not layout-driven, which §2.5 requires be declared:
+  //
+  //   * `Step N of 5` at 11px → `micro`. An uppercase, letter-spaced eyebrow naming the step
+  //     content below it — `ds/DataTable.jsx:613`'s `text-micro uppercase tracking-wider`
+  //     header idiom exactly. It lands at the floor, not under it.
+  //   * the `<h3>` at 16px → `title` (14). §2.5 names this case itself: "A 16px value
+  //     resolving to `title` (14px) is a legitimate shrink." The `<h2>` above it holds
+  //     `section` (18), so the two now differ by one declared step instead of by 2px.
+  //
+  // The tracker's five step names stayed at `small` (11) rather than taking Q4's `micro`. They
+  // are five siblings in one row, which is Q6's shape, and they are the only thing telling a
+  // new account what the whole path is — the budget's own precedent for preferring `small`
+  // over `micro` on labels in context is the `ds/Field` note further up this file.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION. Held at
+  // zero from here by `accounts for every file that still carries an absolute size`.
   // 9×4, 10×1. Four of the five are at 9px, below Requirement 2.2's floor.
   // RESTING.
   'components/DeployPreflightPanel.jsx': 5,
