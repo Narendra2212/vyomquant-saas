@@ -56,13 +56,46 @@ class ExchangeConnectionDefinition:
     docs_url: str = ""
     known_limitations: List[str] = field(default_factory=list)
 
+    def _resolved_certification(self) -> tuple:
+        """CERT-01: the MEASURED level, never the literal this dataclass was built with.
+
+        The ``certification_level`` / ``is_certified`` fields below were hand-written as ``5`` /
+        ``True`` for binance, okx, bybit, coinbase and kraken, and ``4`` for gateio
+        ("Undergoing final live latency certification"). ``core/exchange_certification.py`` is the
+        measured registry and it grades all eight venues ``LEVEL_1_MARKET_METADATA_VERIFIED``,
+        stating plainly that "no venue has reached LEVEL_2 (requires a real authenticated account
+        call) or LEVEL_3".
+
+        So this endpoint and ``GET /api/exchanges/`` reported different levels for the same
+        venue, and the one a client reached through ``/connection-schema`` was the optimistic one.
+        A trader deciding whether to route real funds at a venue advertised "Level 5: production
+        ready" is being told something nothing in this repository measured.
+
+        Resolution is read through at serialisation rather than by editing the eight literals,
+        because a literal is exactly what drifted: a future venue added here with a hopeful
+        number cannot reach a client either.
+
+        Fails CLOSED. An unreadable registry yields level 0 / not certified, because "unknown"
+        and "production ready" must never be the same answer on a field that gates real money.
+        """
+        try:
+            from backend_app.core.exchange_certification import get_exchange_certification_registry
+
+            caps = get_exchange_certification_registry().get_capabilities(self.exchange_id)
+        except Exception:  # noqa: BLE001 - an advisory field must not break the form
+            return 0, False
+        if caps is None:
+            return 0, False
+        return caps.certification_level.value, bool(caps.is_production_certified)
+
     def to_dict(self) -> Dict[str, Any]:
+        measured_level, measured_certified = self._resolved_certification()
         return {
             "exchange_id": self.exchange_id,
             "display_name": self.display_name,
             "ccxt_id": self.ccxt_id,
-            "certification_level": self.certification_level,
-            "is_certified": self.is_certified,
+            "certification_level": measured_level,
+            "is_certified": measured_certified,
             "supported_market_types": self.supported_market_types,
             "sandbox_supported": self.sandbox_supported,
             "description": self.description,
