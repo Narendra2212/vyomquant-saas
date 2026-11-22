@@ -28,12 +28,50 @@ resource "aws_ecs_task_definition" "api" {
   # complaint would have made it far worse, and nothing warned them.
   #
   # 2048 CPU because the measured 3-day maximum was 106% of 1024 — over the ceiling, which
-  # is throttling. Memory stays at the 4096 production already carries: its peak was 55%,
-  # and that headroom is what absorbs per-user session and connection state as the account
-  # count grows. Halving CPU utilisation also gives the autoscaler room to act on a signal
+  # is throttling. Halving CPU utilisation also gives the autoscaler room to act on a signal
   # rather than on a task that is already saturated.
+  #
+  # MEM-01: MEMORY 4096 -> 8192 ON 2026-11-22, AND THE 55% THIS FILE USED TO CITE IS GONE.
+  #
+  # That 55% was measured over 2026-11-18..21 and it was true then. Thirty-minute maxima
+  # from CloudWatch since (AWS/ECS MemoryUtilization, this service):
+  #
+  #     11-20 15:00 .. 11-21 14:25   38 - 52 %    ~1.55 - 2.13 GB   steady
+  #     11-21 14:55                  83.2 %       ~3.41 GB          step
+  #     11-21 15:00 .. 11-22 04:25   82 - 87 %    ~3.39 - 3.59 GB   new plateau
+  #     11-22 04:55 .. 06:25         96.1 - 96.5% ~3.94 - 3.95 GB   second step
+  #
+  # The working set roughly doubled in one 30-minute window and has not come back down.
+  # At 96.5% of 4096 the task has ~146 MB of headroom with almost no user traffic on it,
+  # and Fargate kills a task that crosses its task-level limit. 1000 signups against
+  # 146 MB is an outage, so the ceiling moves tonight.
+  #
+  # The step at 11-21 14:55 UTC is the same half hour in which revision 397 was registered
+  # (14:26 UTC, image 40c685c359a7 = PR #381, commit c68a19d8, "LOOP-STALL-05:
+  # paper-session reconciliation reads and writes off the event loop"). That commit put
+  # two synchronous supabase-py calls behind `asyncio.to_thread` inside the PAPER-04
+  # reconciliation loop, which runs in every one of the six gunicorn workers, and
+  # `asyncio.to_thread` uses the loop's DEFAULT executor — sized from `os.cpu_count()`,
+  # which under Fargate reports the host's cpus and not the task's two.
+  #
+  # That is a correlation with a plausible mechanism, NOT a proven cause, and raising a
+  # limit is not a diagnosis. This file's own earlier warning stands: "raising a limit to
+  # accommodate growth nobody has explained is how an environment arrives at 8 GB", and
+  # this is that 8 GB. It is accepted as a launch-eve safety margin on three conditions,
+  # recorded here so the next reader can hold someone to them:
+  #
+  #   1. `vyomquant-api-memory-high` (>85% for 2x5min -> vyomquant-alerts) now exists, so
+  #      the next climb is noticed rather than measured after the fact.
+  #   2. The default executor is to be bounded explicitly rather than inherited from
+  #      `os.cpu_count()`. Not done here: 49 call sites use `to_thread` or
+  #      `run_in_executor`, and changing shared executor semantics hours before launch is
+  #      a worse risk than the memory it would save.
+  #   3. If 8192 is also reached, the answer is the leak, not 16384.
+  #
+  # 2048 CPU admits 4-16 GB in 1 GB steps, so 8192 is a valid Fargate pairing and no CPU
+  # change is implied.
   cpu                      = 2048
-  memory                   = 4096
+  memory                   = 8192
 
   # ╔══════════════════════════════════════════════════════════════════════════╗
   # ║  DO NOT APPLY THIS TASK DEFINITION YET. IT WOULD DELETE A CONTAINER.     ║
