@@ -15,6 +15,18 @@ import {
 import { token } from "../design/tokens";
 import { alpha } from "../design/alpha";
 
+/**
+ * The not-available marker, as everywhere else in `ds/` (design.md §3.2): a count the server
+ * did not report renders as this, **never as `0`** (Requirement 14.5).
+ *
+ * Declared locally rather than imported, which is the pattern `ds/Chart.jsx`,
+ * `ds/DataTable.jsx` and `ds/Metric.jsx` already each follow. The alternative is importing it
+ * from one of those three, and the cheapest of them still drags its module in — `ds/Chart.jsx`
+ * brings recharts. `App.jsx` mounts this page WITHOUT a `Suspense` boundary, so anything this
+ * file imports lands in the entry chunk. One em dash is not worth that.
+ */
+const NOT_AVAILABLE = '—';
+
 /*
  * ── Ticket status and priority, on the one palette ────────────────────────
  *
@@ -293,7 +305,11 @@ export default function SupportCenter() {
             }}
           >
             <MessageSquare size={13} />
-            My Tickets ({tickets.length})
+            {/* `tickets` is `[]` both before the read and after a FAILED one, so printing its
+                length unconditionally told a user they have zero tickets whenever the read
+                broke. That is the absent-vs-zero defect, on the one page a user reaches when
+                something is already wrong. A count nobody knows renders as the marker. */}
+            My Tickets ({error ? NOT_AVAILABLE : tickets.length})
           </button>
 
           <button
@@ -484,6 +500,24 @@ export default function SupportCenter() {
           {/* Ticket Listing */}
           {loading ? (
             <div style={{ textAlign: "center", padding: 60 }}><Loader2 size={24} className="animate-spin" color={token.brand.base} /></div>
+          ) : error ? (
+            /* A failed read is not an empty list. Before this branch existed, a rejected
+               `getTickets` fell through to "No Support Tickets Found", which states a fact
+               about the account that nobody measured — while the banner above simultaneously
+               said the read had failed. The two contradicted each other on the same screen.
+               The region now says only what is true: the list is not known. The banner above
+               keeps the reason and the recovery, so this does not restate them. */
+            <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 12, padding: 60, textAlign: "center" }}>
+              <AlertCircle size={32} color={token.content.muted} style={{ margin: "0 auto 12px" }} />
+              {/* Sized from the type scale, not from the sibling empty state's raw `14` and
+                  `11`. Copying those would have RAISED this file's `absolute-font-sizes` entry
+                  from 69 to 71, and that budget only ever falls. Resolved by §2.4's procedure
+                  instead: the first line names a region, so Q8 → `title`; the second is a
+                  sentence, so Q1 → `body` (13px, a step up from the 11 its sibling uses — Q1
+                  overrides the current number by design). */}
+              <div style={{ color: token.content.primary, fontSize: token.text.title, fontWeight: 700, fontFamily: "monospace", marginBottom: 6 }}>Tickets Unavailable {NOT_AVAILABLE}</div>
+              <div style={{ color: token.content.secondary, fontSize: token.text.body, fontFamily: "monospace" }}>Your ticket list could not be read, so it is not shown. This is not a statement that you have none.</div>
+            </div>
           ) : tickets.length === 0 ? (
             <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 12, padding: 60, textAlign: "center" }}>
               <MessageSquare size={32} color={token.content.muted} style={{ margin: "0 auto 12px" }} />
