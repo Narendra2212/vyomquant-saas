@@ -47,6 +47,29 @@
  * for a second one would push them towards `disabledReason="Loading"`, which explains
  * nothing.
  *
+ * ═══ WHERE THE REASON IS RENDERED: `reasonId` ═══
+ *
+ * By default the reason is a sibling span immediately after the control, which is the
+ * right place for a lone button. It is the wrong place for a cluster of them, and the
+ * Strategy Builder toolbar is where that showed: three refused actions put three
+ * sentences inside a toolbar row, the row grew to fit them, and the rest of the toolbar
+ * — a Back button, the strategy name, two chips — sat vertically centred in a band
+ * measuring 241px at 1280x720, with ~90px of nothing above the Back button. Moving the
+ * sentences out took that band to 131px at the same size and 85px at 1920x1080.
+ *
+ * `reasonId` lets the CALLER choose where the sentence goes while this component keeps
+ * owning the rule that there must be one. Given it, this renders no span and points
+ * `aria-describedby` at that id instead; the caller renders the text under that id
+ * somewhere a sentence fits. Requirement 15.3 does not say *beside the control* — it
+ * says the reason SHALL be displayed — so hoisting it one level up and keeping the
+ * association is the same guarantee from a place with room for it.
+ *
+ * The guarantee stays CHECKED rather than becoming a promise: an effect looks the id up
+ * in the document and fails, through the same `devAssert`, when nothing is there or what
+ * is there is blank. A caller who passes `reasonId` and forgets the sentence is in
+ * exactly the position Requirement 15.3 exists to prevent — a silent disabled button —
+ * and that is the case the effect catches.
+ *
  * **Requirement 18.4 — a button with no text needs `aria-label`.** An icon-only button
  * is the common case (a refresh glyph, a close glyph) and it is the case with no
  * accessible name at all: `ui/Button` derives one from `children` only when `children`
@@ -82,12 +105,12 @@
  * position in the tree costs no layout.
  */
 
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 
 import { Button } from '../ui/Button';
 
 import { ConfirmDialog } from './ConfirmDialog';
-import { assertContract, hasText } from './devAssert';
+import { assertContract, hasText, isDevelopment } from './devAssert';
 import { Spinner } from './LoadingState';
 
 /** design.md §5.1's five intents. */
@@ -157,6 +180,11 @@ export function hasAccessibleText(node) {
  *   `disabledReason` (Requirement 15.3).
  * @param {string} [props.disabledReason] Why the action is unavailable, in a trader's
  *   terms. Rendered as visible text and referenced by `aria-describedby`.
+ * @param {string} [props.reasonId] The id of an element the CALLER renders
+ *   `disabledReason` into. Given one, this renders no reason span and describes the
+ *   control by that id; a development-time effect checks the element exists and is not
+ *   blank. For a cluster of controls whose sentences do not fit beside them — see the
+ *   docblock.
  * @param {Object} [props.confirm] A `ConfirmDialog` spec. Its presence puts the dialog
  *   in front of `onClick`; see the docblock.
  * @param {React.ComponentType} [props.icon] A lucide icon. Icon-only REQUIRES
@@ -172,6 +200,7 @@ export function CommandButton({
   loadingLabel,
   disabled = false,
   disabledReason,
+  reasonId: externalReasonId,
   confirm,
   icon,
   onClick,
@@ -180,7 +209,7 @@ export function CommandButton({
   'aria-label': ariaLabel,
   ...rest
 }) {
-  const reasonId = useId();
+  const ownReasonId = useId();
   const [confirming, setConfirming] = useState(false);
 
   const known = COMMAND_INTENTS.includes(intent);
@@ -221,9 +250,39 @@ export function CommandButton({
         + 'is carried by something this component cannot see.',
   );
 
-  const showsReason = isDisabled && hasText(disabledReason);
+  // Where the sentence lives. `detached` means the caller took it; see the docblock.
+  const detached = hasText(externalReasonId);
+  const statesReason = isDisabled && hasText(disabledReason);
+  const reasonId = detached ? externalReasonId : ownReasonId;
+  const showsReason = statesReason && !detached;
   const hasConfirmSpec = Boolean(confirm) && typeof confirm === 'object';
   const inoperable = isDisabled || isLoading;
+
+  /*
+   * The detached sentence, checked rather than trusted (Requirement 15.3).
+   *
+   * In an effect because it is a question about the committed DOM — the caller's element
+   * exists by then, and `document.getElementById` is the only way to ask whether the id
+   * this control now points at resolves to anything. A dangling `aria-describedby` is
+   * worse than no reason at all: the button looks explained and announces nothing.
+   *
+   * `isDevelopment()` gates the lookup itself, not just the throw, so a production build
+   * does no DOM query per disabled button. In development `assertContract` throws, and the
+   * message names the id so the caller can find what they did not render.
+   */
+  useEffect(() => {
+    if (!detached || !statesReason || !isDevelopment()) return;
+    const host = document.getElementById(externalReasonId);
+    assertContract(
+      host !== null && hasText(host.textContent),
+      `CommandButton points \`aria-describedby\` at "${externalReasonId}", but `
+        + `${host === null ? 'no element in the document carries that id' : 'that element is blank'}. `
+        + 'Requirement 15.3: a disabled control must display why, and a dangling reference '
+        + 'displays nothing while making the control look explained. Render the sentence '
+        + `(\`${disabledReason}\`) into an element with that id, or drop \`reasonId\` and let `
+        + 'this component render it beside the control.',
+    );
+  }, [detached, statesReason, externalReasonId, disabledReason]);
 
   const handleClick = useCallback(
     (event) => {
@@ -270,7 +329,7 @@ export function CommandButton({
         icon={isLoading ? Spinner : icon}
         aria-label={ariaLabel}
         aria-busy={isLoading ? true : undefined}
-        aria-describedby={showsReason ? reasonId : undefined}
+        aria-describedby={statesReason ? reasonId : undefined}
         data-ds="command-button"
         data-ds-intent={resolvedIntent}
         className={className}
@@ -281,7 +340,10 @@ export function CommandButton({
 
       {/* Requirement 15.3. Visible text rather than a `title`: a disabled button has
           `pointer-events-none`, so a native tooltip on it can never be shown, and it is
-          not focusable, so nothing else can reveal it either. */}
+          not focusable, so nothing else can reveal it either.
+
+          Absent when the caller passed `reasonId` — the sentence is then theirs to place
+          and the effect above checks they placed it. */}
       {showsReason ? (
         <span
           id={reasonId}
