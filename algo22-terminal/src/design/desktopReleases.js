@@ -120,7 +120,28 @@
  * only, and the defect is in `VariantStrIter`, an API this app never calls. `RELEASE-NOTES`
  * for this version states the same thing, so the page and the notes cannot drift.
  *
- * Measured from run 45001072115, built from a1a6dcda with `--locked`. Every byte count and
+ * WHY 0.1.4 REPLACED 0.1.3: A DEFECT ONLY THE PACKAGED SHELL COULD HAVE
+ * ---------------------------------------------------------------------
+ * In 0.1.3 and every release before it, dragging a block from the Strategy Builder palette
+ * onto the canvas did nothing. It affected Windows, macOS and Linux equally and never
+ * affected the web app, because the cause lived in the Tauri window configuration rather
+ * than in `src/`: Tauri installs its own drag-drop handler on the webview to produce native
+ * file-drop events, it is enabled by default, and Tauri's own config reference states that
+ * disabling it is REQUIRED for HTML5 drag and drop to work in the page. The palette is HTML5
+ * drag and drop, so the native handler consumed the events first. 0.1.4 sets
+ * `dragDropEnabled: false`; nothing here uses native file-drop, so nothing is lost.
+ *
+ * `tests/unit/guards/desktop-window-config.test.js` pins it, and pins the two facts that
+ * justify it -- that the builder really does use HTML5 drag and drop, and that nothing
+ * consumes the native events -- so the setting cannot be deleted as unexplained.
+ *
+ * TWO MORE 0.1.3 SYMPTOMS WERE FIXED SERVER-SIDE AND NEEDED NO NEW INSTALL, which is why
+ * they are not what moved the version: the API's CORS allow-list did not contain the origin
+ * a packaged Tauri app sends, so every panel read "No connection" while sign-in kept working
+ * through Supabase; and `ETag` was not exposed cross-origin, so the block registry could
+ * never be revalidated and was refetched in full on every visit.
+ *
+ * Measured from run 45121441104, built from f20bd7b5 with `--locked`. Every byte count and
  * digest below was re-derived from the downloaded artifact and reconciled against the figure
  * the build machine reported for the same file. Rust builds are not bit-reproducible, so
  * these digests belong to that run specifically rather than to the source commit.
@@ -139,21 +160,21 @@
 
 /** The published release. One version is offered at a time. */
 export const DESKTOP_RELEASE = Object.freeze({
-  version: '0.1.3',
-  tag: 'desktop-v0.1.3',
-  publishedOn: '2026-11-22',
+  version: '0.1.4',
+  tag: 'desktop-v0.1.4',
+  publishedOn: '2026-11-23',
   publisher: 'Aerora Dynamics Private Limited',
   // Plain text, same origin, same prefix as the installers. The GitHub release page for
   // this tag exists and is correct, but the repository is private, so linking it would put
   // a 404 behind a "release notes" control on a public page.
-  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.3/RELEASE-NOTES.txt',
+  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.4/RELEASE-NOTES.txt',
   /** No certificate is configured on any platform. Read by the UI; never hardcoded there. */
   signed: false,
 });
 
 // Version-scoped, so a future release cannot overwrite these bytes and the objects can be
 // cached immutably. Served by the same CloudFront distribution as the SPA.
-const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.3';
+const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.4';
 
 /**
  * Keyed by the SAME platform ids `DownloadPage.jsx` uses for its tabs and `pageFields.js`
@@ -163,10 +184,10 @@ const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.3';
 export const DESKTOP_ARTIFACTS = Object.freeze({
   windows: Object.freeze({
     platform: 'windows',
-    filename: 'VyomQuant_0.1.3_x64-setup.exe',
-    url: `${ASSET_BASE}/VyomQuant_0.1.3_x64-setup.exe`,
-    bytes: 2697503,
-    sha256: '6cd552dd11d193db7ae19739c9699283c81c54a2c0a604aa692c4f9135bc6016',
+    filename: 'VyomQuant_0.1.4_x64-setup.exe',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_x64-setup.exe`,
+    bytes: 2695435,
+    sha256: '3db2a11c58303af6b65da0e4af45fecc67d6527283cec333c47db0dc12b366d2',
     requires: 'Windows 10 or 11, 64-bit',
     firstRun:
       'Unsigned build: SmartScreen will say "Windows protected your PC". '
@@ -174,10 +195,10 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   macos: Object.freeze({
     platform: 'macos',
-    filename: 'VyomQuant_0.1.3_universal.dmg',
-    url: `${ASSET_BASE}/VyomQuant_0.1.3_universal.dmg`,
-    bytes: 7382589,
-    sha256: '64419cde8fc04298ff183178273ce913d6bc16889bfd951dc59e8e19c9a15d6d',
+    filename: 'VyomQuant_0.1.4_universal.dmg',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_universal.dmg`,
+    bytes: 7382953,
+    sha256: '5c8c9e9fdde40a8a6526c2a7fe3d2bb20a07aed7c731e556599f654a9efadfc9',
     requires: 'macOS 12 or later — universal (Apple silicon and Intel)',
     // The strongest warning of the four, because macOS does not merely warn: Gatekeeper
     // refuses an unnotarized app outright, and a user with no instruction concludes the
@@ -189,21 +210,21 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   linuxAppImage: Object.freeze({
     platform: 'linuxAppImage',
-    filename: 'VyomQuant_0.1.3_amd64.AppImage',
-    url: `${ASSET_BASE}/VyomQuant_0.1.3_amd64.AppImage`,
+    filename: 'VyomQuant_0.1.4_amd64.AppImage',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.AppImage`,
     bytes: 83126776,
-    sha256: '5a48df630478036f1287016e4919f058b74ac15ca1c18617bc8d14d5c237335c',
+    sha256: '05f3ed39a7befa11e68f0ae5c6ea03d13f8cf2090eada88c8b145c7fc07ef5fe',
     requires: 'Any x86_64 desktop with glibc 2.35 or newer — built on Ubuntu 22.04',
-    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.3_amd64.AppImage',
+    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.4_amd64.AppImage',
   }),
   linuxDeb: Object.freeze({
     platform: 'linuxDeb',
-    filename: 'VyomQuant_0.1.3_amd64.deb',
-    url: `${ASSET_BASE}/VyomQuant_0.1.3_amd64.deb`,
-    bytes: 4862452,
-    sha256: '68c20c8b79fb2838d57efff53d958266b32487e7034137e7c680b03b13eaaed2',
+    filename: 'VyomQuant_0.1.4_amd64.deb',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.deb`,
+    bytes: 4863846,
+    sha256: '2b6197a5b47fdeabff437cb0c717640efffb94c152d55ebbf840cb843f2bbae3',
     requires: 'Debian 12, Ubuntu 22.04 or newer',
-    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.3_amd64.deb',
+    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.4_amd64.deb',
   }),
 });
 
