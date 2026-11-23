@@ -121,6 +121,89 @@ def with_password(dsn: str, new_password: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
+def _published_in_history(password: str) -> tuple[bool, str | None]:
+    """Is this exact string already recoverable from this repository's git history?
+
+    Returns ``(published, scan_error)``. ``scan_error`` is non-``None`` when the scan could
+    not be performed at all, which is emphatically NOT the same answer as "not published" —
+    the caller treats the two differently.
+
+    THE GIT COMMAND IS CHARACTER-FOR-CHARACTER THE ONE
+    ``audit_secrets_in_git_history.history_text`` RUNS, and that is the property that matters:
+    this tool and the scheduled sweep must not be able to disagree about what "recoverable
+    from history" means. If one is ever changed, change both.
+
+    It is NOT, however, a call to that function. ``history_text`` materialises the whole
+    ``git log -p`` into a single string, which is fine on a CI runner and raises
+    ``MemoryError`` on a laptop against this repository's 1865 commits — measured, not
+    assumed. A guard that fails to run on the machine the operator is actually sitting at is a
+    guard that teaches them to set ``ALLOW_UNCHECKED_HISTORY=1`` by reflex, which retires it
+    in practice while leaving it green in CI. So the log is streamed and scanned line by line,
+    which also lets it stop at the first match instead of reading 1865 commits every time.
+
+    Line-at-a-time is sound here rather than merely convenient: a password is compared as an
+    exact substring and lives inside a DSN on a single line, so no match can straddle the
+    boundary between two reads.
+
+    THE PASSWORD NEVER REACHES A COMMAND LINE. The comparison happens in this process.
+    ``git log -S<password>`` would have put the secret into the process table, into shell
+    history, and into any `ps` output anyone happened to be watching.
+    """
+    try:
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        if shallow == "true":
+            return False, "this is a shallow clone, so almost no history exists to search"
+
+        count = subprocess.run(
+            ["git", "rev-list", "--all", "--count"],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        if not count.isdigit() or int(count) < 2:
+            return False, f"only {count or '0'} commit(s) reachable; this is not a full history"
+
+        # Identical argv to audit_secrets_in_git_history.history_text(). See docstring.
+        proc = subprocess.Popen(
+            ["git", "log", "--all", "-p", "--no-color", "--unified=0"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, errors="replace",
+        )
+        found = False
+        try:
+            for line in proc.stdout:
+                if password in line:
+                    found = True
+                    break
+        finally:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+            # On a match we stop reading, so git would otherwise block writing to a full pipe.
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+        if not found and proc.returncode not in (0, None) and not _terminated_early(proc):
+            return False, f"git log exited {proc.returncode} without producing a match"
+        return found, None
+    except Exception as exc:  # noqa: BLE001
+        return False, f"history scan failed ({type(exc).__name__}: {exc})"
+
+
+def _terminated_early(proc: subprocess.Popen) -> bool:
+    """Was the process stopped by us rather than by failing on its own?
+
+    ``terminate()`` leaves a non-zero return code that must not be read as a scan failure,
+    which would otherwise turn every early exit into a spurious refusal.
+    """
+    return proc.returncode is not None and proc.returncode < 0
+
+
 def cmd_stage() -> int:
     dsn, container = read_secret()
     print(f"current secret parses as:  {describe(dsn)}")
@@ -139,6 +222,53 @@ def cmd_stage() -> int:
     if urlsplit(dsn).password == new_password:
         print("that is already the stored password; nothing staged", file=sys.stderr)
         return 2
+
+    # ------------------------------------------------------------------------------
+    # The guard 2026-11-16 needed, and did not have.
+    #
+    # On that date this tool staged a new version perfectly well — and the value it staged
+    # is one that `audit_secrets_in_git_history.py` reports as recoverable from this
+    # repository's public history, first published 2026-08-14. The rotation mechanics were
+    # never the problem; `jwt_secret` and `master_encryption_keys` both rotated cleanly and
+    # both still report `clean`. What failed was PASSWORD SELECTION, and nothing here
+    # checked it. The length and not-the-current-value checks above both passed.
+    #
+    # See docs/launch_readiness/SEC-01_INCIDENT.md for the version timeline.
+    #
+    # FAIL-CLOSED, WITH ONE ESCAPE HATCH, AND THE ASYMMETRY IS DELIBERATE:
+    #
+    #   * found in history            -> refuse, no override. That is the whole point.
+    #   * scan could not be performed -> refuse, overridable by ALLOW_UNCHECKED_HISTORY=1.
+    #
+    # The second arm is overridable because a broken scan must not hard-block an emergency
+    # rotation at 2am; "I could not check" is not "it is safe", but neither is it grounds to
+    # leave production on a credential you are trying to replace. The override makes the
+    # operator say so out loud.
+    # ------------------------------------------------------------------------------
+    published, scan_error = _published_in_history(new_password)
+    if published:
+        print("\nREFUSING: that password is already recoverable from this repository's git "
+              "history.", file=sys.stderr)
+        print("\nRotating onto a published value is what happened on 2026-11-16 and it is "
+              "why", file=sys.stderr)
+        print("SEC-01 is still open. Generate a FRESH password in the Supabase dashboard "
+              "rather", file=sys.stderr)
+        print("than reusing, copying or deriving one. Nothing has been staged.",
+              file=sys.stderr)
+        return 2
+    if scan_error:
+        if os.environ.get("ALLOW_UNCHECKED_HISTORY") != "1":
+            print(f"\nREFUSING: could not check the password against git history — "
+                  f"{scan_error}", file=sys.stderr)
+            print("\n'Could not check' is not 'not published'. Run this from a FULL clone "
+                  "(not a", file=sys.stderr)
+            print("shallow one). If you must proceed anyway, and you have satisfied "
+                  "yourself the", file=sys.stderr)
+            print("password is freshly generated, re-run with ALLOW_UNCHECKED_HISTORY=1.",
+                  file=sys.stderr)
+            return 2
+        print(f"WARNING: history check skipped ({scan_error}); "
+              f"ALLOW_UNCHECKED_HISTORY=1 was set.", file=sys.stderr)
 
     new_dsn = with_password(dsn, new_password)
     if container == "raw":
