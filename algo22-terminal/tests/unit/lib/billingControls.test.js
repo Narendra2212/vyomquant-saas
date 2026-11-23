@@ -103,9 +103,64 @@ describe('subscriptionControlFor', () => {
       { ...ACTIVE, isCancelled: true },
       { ...ACTIVE, planIsPaid: false },
       { planIsPaid: true },
+      { ...ACTIVE, hasGatewaySubscription: true },
+      { ...ACTIVE, cancellationIsScheduled: true, hasGatewaySubscription: true },
     ];
     for (const state of states) {
       expect(Object.values(SUBSCRIPTION_CONTROL)).toContain(subscriptionControlFor(state));
     }
+  });
+
+  /*
+   * ── BILL-TRIAL-01: the autopay subscriber ───────────────────────────────────────────────
+   *
+   * An autopay mandate cancelled at Razorpay cannot be reinstated — the subscription id is
+   * dead once the gateway processes it — so `POST /api/billing/resume` answers
+   * `409 SUBSCRIPTION_CANNOT_BE_RESUMED`. Offering Resume there is a button whose only
+   * outcome is a refusal, and worse, it implies a reversal the product cannot perform.
+   *
+   * The condition may therefore withdraw RESUME and must never touch CANCEL. That asymmetry
+   * is the same one the backend applies to AAL2 and for the same reason — the direction of
+   * the money — and the second test below is the one that matters: it is what stops a future
+   * well-intentioned edit from trapping a trial user in a mandate they cannot stop.
+   */
+  it('does not offer resume to an autopay subscriber, because it cannot be reversed', () => {
+    expect(
+      subscriptionControlFor({
+        planIsPaid: true,
+        cancellationIsScheduled: true,
+        hasGatewaySubscription: true,
+      }),
+    ).toBe(SUBSCRIPTION_CONTROL.NONE);
+  });
+
+  it('still offers cancel to an autopay subscriber, always', () => {
+    // THE TRAP THIS PREVENTS: a trial user unable to stop a mandate from inside the product.
+    // No condition added to this module may remove Cancel from a paid plan.
+    expect(
+      subscriptionControlFor({ planIsPaid: true, hasGatewaySubscription: true }),
+    ).toBe(SUBSCRIPTION_CONTROL.CANCEL);
+    expect(
+      subscriptionControlFor({
+        planIsPaid: true,
+        isCancelled: false,
+        cancellationIsScheduled: false,
+        hasGatewaySubscription: true,
+      }),
+    ).toBe(SUBSCRIPTION_CONTROL.CANCEL);
+  });
+
+  it('leaves resume available when the flag is absent or not a true boolean', () => {
+    // The condition may only remove a control the page POSITIVELY knows cannot work. An
+    // entitlements response that predates the field, or carries a truthy non-boolean, must
+    // behave exactly as it did before BILL-TRIAL-01.
+    const pending = { planIsPaid: true, cancellationIsScheduled: true };
+    expect(subscriptionControlFor(pending)).toBe(SUBSCRIPTION_CONTROL.RESUME);
+    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: undefined }))
+      .toBe(SUBSCRIPTION_CONTROL.RESUME);
+    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: 'yes' }))
+      .toBe(SUBSCRIPTION_CONTROL.RESUME);
+    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: 1 }))
+      .toBe(SUBSCRIPTION_CONTROL.RESUME);
   });
 });

@@ -117,6 +117,42 @@ function readOrderId(session) {
 }
 
 /**
+ * The subscription id, present only on a TRIAL / autopay session.
+ *
+ * BILL-TRIAL-01. A Razorpay Subscription is authenticated rather than paid: the modal is opened
+ * with `subscription_id` instead of `order_id`, the customer authorises a standing mandate, and
+ * the upfront trial amount is collected as part of that one transaction. The two are mutually
+ * exclusive in `options` — passing both is a Razorpay error — which is why
+ * {@link readCheckoutMode} picks one rather than merging them.
+ */
+function readSubscriptionId(session) {
+  return session?.subscription_id || '';
+}
+
+/**
+ * Which kind of checkout this session is: `'subscription'`, `'order'`, or `null`.
+ *
+ * SUBSCRIPTION IS CHECKED FIRST, AND THAT ORDER IS LOAD-BEARING. A trial session carries a
+ * `subscription_id` and no `order_id`; but if a future server response ever carried both,
+ * opening it as an order would charge the trial amount as a one-off and register NO mandate —
+ * the customer would get ten days and then silently lose access, having been told they were
+ * signing up for autopay. Preferring the subscription means the worst case is a mandate the
+ * customer agreed to, rather than one they were promised and did not get.
+ *
+ * `null` means the session is not openable and the caller must fall back to a hosted URL or
+ * report unavailability — never fabricate an identifier.
+ *
+ * @param {object} session response body from createCheckout / library.checkout
+ * @returns {'subscription'|'order'|null}
+ */
+export function readCheckoutMode(session) {
+  if (!readKeyId(session)) return null;
+  if (readSubscriptionId(session)) return 'subscription';
+  if (readOrderId(session)) return 'order';
+  return null;
+}
+
+/**
  * Whether a checkout session carries what Standard Checkout needs to open.
  *
  * Both values come from the server. Without either, the modal cannot be opened and the
@@ -126,7 +162,7 @@ function readOrderId(session) {
  * @returns {boolean}
  */
 export function canOpenRazorpayCheckout(session) {
-  return Boolean(readKeyId(session) && readOrderId(session));
+  return readCheckoutMode(session) !== null;
 }
 
 /**
@@ -181,7 +217,9 @@ export async function runRazorpayCheckout({
   if (!canOpenRazorpayCheckout(session)) {
     return {
       status: CheckoutOutcome.UNAVAILABLE,
-      message: 'The payment session is missing its order reference. Nothing has been charged.',
+      message:
+        'The payment session is missing its order or subscription reference. '
+        + 'Nothing has been charged.',
     };
   }
   if (typeof verify !== 'function') {
@@ -214,10 +252,16 @@ export async function runRazorpayCheckout({
     /** Last `payment.failed` seen, reported if the trader then closes the modal. */
     let recordedFailure = null;
 
+    const mode = readCheckoutMode(session);
     const options = {
       // PUBLISHABLE key id, from the server, per checkout.
       key: readKeyId(session),
-      order_id: readOrderId(session),
+      // Exactly one of these. Razorpay rejects a payload carrying both, and the choice decides
+      // what the trader is agreeing to: an order is a single charge, a subscription is a
+      // standing mandate. See `readCheckoutMode`.
+      ...(mode === 'subscription'
+        ? { subscription_id: readSubscriptionId(session) }
+        : { order_id: readOrderId(session) }),
       name,
       // Razorpay takes the authoritative amount from the order; these are for display only.
       ...(Number.isFinite(session?.amount) ? { amount: session.amount } : {}),
@@ -231,18 +275,37 @@ export async function runRazorpayCheckout({
         // Payment authorised. Authenticity is still unproven until the server says so, so
         // nothing is reported as successful on the strength of this callback alone.
         try {
-          const result = await verify({
-            razorpay_order_id: response?.razorpay_order_id || readOrderId(session),
-            razorpay_payment_id: response?.razorpay_payment_id || '',
-            razorpay_signature: response?.razorpay_signature || '',
-          });
+          // THE TWO MODES SIGN DIFFERENT STRINGS, which is why the payload differs rather
+          // than one shape covering both. Razorpay signs an order callback over
+          // `order_id|payment_id` and a subscription callback over
+          // `payment_id|subscription_id` — different fields AND a different concatenation
+          // order. The server has a dedicated verifier for each; sending a subscription
+          // callback to the order verifier would compute a mismatch and report a genuine
+          // authorisation as a possible forgery.
+          const result = await verify(
+            mode === 'subscription'
+              ? {
+                  razorpay_subscription_id:
+                    response?.razorpay_subscription_id || readSubscriptionId(session),
+                  razorpay_payment_id: response?.razorpay_payment_id || '',
+                  razorpay_signature: response?.razorpay_signature || '',
+                }
+              : {
+                  razorpay_order_id: response?.razorpay_order_id || readOrderId(session),
+                  razorpay_payment_id: response?.razorpay_payment_id || '',
+                  razorpay_signature: response?.razorpay_signature || '',
+                },
+          );
           settle({
             status: CheckoutOutcome.VERIFIED,
             result,
             orderId: response?.razorpay_order_id,
+            subscriptionId: response?.razorpay_subscription_id || readSubscriptionId(session),
             paymentId: response?.razorpay_payment_id,
             message: result?.detail
-              || 'Payment verified. Your plan will activate once the gateway confirms it.',
+              || (mode === 'subscription'
+                ? 'Mandate authorised. Your trial starts once the gateway confirms it.'
+                : 'Payment verified. Your plan will activate once the gateway confirms it.'),
           });
         } catch (err) {
           // The signature did not verify, or the verify call itself could not complete.

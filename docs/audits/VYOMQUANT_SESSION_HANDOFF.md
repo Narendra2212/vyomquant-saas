@@ -822,3 +822,127 @@ CHECK, +1 recorded migration, 2 defaults changed, −5 privileges`. Both verifie
 by the drift gate reporting `0 modified, 0 added` in every category. Local
 PostgreSQL is 16.2 and CI is 17.12, so a whole re-capture would import version
 skew — the surgical edit avoids it entirely.
+
+---
+
+## 11. Session five (2026-11-23) — a production console capture, and §2d happened again
+
+The session's input was a browser console capture from `app.vyomquant.in`, ~400 lines
+for a few minutes of ordinary use, handed over as "solve all this". Shipped as
+**PR #420 / OBS-01**. Four things in it are worth carrying forward, and the first is
+operational.
+
+### §2d RECURRED, AND THE CHEAPER MITIGATION IS A WORKTREE
+
+Another session was in `Downloads/vyomquant-saas-main/vyomquant-saas` at the same time.
+The reflog again:
+
+```
+14:31:34  commit: The docstring example was itself a hardcoded credential   <- session A
+14:58:07  checkout: moving from kiro/sec01-... to main                      <- session B
+14:58:10  reset:    moving to origin/main                                   <- session B
+15:33:06  commit: Ten days of a paid plan for one rupee                     <- session B
+```
+
+That `reset` destroyed **six files of finished, test-green work** — the whole of OBS-01,
+already verified across 420 tests. Uncommitted, so not in the reflog and not in a stash.
+Redone from scratch, exactly as §2d records happening on 2026-11-18.
+
+§2d's mitigation is a second full clone. **A worktree is strictly cheaper and works the
+same way:**
+
+```
+git worktree add -b kiro/my-branch ../vq-obs origin/main
+New-Item -ItemType Junction -Path ../vq-obs/algo22-terminal/node_modules `
+         -Target ../vyomquant-saas/algo22-terminal/node_modules
+```
+
+**70 MB** for the checkout versus ~500 MB for a clone, and the junction means no second
+`npm install` at all. Neither tree can reset the other because each has its own HEAD.
+The junction is safe because `node_modules` is not version-controlled and both trees
+pin the same `package-lock.json`.
+
+**Also: commit before you verify, not after.** The work was lost in the window between
+"tests green" and "committed". A branch commit survives any `reset --hard` someone else
+runs; nothing else does.
+
+### THE DISK WAS AT ZERO, AND IT LOOKS LIKE TOOLING BUGS
+
+`C:` hit **0 bytes free** (111 GB used). Symptoms, in the order they appeared and none of
+them self-describing:
+
+* `git worktree add` failing mid-checkout with `No space left on device`, leaving an
+  orphaned directory with no `.git` marker — `git worktree list` does not show it, so
+  clean it up with `Remove-Item` plus `git worktree prune`.
+* `node` dying with `[low_level_alloc.cc] RAW: Check new_pages != nullptr failed:
+  VirtualAlloc failed` — this is the page file unable to grow, **not** a Node defect.
+* `PSReadLine` throwing `ArgumentOutOfRangeException ... Actual value was -6` on long
+  command lines.
+* A `vitest run` of the full suite exceeding 30 minutes.
+
+This workspace is only ~1.5 GB of the 111 GB and the tooling caches another ~2.4 GB
+(`.cache` 0.96, `Temp` 0.67, `ms-playwright` 0.66), so **the bulk is elsewhere on the
+volume.** Verification for #420 had to move to CI entirely. If the host is in this state,
+check free space before debugging anything above.
+
+### main IS RED, AND ONE OF THE TWO IS §10'S TRAP RECURRING
+
+Neither is from #420; both were already failing on its base `100f00d2`.
+
+1. `test_no_new_api_mock_omits_isauthenticated` — **the exact defect §10 documents**, a
+   second time. The new offender is `algo22-terminal/tests/unit/pages/paperTradingRetailLayout.test.jsx`,
+   which arrived in `63fd71f5` via #417. §10 closes with *"If you make a page read
+   entitlements, grep for every test that renders it before you push"*, and the pinned
+   list's own note said the clean files were clean *"today, not as a guarantee"*. The
+   guard is doing its job; the advice just needs following.
+2. `cargo-audit` — red on the last three `05-security.yml` runs on `main`. No Rust
+   touched in #420.
+
+### THREE CLAIMS FROM THE CONSOLE CAPTURE THAT DID NOT SURVIVE VERIFICATION
+
+Recorded because the capture is *persuasive* and three of its apparent defects are not
+defects. Anyone handed a console log will reach the same three conclusions.
+
+| Looked like | Actually |
+|---|---|
+| `/api/strategies` called in a tight loop | `apiClient.get` dedupes in-flight GETs by cache key (`apiClient.js:1044`); `useAutoRefresh` skips hidden-tab ticks and throttles focus to 2 s. It is the 15 s cadence spaced by slow responses. |
+| Unstable effect deps thrashing WS subscriptions | `useLiveChannel` keys its effect on `[channel]` alone, reads the selector through a ref, and ref-counts the registry. It cannot thrash. |
+| Dashboard live leaves leaking subscriptions | `zoneState()` returns `loading` on the commit where a payload has arrived but the projection effect has not run (`Dashboard.jsx:2061`), and `Panel` renders no children in `loading`. The unmount is **deliberate and documented**; cost is a live badge briefly showing the polled value. |
+
+**~60 of the capture's lines were a browser extension**, not the app: `200.js … reading
+'M_ID'`, `content.js … reading 'query'`, `chrome-extension://invalid/`. No `200.js`,
+`content.js` or `M_ID` exists in `src/`, `public/` or `index.html`, and the app's own
+chunks are content-hashed (`index-WE9NdKyc.js`). **Reproduce in a clean profile before
+reading a console capture.**
+
+### WHAT #420 LEAVES OPEN
+
+* **The Binance 502 is diagnosable, not diagnosed.** `GET /api/orders/open?exchange_id=binance`
+  answered 502 on *every* attempt. `orders.py` now logs at `error` with `exc_info` and
+  names the ccxt class; one CloudWatch line for
+  `Open orders could not be read from binance` now settles which of five different
+  problems it is. Note the deployment region is `ap-southeast-1` and Binance restricts
+  some jurisdictions, so `GEO_BLOCKED` on the egress IP is a live hypothesis — but it is
+  a hypothesis, and the log line is cheaper than guessing.
+* **The route still collapses five failures into one opaque 502.** The vocabulary to fix
+  it already exists — `exchange_capability_registry.FailureClass` has `AUTH_FAILED`,
+  `GEO_BLOCKED`, `VENUE_UNAVAILABLE`, `NOT_SUPPORTED`, `EGRESS_FILTERED` — and
+  `signal_service.classify_execution_failure` shows the technique for classifying a ccxt
+  exception by walking `type(exc).__mro__` **without importing ccxt**. What does not
+  exist is a ccxt→`FailureClass` mapper any route can call. That is the follow-up; it
+  needs frontend copy per code, which is why #420 did not attempt it.
+* **Backend latency, untouched and real.** ~25 `SLOW_API_REQUEST` events in one session:
+  `/api/library/my-strategies` **24.3 s**, `/api/strategies` **9–10 s to return one row
+  plus ten archived**, `/api/dashboard` 6.7 s. One row in ten seconds is query shape or
+  cold start, not volume. Needs server-side timing; a console cannot see it.
+
+### ONE MEASUREMENT WORTH KEEPING ABOUT THE DEV-LOG GATE
+
+`if (import.meta.env.DEV) console.log(…)` inline **is** eliminated from the production
+bundle, strings included — verified by grepping `dist/` for a known dev-only string and
+finding it absent. The same gate behind a helper in another module is **not**: the body
+folds to dead code, but the call and its string arguments survive, because the minifier
+does not inline across modules here. Behaviour is identical either way; bundle contents
+are not. `utils/devLog.js` records this, and #420 accepted ~1 KB of unreachable literals
+in exchange for one named helper across 24 call sites. **If something must genuinely
+leave the bundle, the gate has to be inline.**

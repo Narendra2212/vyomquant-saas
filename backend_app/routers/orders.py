@@ -819,7 +819,40 @@ async def get_open_orders(
     except HTTPException:
         raise
     except Exception as e:
-        logger.warning(f"Open orders could not be read from {exchange_id} for {user['id']}: {e}")
+        # ORD-01b: this read answered 502 on EVERY attempt for one venue in production
+        # (2026-11-23, `/api/orders/open?exchange_id=binance`, ~10 s apart for the life of
+        # the page) and the log line it left behind could not say why. Two things were
+        # missing and both are the diagnosis rather than detail:
+        #
+        #   * THE EXCEPTION CLASS. `{e}` renders ccxt's message without its type, and for
+        #     ccxt the type IS the finding: `AuthenticationError` (key revoked or wrong
+        #     secret), `PermissionDenied` (key lacks the read-orders permission),
+        #     `ExchangeNotAvailable` / `RequestTimeout` (the venue really is down),
+        #     `ArgumentsRequired` (this venue will not list orders without a symbol, which
+        #     is OUR bug — the Live Trading page sends none by design) and a bare
+        #     `ExchangeError` carrying an HTML body (a geo-block on the egress IP) are five
+        #     different problems with five different owners, and they all printed the same.
+        #   * WHERE IT FAILED. `get_or_create_exchange` and `fetch_open_orders` are both
+        #     inside this `try`, so a credential/handshake fault and a venue fault were
+        #     indistinguishable without a traceback.
+        #
+        # Raised to `error` with `exc_info`: a money-critical read failing every time is not
+        # a warning, and `warning` is also why this never surfaced in the alerting.
+        #
+        # THE RESPONSE IS DELIBERATELY UNCHANGED. The body stays a single opaque
+        # EXCHANGE_UNAVAILABLE: ccxt messages carry venue URLs, key fragments and raw HTML,
+        # none of which belongs in a client response. Note that it is therefore WRONG for
+        # some of the classes above — an expired key is not "binance did not answer" — but
+        # splitting it means new error codes the frontend has to learn, so that is a
+        # deliberate follow-up and not something to smuggle in behind a logging fix.
+        logger.error(
+            "Open orders could not be read from %s for %s: %s: %s",
+            exchange_id,
+            user["id"],
+            type(e).__name__,
+            e,
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=502,
             detail={

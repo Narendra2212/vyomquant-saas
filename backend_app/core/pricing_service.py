@@ -223,6 +223,12 @@ class PricingService:
                     "checkout_price": PricingService._major(
                         annual_calc.checkout_amount_minor, annual_calc.checkout_currency
                     ),
+                    # BILL-TRIAL-01: the EXACT minor-unit figure an annual mandate debits.
+                    # Sent alongside `checkout_price` rather than left to be recovered from it,
+                    # because recovering minor units by multiplying a rounded major figure by
+                    # 100 reintroduces the float-money defect MONEY-02 removed — and this is
+                    # the number a customer is told they will be charged.
+                    "checkout_amount_minor": annual_calc.checkout_amount_minor,
                     "checkout_currency": annual_calc.checkout_currency,
                     "checkout_provider": annual_calc.checkout_provider,
                     "price_source": annual_calc.price_source,
@@ -285,6 +291,35 @@ class PricingService:
                 # The catalogue's own badge decides this, rather than a hardcoded plan id. The
                 # previous `plan.id == "pro"` was a second place the ladder was encoded.
                 "recommended": plan.badge == "MOST POPULAR",
+                # ── BILL-TRIAL-01: the trial offer, per plan and per interval ──
+                #
+                # Two payloads rather than one because the RENEWAL figure differs between them
+                # and the trial charge does not. A single payload would force the client to
+                # pick a renewal amount for whichever interval the toggle happens to be on,
+                # which is a price decision, and price decisions do not belong in the browser.
+                #
+                # `None` for Free and the custom tier, so a card cannot render a trial badge
+                # for a plan that has none — `trial_terms` returns None for exactly those and
+                # this is a direct pass-through of that answer.
+                #
+                # `renewal_amount_minor` is passed in from the LOCALISED calculation above, not
+                # left to the catalogue. For a currency the catalogue publishes they agree; for
+                # one it does not, the catalogue has no figure and would send null, while the
+                # figure the mandate will actually debit is the FX-converted one computed here.
+                # Sending null would leave the UI unable to state the debit amount, and
+                # `lib/trialState.js` correctly renders no trial at all without it.
+                "trial": SubscriptionEngine.trial_terms(
+                    plan.id, "month", localized_calc.checkout_currency,
+                    renewal_amount_minor=localized_calc.checkout_amount_minor,
+                ),
+                "trial_annual": (
+                    SubscriptionEngine.trial_terms(
+                        plan.id, "year", annual_payload["checkout_currency"],
+                        renewal_amount_minor=annual_payload["checkout_amount_minor"],
+                    )
+                    if annual_payload
+                    else None
+                ),
             })
 
         return {

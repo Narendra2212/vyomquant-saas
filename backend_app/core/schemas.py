@@ -45,10 +45,37 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class CheckoutRequest(BaseModel):
+    """What a client asks for when it wants to buy or trial a plan.
+
+    ``start_trial`` (BILL-TRIAL-01) selects the RECURRING path: a Razorpay Subscription whose
+    authentication transaction collects the gateway's minimum charge, whose billing cycle starts
+    ten days later, and whose mandate then debits the full published price every period.
+    ``False`` keeps the historic one-time ORDER path, which buys exactly one period and recurs
+    never.
+
+    IT DEFAULTS TO ``False``, WHICH IS NOT THE PRODUCT DEFAULT, AND THAT IS DELIBERATE.
+    Two independent reasons:
+
+    * **Every existing client sends no such field.** A default of ``True`` would silently
+      convert each of them — the marketplace flow, any integration, the test suite — from
+      buying one period to registering a standing debit instruction against the customer's
+      card. An autopay mandate must be something the caller asked for in words, never
+      something it inherited from a schema default it has never read.
+    * **A trial is only available once per account.** The server, not the client, knows
+      whether this account has already used it (``profiles.trial_consumed`` plus the
+      ``uq_billing_subscriptions_one_trial_per_user`` index). A request asking for a trial that
+      is not available is answered with the ordinary one-time checkout rather than refused, so
+      this field is a REQUEST, not an instruction — see ``create_checkout_session``.
+
+    The UI sends ``start_trial: true`` explicitly on the trial CTA and omits it everywhere
+    else, so the wire makes the distinction visible.
+    """
+
     tier: SubscriptionTier
-    currency: str = "INR"  # "INR" triggers Razorpay, "USD" triggers Stripe
-    is_addon: bool = False  # Set to true if buying the 199 INR ML strategy addon
+    currency: str = "INR"
+    is_addon: bool = False  # Set to true if buying the one-time ML strategy addon
     interval: BillingInterval = BillingInterval.MONTH
+    start_trial: bool = False
 
     @field_validator("currency")
     @classmethod
@@ -59,6 +86,39 @@ class CheckoutRequest(BaseModel):
         if len(code) != 3 or not code.isalpha():
             raise ValueError(f"Invalid currency code format: {v}")
         return code
+
+
+class RazorpaySubscriptionVerificationRequest(BaseModel):
+    """The three values Razorpay hands back after a SUBSCRIPTION authentication.
+
+    BILL-TRIAL-01. A separate model from :class:`RazorpayVerificationRequest` because Razorpay
+    signs a DIFFERENT STRING for a subscription than for an order:
+
+        order        HMAC-SHA256 over  "<order_id>|<payment_id>"
+        subscription HMAC-SHA256 over  "<payment_id>|<subscription_id>"
+
+    Different fields, and the identifiers appear in the opposite order. One model with optional
+    fields would make the concatenation depend on which of them happened to be populated, on a
+    path whose whole job is to decide whether a callback is genuine — so the two shapes are kept
+    apart and each handler builds exactly one string.
+
+    Field names are Razorpay's own, so the browser forwards its callback without renaming
+    anything. A missing or blank member is a 422 from this model rather than a signature
+    computed over the string ``"None"``, which would fail comparison and be reported as a
+    possible forgery when it is in fact a client bug.
+    """
+
+    razorpay_subscription_id: str = Field(..., min_length=1, max_length=64)
+    razorpay_payment_id: str = Field(..., min_length=1, max_length=64)
+    razorpay_signature: str = Field(..., min_length=1, max_length=256)
+
+    @field_validator("razorpay_subscription_id", "razorpay_payment_id", "razorpay_signature")
+    @classmethod
+    def reject_blank(cls, v: str) -> str:
+        text = (v or "").strip()
+        if not text:
+            raise ValueError("Razorpay subscription callback fields must not be blank")
+        return text
 
 
 class RazorpayVerificationRequest(BaseModel):

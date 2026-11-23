@@ -397,6 +397,18 @@ _PLAN_CACHE_TTL = 15
 #: ``payment_failed`` are left to the existing dunning behaviour rather than being turned into an
 #: instant downgrade here. Changing that would be a billing-policy decision, not an entitlement
 #: one, and this module is not where it belongs.
+#:
+#: BILL-TRIAL-01 ADDED TWO STATUSES AND NEITHER IS HERE, deliberately:
+#:
+#: * ``trialing`` — the customer PAID for these ten days. Revoking would sell them a trial and
+#:   then withhold it, which is the plainest possible breach of what was advertised. The trial
+#:   ends by conversion (``subscription.charged``) or by ``core.plan_expiry.expire_dead_trials``,
+#:   which writes ``expired`` — and that is the status that revokes.
+#: * ``halted`` — Razorpay has stopped retrying a failed debit, so this account will lose its
+#:   plan. But it loses it when the period it last paid for ENDS, not at the moment collection
+#:   failed. Revoking on ``halted`` would cut a customer off mid-period over a card that
+#:   expired, while they still had paid time remaining and while a support conversation could
+#:   still fix it.
 _REVOKING_STATUSES = frozenset({"expired"})
 
 
@@ -421,6 +433,13 @@ _REVOKING_STATUSES = frozenset({"expired"})
 #: because the column that would hold them does not exist. The retry logs a warning naming the
 #: migration, so the skew is visible rather than silent.
 _PROFILE_COLUMN_SETS = (
+    # BILL-TRIAL-01: gateway_subscription_id arrives with migration 083 and decides WHO OWNS
+    # THE PERIOD (see `_one_time_period_has_lapsed`). It goes in the widest set only, so a
+    # database that has not run 083 degrades to the set below rather than failing the read --
+    # and on such a database there are no gateway subscriptions to exempt anyway, which makes
+    # the fallback's behaviour correct rather than merely tolerable.
+    "subscription_tier,subscription_status,plan_limit_overrides,payment_provider,"
+    "next_billing_date,gateway_subscription_id",
     # BILL-01: payment_provider/next_billing_date arrive with migration 037.
     "subscription_tier,subscription_status,plan_limit_overrides,payment_provider,next_billing_date",
     "subscription_tier,subscription_status,plan_limit_overrides",
@@ -429,14 +448,31 @@ _PROFILE_COLUMN_SETS = (
 
 
 def _one_time_period_has_lapsed(row: Mapping) -> bool:
-    """True when a Razorpay (one-time order) plan's paid period has ended.
+    """True when a Razorpay ONE-TIME ORDER plan's paid period has ended.
 
     Only ``payment_provider == 'razorpay'`` rows are judged here: Stripe's period is owned by
     Stripe's subscription webhooks, and a row with no recorded end (legacy / un-migrated) is
     left alone rather than guessed at. An unparseable timestamp is treated as NOT lapsed -
     this read must not strip a paying customer on a data-format surprise.
+
+    BILL-TRIAL-01: A ROW WITH A GATEWAY SUBSCRIPTION IS NEVER JUDGED HERE.
+    ---------------------------------------------------------------------
+    A Razorpay Subscription owns its own schedule. ``next_billing_date`` is still written for
+    those accounts, but as a DISCLOSURE of when the next debit falls due -- not as the fact that
+    ends the plan. The gateway charges on that date and the ``subscription.charged`` webhook
+    extends the period afterwards, so there is an unavoidable window in which the date is in the
+    past and the customer is fully paid up. Judging it would downgrade them mid-charge, and on a
+    webhook delivery delay it would do so for hours.
+
+    So the question "who owns this period?" is answered by one column, and the answer is checked
+    before the date is read at all. ``trialing`` accounts are covered by the same exemption:
+    their ``next_billing_date`` IS the trial end, and a trial that reaches its end either
+    converts (webhook) or is swept by ``core.plan_expiry.expire_dead_trials`` -- neither of
+    which is this per-request read's job.
     """
     if str(row.get("payment_provider") or "").lower() != "razorpay":
+        return False
+    if row.get("gateway_subscription_id"):
         return False
     raw = row.get("next_billing_date")
     if not raw:
