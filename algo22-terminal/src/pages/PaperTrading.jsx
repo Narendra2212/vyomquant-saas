@@ -99,7 +99,10 @@
  * | last stop / last reset reports (`minmax(220px, 1fr)`)         | auto-fit     | one column | one column       |
  * | session operations (task 32.3's sub-panel)                    | wrapping row | one column | one column       |
  * | status strip (`minmax(230px, 1fr)`)                           | auto-fit     | one column | one column       |
- * | the twelve figures (`minmax(200px, 1fr)`)                     | auto-fit     | one column | one column       |
+ * | feed telemetry, Activity tab (`minmax(230px, 1fr)`)           | auto-fit     | one column | one column       |
+ * | tier-1 figures (`minmax(300px, 1fr)`)                         | auto-fit     | one column | one column       |
+ * | tier-2 figures (`minmax(220px, 1fr)`)                         | auto-fit     | one column | one column       |
+ * | figure sources, collapsed (`minmax(260px, 1fr)`)              | auto-fit     | one column | one column       |
  * | PnL + drawdown charts (`minmax(320px, 1fr)`)                   | auto-fit     | one column | one column       |
  * | signal stream + execution events (`minmax(320px, 1fr)`)        | auto-fit     | one column | one column       |
  * | the five tables                                                | table        | table      | stacked `<dl>`   |
@@ -252,6 +255,56 @@
  *
  * The `<h1>` changes no ratchet number — an off-scale rem matches no pattern — so it is recorded
  * here. This page now measures **zero** and its budget entry is DELETED, not set to 0 (Req 1.5).
+ *
+ * THE RETAIL PASS THIS PAGE WAS SKIPPED BY, AND WHAT IT CHANGED (Requirements 7, 8)
+ * --------------------------------------------------------------------------------
+ * `retail-ui-simplification` task 8.1 took this page's 51 absolute font sizes to zero, which grew
+ * twenty-three sentences by 44% and moved the figures grid from a 200px track floor to 220px. Task
+ * 12 then did the other half of that pass — moving standing prose behind disclosure, and giving a
+ * fresh account one next action — on `LiveTrading`, `SignalTrace` and `Dashboard`. **This page was
+ * not in that list, and the reason is a measurement artefact rather than a decision:** §1.7 seeded
+ * `standing-prose.budget.js` from top-level `const` string constants, and this page writes its
+ * copy inline in JSX, so it has no entry in that guard and never appeared among the eight. It was
+ * left bigger and denser than task 8.1 found it.
+ *
+ * Six changes, all of them placement and weight. No control, field, request, read, confirmation
+ * or panel state is removed (Requirements 16.2–16.5), and no `pageFields` reason and no
+ * `usePanelState` copy is touched (Requirement 19.3).
+ *
+ * | # | change                                                      | what moved, and where to                       |
+ * |---|-------------------------------------------------------------|------------------------------------------------|
+ * | 1 | the controls card leads with the session picker              | the 5-field start form, into a `ds/Accordion`  |
+ * | 2 | the status strip drops from four panels to two               | market-data status + feed latency, to Activity |
+ * | 3 | the nine figures split into a tier-1 pair and a tier-2 six   | nothing; `--text-figure` on equity and return  |
+ * | 4 | three absence sentences stop standing over present values    | provenance, into the sources disclosure        |
+ * | 5 | the stop and reset reports lead with their outcome           | ten readings, into {@link ReportDetail}        |
+ * | 6 | the equity curve's methodology leaves its footnote           | one sentence, into a per-chart disclosure      |
+ *
+ * **The ordering change is the one a trader notices.** The controls card used to lead with
+ * creating a session, put the four transitions under it, and leave the picker last — so returning
+ * to a running session meant scrolling past a form and past four buttons that stay disabled until
+ * a session is picked. Pick, then operate, then create.
+ *
+ * **What may NOT go behind a disclosure, and did not.** A feed outside `TRADEABLE_FEED_STATES`
+ * stops the session filling orders. The two panels that report the feed's own record moved to the
+ * Activity tab, but the CONSEQUENCE renders in Overview whenever it holds, as a conditional banner
+ * — task 12.3's rule, which is that a disclosure may collapse the explanation and never the state
+ * it explains. The same rule decides changes 5 and 6: a stop that did not complete shows every
+ * reading with no disclosure at all, and the equity footnote keeps the sentence saying the plot is
+ * INCOMPLETE while collapsing only the sentence about plot order. `Current price` additionally
+ * keeps its own `feed-disconnected` state, so the figure an outage invalidates still refuses to
+ * print a number, and no absence account or refusal code is in any disclosure: each renders beside
+ * its figure, in the state it is about, through `absentHint` or {@link PanelBody}.
+ *
+ * **Nothing here lowers a budget.** No absolute size is introduced, so the deleted font-size entry
+ * stays deleted; `standing-prose.budget.js` has no entry for this page to lower, and adding a
+ * ninth entry would edit a list Requirement 7.4 enumerates, which is a spec change and not this
+ * pass's. Raised as a finding instead: that guard cannot see any page that writes its copy inline.
+ *
+ * The regression lives in `tests/unit/pages/paperTradingRetailLayout.test.jsx`, which asserts
+ * ORDER, DISCLOSURE STATE and WEIGHT — the three things `PaperTrading.test.jsx` cannot catch,
+ * because all 49 of its declarations assert that something is PRESENT and this pass changed where
+ * things are rather than whether they are there.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -321,6 +374,15 @@ import { TradingEnvironmentBadge } from '../components/ds/TradingEnvironmentBadg
 // panel keeps its own props, state and conditionals verbatim — `Tabs` mounts all four panels and
 // only toggles `hidden` on the inactive ones, so nothing here changes what a panel computes.
 import { Tabs } from '../components/ds/Tabs';
+// The creation form and the figure derivations are collapsed behind this rather than deleted.
+// `ds/Accordion` already exists, is already keyboard-operable, and already UNMOUNTS its closed
+// body instead of hiding it with CSS, so a collapsed region is not a set of invisible tab
+// stops. Requirement 17.3 forbids a new primitive for this and none is needed:
+// `retail-ui-simplification` task 12.3 put Live Trading’s two safety caveats behind the same
+// one, and its `countNoun` prop exists for exactly the non-"setting" case the figure
+// derivations below are. `partitionAdvanced` is deliberately NOT used — the collapsed sets
+// here are whole regions, not the advanced tail of one form, so each declares its own set.
+import { Accordion } from '../components/ds/Accordion';
 // Task 25.1 part 2. `statusToken` is the ONE state → colour mapping (§4.1, Requirement 1.4):
 // the four tone words below name a group in it rather than a hue. `token` is read directly for
 // everything that is NOT a state — surfaces, rules, the three content greys, radii and spacing.
@@ -384,6 +446,133 @@ const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
 /** The action name `GET /api/library/my-strategies` uses for "may start a Paper_Session". */
 const ACTION_START_PAPER = 'start_paper';
+
+/**
+ * The five fields of the start form, by the `id` each `<label htmlFor>` points at.
+ *
+ * `ds/Accordion` asserts this is non-empty and reports its length beside the toggle
+ * ("5 settings"), so the count a closed region advertises is derived from the form rather than
+ * typed into the title. Keep it in step with the five `<label htmlFor>` targets below: a field
+ * added to the form and not to this list would be collapsed but uncounted.
+ */
+const SESSION_FORM_FIELD_IDS = Object.freeze([
+  'paper-strategy',
+  'paper-symbol',
+  'paper-timeframe',
+  'paper-currency',
+  'paper-capital',
+]);
+
+/**
+ * Where each figure on this page comes from, for the collapsed region under the grid.
+ *
+ * This is the module docblock's own source table rendered for the TRADER instead of only for
+ * the next reader of this file — same reads, same fields. It exists so that the provenance
+ * sentences which used to stand under every figure can stop standing under figures that HAVE a
+ * value without becoming unreachable (Requirement 19.6: moved, not shortened).
+ *
+ * TWO ENTRIES ARE QUOTED VERBATIM FROM THE TILES THEY CAME OFF. `unrealized-pnl` and
+ * `realized-pnl` open with the exact strings those two figures passed as `hint` before this
+ * change — "From open quantity at the latest validated price." and "From closed quantity at
+ * recorded fill prices." Not a word of either moved. The rest are new sentences, for figures
+ * whose derivation this page never stated at all.
+ *
+ * NOT A SUBSTITUTE FOR AN ABSENCE REASON. Nothing in here explains why a figure is MISSING;
+ * `absentHint` and `PanelBody` do that, beside the figure, in the state it applies to. Putting
+ * an absence account behind a closed disclosure is `design.md §6.2`'s failure — a trader would
+ * read "Not computed" with the reason one click away — so this region holds derivations of
+ * figures that exist, and nothing else.
+ *
+ * The labels carry no currency, because this list is static while `sessionCurrency` is not. Two
+ * of them ("Total return", "Win rate") are therefore character-identical to their tile’s label.
+ * That is safe, and worth knowing for anyone writing a test against this page: `ds/Accordion`
+ * unmounts its body while closed, so the two strings are never in the document at once unless a
+ * trader opens the region, at which point a query needs `within()` to stay unambiguous.
+ */
+const FIGURE_SOURCES = Object.freeze([
+  Object.freeze({
+    id: 'equity',
+    label: 'Equity',
+    source: 'The latest persisted equity snapshot’s total_equity, from sessions.equity().',
+  }),
+  Object.freeze({
+    id: 'total-return',
+    label: 'Total return',
+    source: 'The metrics row’s total_return_pct, from sessions.metrics().',
+  }),
+  Object.freeze({
+    id: 'cash-available',
+    label: 'Cash — available',
+    source: 'The latest snapshot’s available_balance, with locked_balance reported beside it.',
+  }),
+  Object.freeze({
+    id: 'unrealized-pnl',
+    label: 'Unrealized PnL',
+    source: 'From open quantity at the latest validated price. The metrics row’s unrealized_pnl.',
+  }),
+  Object.freeze({
+    id: 'realized-pnl',
+    label: 'Realized PnL',
+    source: 'From closed quantity at recorded fill prices. The metrics row’s realized_pnl.',
+  }),
+  Object.freeze({
+    id: 'max-drawdown',
+    label: 'Max drawdown',
+    source:
+      'The metrics row’s max_drawdown_amount, computed over the persisted equity snapshots, '
+      + 'with max_drawdown_fraction as the share of peak equity.',
+  }),
+  Object.freeze({
+    id: 'win-rate',
+    label: 'Win rate',
+    source:
+      'The metrics row’s win_rate, computed over the closed round-trips listed as completed '
+      + 'trades.',
+  }),
+  Object.freeze({
+    id: 'closed-trades',
+    label: 'Closed trades',
+    source:
+      'The metrics row’s closed_trade_count where one is computed, otherwise the count returned '
+      + 'by the closed round-trip read. Each figure says on its face which of the two it used.',
+  }),
+  Object.freeze({
+    id: 'current-price',
+    label: 'Current price',
+    source:
+      'The close of the latest validated market_tick event. No price is carried forward and none '
+      + 'is synthesised.',
+  }),
+]);
+
+/** The ids above, for `ds/Accordion`'s required declared set and its "9 figures" count. */
+const FIGURE_SOURCE_FIELDS = Object.freeze(FIGURE_SOURCES.map((entry) => entry.id));
+
+/**
+ * The readings each report renders, declared so {@link ReportDetail}'s toggle counts them.
+ *
+ * Both lists are the `<li>` set below, in order. They are ids rather than labels because that is
+ * what `ds/Accordion` asserts on and reports a length for; the labels stay in the JSX, beside the
+ * values they introduce.
+ */
+const STOP_REPORT_READINGS = Object.freeze([
+  'outstanding',
+  'finals-committed',
+  'finals-reason',
+  'finals-stale',
+  'loop-settled',
+  'registrations-closed',
+]);
+
+const RESET_REPORT_READINGS = Object.freeze([
+  'restored-capital',
+  'orders-cancelled',
+  'orders-not-cancellable',
+  'positions-closed',
+]);
+
+/** The equity curve's methodology note, declared so its disclosure can count it. */
+const EQUITY_CURVE_NOTES = Object.freeze(['plot-order']);
 
 /**
  * `ws_channels.PAPER_FAMILY.channel(session_id)` — `paper.{session_id}`.
@@ -781,6 +970,64 @@ const StaleNote = ({ lastPriceAt }) => (
 );
 
 /**
+ * A stop or reset report's diagnostic detail, disclosed only when the operation went cleanly.
+ *
+ * The stop report renders six `label: value` readings — outstanding subscriptions, whether the
+ * finals were committed and why not, whether they are stale, whether the loop settled, how many
+ * channel registrations closed — and the reset report four. All ten are true, all ten are worth
+ * keeping, and none of them is what a trader wants to read when the thing worked. The headline is
+ * the pill above: `Stop complete` or `Stop not complete`.
+ *
+ * SO THE SPLIT IS ON THE OUTCOME, NOT ON THE READER'S PATIENCE. This is task 12.3's rule, which
+ * `LiveTrading.jsx` records at its own empty-state branch: a disclosure may collapse the
+ * EXPLANATION and never the STATE it explains. When `settled` is true the readings go behind a
+ * toggle; when it is false they render on the page with no disclosure at all, because that is the
+ * one case where a trader opened this card to read them.
+ *
+ * `settled === false` renders them OUTSIDE an accordion rather than inside an open one, and that
+ * is deliberate rather than equivalent. `defaultOpen` is read once by `useState`, so an accordion
+ * already mounted when a second report replaced the first would keep the previous report's open
+ * state and could present a failed stop's readings behind a closed toggle. No disclosure, no
+ * stale disclosure state.
+ *
+ * `PaperTrading.test.jsx` depends on exactly this: its `complete: false` case asserts
+ * `getByText('market_data_subscription')`, which is an `outstanding` value inside these readings.
+ * It passes because an unsettled report is not disclosed.
+ *
+ * @param {boolean} props.settled Did the operation finish with nothing outstanding?
+ * @param {string} props.title The toggle's accessible name, used only in the settled arm.
+ * @param {ReadonlyArray<string>} props.fields The declared reading set, for the toggle's count.
+ * @param {string} [props.note] The provenance sentence for the report, verbatim either way.
+ */
+const ReportDetail = ({ settled, title, fields, note = null, children }) => {
+  const body = (
+    <>
+      {note ? (
+        <div
+          style={{
+            color: token.content.muted,
+            // Q1 — a sentence, at the default step, as every other note on this page is.
+            fontSize: token.text.body,
+            marginBottom: token.space['2'],
+          }}
+        >
+          {note}
+        </div>
+      ) : null}
+      {children}
+    </>
+  );
+
+  if (settled !== true) return body;
+
+  return (
+    <Accordion title={title} fields={fields} countNoun="reading" level={4}>
+      {body}
+    </Accordion>
+  );
+};
+
+/**
  * One figure.
  *
  * `value` of `null` renders `absent` (default "Not computed") rather than a zero: the two are
@@ -796,6 +1043,8 @@ const Figure = ({
   stale = false,
   lastPriceAt = null,
   hint = null,
+  absentHint = null,
+  emphasis = false,
   state = PANEL_READY,
   errorMessage = null,
   errorCode = null,
@@ -805,6 +1054,21 @@ const Figure = ({
   feedNote = null,
 }) => {
   const missing = value === null || value === undefined || value === '';
+  /**
+   * `hint` describes a figure that is THERE; `absentHint` accounts for one that is not.
+   *
+   * Three call sites used to pass one string for both, and it read as a false statement over a
+   * real number: `Win rate` rendered "Absent — not zero — while no trade has closed." underneath
+   * `62.50%`, and the two PnL figures explained where a value comes from whether or not there was
+   * one. The sentences are unchanged and none is deleted — each now renders in the state it is
+   * about, which is the rule `design.md §6.1`'s column 2 already applies to every `pageFields`
+   * reason. The provenance half stays readable in every state from the disclosure below the grid,
+   * so nothing became unreachable.
+   *
+   * `absentHint` FALLS BACK to `hint`, so the call sites that already branch on absence
+   * themselves (`Equity`, `Cash`, `Max drawdown`, `Current price`) are untouched by this.
+   */
+  const shownHint = missing ? (absentHint ?? hint) : hint;
   const header = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
       <span style={{ ...labelStyle, marginBottom: 0 }}>{label}</span>
@@ -850,7 +1114,14 @@ const Figure = ({
           // 13 was a layout workaround wearing a typography mask, and it collapses to the VALUE's
           // step rather than to 13 because Requirement 19.3 forbids shrinking a reason to reduce
           // clutter. Q7's tie between `title` (14) and `section` (18) resolves up, as at `:3061`.
-          fontSize: token.text.section,
+          //
+          // `emphasis` takes a DECLARED step rather than a new one: `--text-figure` is annotated
+          // `28px tier-1 metric` in `tokens.css:75`, which is what the two figures a trader opens
+          // this page for are. Requirement 17's "no eighth type step" holds — this adds no step, it
+          // uses the one the scale already reserves for a headline metric. All nine figures used to
+          // render at one weight, so the account's value read exactly as loudly as its closed-trade
+          // count and nothing on the grid said where to look first.
+          fontSize: emphasis ? token.text.figure : token.text.section,
           lineHeight: 1.2,
           // `wordBreak: 'break-all'` REMOVED here. It was the standing evidence that the marker
           // overflowed at 18 anyway, and breaking "No validated market event yet" mid-word is the
@@ -868,7 +1139,11 @@ const Figure = ({
               // step and moves with it, §2.3). The figure above is `--text-section`, so this is
               // `--text-title`; it was two steps below and is now one, because the pair expresses a
               // relative contrast rather than an absolute size.
-              fontSize: token.text.title,
+              //
+              // §2.3's "moves with it" is why this reads the same `emphasis` flag: an emphasised
+              // value is `--text-figure`, so its unit is `--text-page`, one step below. The pair
+              // stays one step apart at both tiers rather than one tier borrowing the other's unit.
+              fontSize: emphasis ? token.text.page : token.text.title,
               color: token.content.secondary,
               marginLeft: 4,
             }}
@@ -877,7 +1152,7 @@ const Figure = ({
           </span>
         ) : null}
       </div>
-      {hint ? (
+      {shownHint ? (
         <div
           style={{
             color: token.content.muted,
@@ -888,7 +1163,7 @@ const Figure = ({
             marginTop: 4,
           }}
         >
-          {hint}
+          {shownHint}
         </div>
       ) : null}
       {stale ? <StaleNote lastPriceAt={lastPriceAt} /> : null}
@@ -2728,8 +3003,178 @@ export default function PaperTrading() {
               <>
                 {/* ── controls ───────────────────────────────────────────────────── */}
                 <Card className="mb-4" style={{ background: token.surface.raised, borderColor: token.line.default }}>
-        <SectionHeader level={3} title="Session controls" subtitle="Pick a strategy and simulated capital, then start a practice session" />
+        <SectionHeader
+          level={3}
+          title="Your practice sessions"
+          subtitle="Pick a session to watch, or start a new one"
+        />
 
+        {/* ── ORDER: pick, then operate, then create ──────────────────────────────
+            This card used to lead with the five-field creation form, put the four
+            transitions under it, and leave the session picker last. That is the reverse of
+            the common task: a trader returning to a running session had to scroll past
+            creating a new one, and past four buttons that stay disabled until a session is
+            picked, to reach the control that picks it.
+
+            Nothing is removed and no read changes. `loadStrategies` still runs on mount
+            whether or not the form is open, so the strategy list, the start refusal and
+            every one of `selectionState`’s panel states behave exactly as before — see the
+            `defaultOpen` note on the accordion below. */}
+
+        <div style={{ marginBottom: token.space['3'] }}>
+          <label htmlFor="paper-session" style={labelStyle}>
+            Session
+          </label>
+          <PanelBody
+            state={
+              sessionList.status === 'loading' || sessionList.status === 'idle'
+                ? PANEL_STATES.LOADING
+                : sessionList.status === 'error'
+                  ? (sessionList.failure?.state ?? PANEL_STATES.ERROR)
+                  : (sessionList.data?.sessions?.length ?? 0) === 0
+                    ? PANEL_STATES.EMPTY
+                    : PANEL_READY
+            }
+            message={sessionList.failure?.message || sessionList.error}
+            code={sessionList.failure?.code ?? null}
+            onRetry={loadSessionList}
+          emptyText="You have no paper sessions yet. Start one below."
+          >
+            <select
+              id="paper-session"
+              value={sessionId || ''}
+              onChange={(e) => {
+                setStopReport(null);
+                setResetReport(null);
+                setSessionId(e.target.value || null);
+              }}
+              style={{ ...fieldStyle, maxWidth: 520 }}
+            >
+              <option value="">Select a session…</option>
+              {(sessionList.data?.sessions ?? []).map((row) => (
+                <option key={row.id} value={row.id}>
+                  {`${row.symbol ?? '—'} ${row.timeframe ?? ''} · ${row.session_state ?? '—'} · ${formatInstant(row.created_at) || row.id}`}
+                </option>
+              ))}
+            </select>
+          </PanelBody>
+        </div>
+
+        {/* The four transitions, and the `disabled` state of Requirement 20.5.
+
+            Start is BELOW rather than here, because it CREATES a session rather than
+            transitioning the selected one — the same reason it was separate before the reorder, which only moved it past these four. These four are decided by `session_state`: a
+            `CREATED` session admits none of them, and that is what `disabled` reports — a
+            control genuinely unavailable in the state the server reported, named rather than silently greyed out. */}
+        <div style={{ marginTop: token.space['3'], borderTop: `1px solid ${token.line.default}`, paddingTop: token.space['3'] }}>
+          <span style={labelStyle}>What you can do now</span>
+          <PanelBody
+            state={operationsState}
+            {...failureProps('session')}
+            onRetry={() => runRead('session', sessionId)}
+            idleText="Select or start a session to operate on it."
+            disabledReason={`This session is ${sessionState || 'in an unreported state'}, which admits none of pause, resume, stop or reset. Start a new session below, or select one that is running, paused or stopped.`}
+          >
+            {/* Task 32.5: the four buttons wrap in the wide layout and become one full-width
+                column below 768 px, where a wrapped row of four would leave two of them stranded
+                at the end of a line. The "admitted from" note takes the row after them either way,
+                so it is never squeezed to one word per line. */}
+            <div
+              data-responsive-grid="session-operations"
+              data-single-column={String(singleColumn)}
+              style={
+                singleColumn
+                  ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, minWidth: 0 }
+                  : { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handlePause}
+                disabled={busy !== null || !availableOperations.includes('pause')}
+                aria-label="Pause the selected session"
+              >
+                <Pause size={13} aria-hidden="true" />
+                <span style={{ marginLeft: 6 }}>{busy === 'pause' ? 'Pausing…' : 'Pause'}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResume}
+                disabled={busy !== null || !availableOperations.includes('resume')}
+                aria-label="Resume the selected session"
+              >
+                <Play size={13} aria-hidden="true" />
+                <span style={{ marginLeft: 6 }}>{busy === 'resume' ? 'Resuming…' : 'Resume'}</span>
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={handleStop}
+                disabled={busy !== null || !availableOperations.includes('stop')}
+                aria-label="Stop the selected session"
+              >
+                <Square size={13} aria-hidden="true" />
+                <span style={{ marginLeft: 6 }}>{busy === 'stop' ? 'Stopping…' : 'Stop'}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleReset}
+                disabled={busy !== null || !availableOperations.includes('reset')}
+                aria-label="Reset the selected session to its recorded initial capital"
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                <span style={{ marginLeft: 6 }}>{busy === 'reset' ? 'Resetting…' : 'Reset'}</span>
+              </Button>
+              <span
+                style={{
+                  color: token.content.muted,
+                  // fontSize: 9 → --text-body (sentence). It ends in a full stop and it is the only
+                  // place the page says which of the four transitions the reported state admits.
+                  // `flexBasis: '100%'` already gives it its own row, so the growth costs no layout.
+                  fontSize: token.text.body,
+                  minWidth: 0,
+                  flexBasis: singleColumn ? undefined : '100%',
+                }}
+              >
+                {/* Was `Admitted from ${state}: pause, resume.` — "admitted from" is the state
+                    machine’s own word for its inbound transitions and tells a retail trader
+                    nothing about which of the four buttons beside it will work. Both facts the
+                    old sentence carried are still here and still in one sentence: WHICH state
+                    the server reported, and WHICH operations that state allows. Only the verb
+                    changed, so no distinction is narrowed (Requirement 19.6). The `disabled`
+                    arm keeps its own wording verbatim — `admits none of pause, resume, stop or
+                    reset` is asserted by `PaperTrading.test.jsx`’s panel-state driver. */}
+                {`This session is ${sessionState || 'in an unreported state'} — you can ${availableOperations.join(', ')}.`}
+              </span>
+            </div>
+          </PanelBody>
+        </div>
+
+        {/* The creation form, collapsed once there is a session to watch.
+
+            `ds/Accordion` UNMOUNTS its children while closed, which is what makes this a
+            reduction rather than a CSS hide — the five fields leave the tab order instead
+            of becoming invisible tab stops. It is also why `defaultOpen` reads `!sessionId`
+            rather than being hardcoded: a trader with no session selected finds the form
+            already open, because starting one is then the only thing to do. `defaultOpen` is
+            read once by `useState`, so picking a session does NOT collapse the form under a
+            trader part-way through filling it in.
+
+            Requirement 16.2: no control, field or request is removed. Every field keeps its
+            id, its label and its `aria-describedby`, and the accordion carries an accessible
+            name plus a programmatic expanded state (Requirements 20.1, 20.2). */}
+        <Accordion
+          key={sessionId ? 'session-selected' : 'no-session'}
+          title="Start a new session"
+          summary="Choose a strategy, a symbol, and how much simulated capital to practise with"
+          fields={SESSION_FORM_FIELD_IDS}
+          defaultOpen={!sessionId}
+          level={4}
+          className="mt-4"
+        >
         <PanelBody
           state={selectionState}
           message={selectionNotice.message}
@@ -2886,139 +3331,21 @@ export default function PaperTrading() {
             </Button>
           </div>
         </PanelBody>
-
-        {/* The four transitions, and the `disabled` state of Requirement 20.5.
-
-            Start is above, because it CREATES a session rather than transitioning the selected
-            one. These four are decided by `session_state`: a `CREATED` session admits none of
-            them, and that is what `disabled` reports — a control that is genuinely unavailable in
-            the state the server reported, named rather than silently greyed out. */}
-        <div style={{ marginTop: token.space['3'], borderTop: `1px solid ${token.line.default}`, paddingTop: token.space['3'] }}>
-          <span style={labelStyle}>Session operations</span>
-          <PanelBody
-            state={operationsState}
-            {...failureProps('session')}
-            onRetry={() => runRead('session', sessionId)}
-            idleText="Select or start a session to operate on it."
-            disabledReason={`This session is ${sessionState || 'in an unreported state'}, which admits none of pause, resume, stop or reset. Start a session above, or select one that is running, paused or stopped.`}
-          >
-            {/* Task 32.5: the four buttons wrap in the wide layout and become one full-width
-                column below 768 px, where a wrapped row of four would leave two of them stranded
-                at the end of a line. The "admitted from" note takes the row after them either way,
-                so it is never squeezed to one word per line. */}
-            <div
-              data-responsive-grid="session-operations"
-              data-single-column={String(singleColumn)}
-              style={
-                singleColumn
-                  ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, minWidth: 0 }
-                  : { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }
-              }
-            >
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handlePause}
-                disabled={busy !== null || !availableOperations.includes('pause')}
-                aria-label="Pause the selected session"
-              >
-                <Pause size={13} aria-hidden="true" />
-                <span style={{ marginLeft: 6 }}>{busy === 'pause' ? 'Pausing…' : 'Pause'}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleResume}
-                disabled={busy !== null || !availableOperations.includes('resume')}
-                aria-label="Resume the selected session"
-              >
-                <Play size={13} aria-hidden="true" />
-                <span style={{ marginLeft: 6 }}>{busy === 'resume' ? 'Resuming…' : 'Resume'}</span>
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleStop}
-                disabled={busy !== null || !availableOperations.includes('stop')}
-                aria-label="Stop the selected session"
-              >
-                <Square size={13} aria-hidden="true" />
-                <span style={{ marginLeft: 6 }}>{busy === 'stop' ? 'Stopping…' : 'Stop'}</span>
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleReset}
-                disabled={busy !== null || !availableOperations.includes('reset')}
-                aria-label="Reset the selected session to its recorded initial capital"
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                <span style={{ marginLeft: 6 }}>{busy === 'reset' ? 'Resetting…' : 'Reset'}</span>
-              </Button>
-              <span
-                style={{
-                  color: token.content.muted,
-                  // fontSize: 9 → --text-body (sentence). It ends in a full stop and it is the only
-                  // place the page says which of the four transitions the reported state admits.
-                  // `flexBasis: '100%'` already gives it its own row, so the growth costs no layout.
-                  fontSize: token.text.body,
-                  minWidth: 0,
-                  flexBasis: singleColumn ? undefined : '100%',
-                }}
-              >
-                {`Admitted from ${sessionState || 'the reported state'}: ${availableOperations.join(', ')}.`}
-              </span>
-            </div>
-          </PanelBody>
-        </div>
-
-        <div style={{ marginTop: token.space['4'], borderTop: `1px solid ${token.line.default}`, paddingTop: token.space['3'] }}>
-          <label htmlFor="paper-session" style={labelStyle}>
-            Session
-          </label>
-          <PanelBody
-            state={
-              sessionList.status === 'loading' || sessionList.status === 'idle'
-                ? PANEL_STATES.LOADING
-                : sessionList.status === 'error'
-                  ? (sessionList.failure?.state ?? PANEL_STATES.ERROR)
-                  : (sessionList.data?.sessions?.length ?? 0) === 0
-                    ? PANEL_STATES.EMPTY
-                    : PANEL_READY
-            }
-            message={sessionList.failure?.message || sessionList.error}
-            code={sessionList.failure?.code ?? null}
-            onRetry={loadSessionList}
-            emptyText="You have no paper sessions yet. Start one above."
-          >
-            <select
-              id="paper-session"
-              value={sessionId || ''}
-              onChange={(e) => {
-                setStopReport(null);
-                setResetReport(null);
-                setSessionId(e.target.value || null);
-              }}
-              style={{ ...fieldStyle, maxWidth: 520 }}
-            >
-              <option value="">Select a session…</option>
-              {(sessionList.data?.sessions ?? []).map((row) => (
-                <option key={row.id} value={row.id}>
-                  {`${row.symbol ?? '—'} ${row.timeframe ?? ''} · ${row.session_state ?? '—'} · ${formatInstant(row.created_at) || row.id}`}
-                </option>
-              ))}
-            </select>
-          </PanelBody>
-        </div>
+        </Accordion>
       </Card>
 
       {/* ── the honest report of the last stop / reset ─────────────────── */}
       {stopReport ? (
         <Card className="mb-4" style={{ background: token.surface.raised, borderColor: stopReport.complete === true ? token.line.default : `${statusToken('warning').fg}66` }}>
+          {/* The subtitle used to carry the provenance claim — that the pill below reads the
+              response's own `complete` flag rather than inferring success from the call having
+              returned. It is a true and load-bearing claim, and it is still made in full: it is
+              now {@link ReportDetail}'s `note`, verbatim, which puts it beside the readings it is
+              about instead of above a pill that already says the outcome in two words. */}
           <SectionHeader
             level={3}
             title="Last stop"
-            subtitle="Read from the response's own `complete` flag — not inferred from the call returning"
+            subtitle="What the server reported when this session was stopped"
           />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
             <StatusPill
@@ -3029,6 +3356,12 @@ export default function PaperTrading() {
             <StatusPill tone="muted" label={`State ${String(stopReport.session_state ?? stopReport.status ?? '—').toUpperCase()}`} />
             <SimulatedTag />
           </div>
+          <ReportDetail
+            settled={stopReport.complete === true}
+            title="Stop details"
+            fields={STOP_REPORT_READINGS}
+            note="Read from the response's own `complete` flag — not inferred from the call returning."
+          >
           <ul
             data-responsive-grid="stop-report"
             data-single-column={String(singleColumn)}
@@ -3082,16 +3415,42 @@ export default function PaperTrading() {
               </span>
             </li>
           </ul>
+          </ReportDetail>
         </Card>
       ) : null}
 
       {resetReport ? (
         <Card className="mb-4" style={{ background: token.surface.raised, borderColor: token.line.default }}>
+          {/* The subtitle STAYS on the face of this card. "Nothing was deleted" is the one thing a
+              trader wants to know after resetting a session they have been running, and it is the
+              claim a collapsed region would bury. Requirement 7.2's remedy is for background
+              prose, which this is not. */}
           <SectionHeader level={3} title="Last reset" subtitle="Nothing was deleted — the pre-reset orders, fills, trades, metrics and equity snapshots stay readable" />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+            {/* Promoted out of the readings below, because "what am I back to?" is the question a
+                reset raises and the series pill alone did not answer it. Same formatter and the
+                same `NOT_REPORTED` fallback as the reading it mirrors, so a capital the server did
+                not report says so here too rather than rendering a zero. */}
+            <StatusPill
+              tone="muted"
+              Icon={DollarSign}
+              label={`Back to ${formatMinorUnits(resetReport.initial_capital_minor, sessionCurrency) ?? NOT_REPORTED} ${sessionCurrency}`}
+            />
             <StatusPill tone="muted" label={`Series ${formatCount(resetReport.previous_series_index) ?? '—'} → ${formatCount(resetReport.series_index) ?? '—'}`} />
+            {(resetReport.orders_not_cancellable?.length ?? 0) > 0 ? (
+              <StatusPill
+                tone="warn"
+                Icon={AlertTriangle}
+                label={`${formatCount(resetReport.orders_not_cancellable.length)} order(s) not cancellable`}
+              />
+            ) : null}
             <SimulatedTag />
           </div>
+          <ReportDetail
+            settled={(resetReport.orders_not_cancellable?.length ?? 0) === 0}
+            title="Reset details"
+            fields={RESET_REPORT_READINGS}
+          >
           <ul
             data-responsive-grid="reset-report"
             data-single-column={String(singleColumn)}
@@ -3128,10 +3487,30 @@ export default function PaperTrading() {
               Positions closed: <span style={{ color: token.content.primary }}>{formatCount(resetReport.closed_positions?.length) ?? '0'}</span>
             </li>
           </ul>
+          </ReportDetail>
         </Card>
       ) : null}
 
-      {/* ── status strip: market data, session, price, feed health ─────── */}
+      {/* ── status strip: what the trader acts on ────────────────────────────────
+          Was four panels: market-data status, session status, current price, and feed
+          latency & health. Two of those four are the FEED’s record rather than the
+          session’s — transport, source, delivery latency, clock skew, replay truncation —
+          and they were the first thing a retail trader read on this page while being the
+          last thing they can act on. Both now render under the Activity tab, beside the
+          event stream whose health they describe.
+
+          NEITHER IS REMOVED AND NEITHER IS HIDDEN. `ds/Tabs` mounts all four tab panels and
+          toggles `hidden` on the inactive ones, so both keep their reads, their panel
+          states, their `Simulated` tag and their `<div style={panelStyle}>` shape — which
+          is what lets `PaperTrading.test.jsx`’s `FIGURE_REGIONS` keep asserting all twelve
+          labels, these two included, with `regionFor(label, 1)` unchanged.
+
+          What does NOT move is the consequence. A feed outside `TRADEABLE_FEED_STATES` stops
+          the session filling orders, and a trader must not have to open a tab to find that
+          out, so the banner below states it in Overview whenever it is true. That is task
+          12.3’s rule applied here: a disclosure may collapse the explanation, never the
+          state it explains. `Current price` additionally keeps its own `feed-disconnected`
+          panel state, so the figure an outage invalidates still refuses to print a number. */}
       <div
         data-responsive-grid="status-strip"
         data-single-column={String(singleColumn)}
@@ -3143,39 +3522,6 @@ export default function PaperTrading() {
           minWidth: 0,
         }}
       >
-        <div style={panelStyle}>
-          <span style={labelStyle}>Market-data status</span>
-          {/* The feed's own record, which stays readable when the feed is disconnected: this panel
-              is where a reader finds OUT that it is. It renders the recorded `feed_state`
-              verbatim, so it never needs a `feed-disconnected` state of its own. */}
-          <PanelBody state={panelState('session', !session)} {...failureProps('session')} onRetry={() => runRead('session', sessionId)} emptyText="No session selected.">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <StatusPill
-                  tone={feedCopy?.tone ?? 'muted'}
-                  Icon={feedTradeable ? Wifi : WifiOff}
-                  label={feedCopy?.label ?? (feedState || NOT_REPORTED)}
-                  title={feedCopy?.note}
-                />
-                <StatusPill tone="muted" Icon={Radio} label={`Transport ${session?.feed_transport ?? 'not reported'}`} />
-              </div>
-              <div style={{ color: token.content.muted, fontSize: token.text.body }}>
-                {/* fontSize: 9 → --text-body (sentence). `feedCopy.note` is the feed state
-                    explained in words, and the fallback is a full sentence about a state the
-                    platform does not recognise being shown verbatim. */}
-                {feedCopy?.note ?? 'This feed state is not one of the five the platform records; it is shown verbatim.'}
-              </div>
-              <div style={{ color: token.content.secondary, fontSize: token.text.body }}>
-                {/* fontSize: 9 → --text-body (sentence). §2.6 groups this with the panel's notes
-                    rather than with its labels: it is a prose line naming where the market data
-                    came from, and it reads on the same line as the feed note above it. */}
-                Source: <span style={{ color: token.content.primary }}>{session?.market_data_source ?? NOT_REPORTED}</span>
-              </div>
-              <SimulatedTag />
-            </div>
-          </PanelBody>
-        </div>
-
         <div style={panelStyle}>
           <span style={labelStyle}>Session status</span>
           <PanelBody state={panelState('session', !session)} {...failureProps('session')} onRetry={() => runRead('session', sessionId)} emptyText="No session selected.">
@@ -3229,61 +3575,38 @@ export default function PaperTrading() {
                 || 'A price is shown only once a validated candle has arrived — none is synthesised.')
           }
         />
-
-        <div style={panelStyle}>
-          <span style={labelStyle}>Feed latency &amp; health</span>
-          <PanelBody
-            state={liveFigureState(!latestTick)}
-            {...(reads.session.status === 'error' ? failureProps('session') : failureProps('events'))}
-            onRetry={() => refreshSession(sessionId, ['session', 'events'])}
-            feedState={feedState || null}
-            feedNote={feedCopy?.note ?? null}
-            lastPriceAt={latestTick?.at ?? lastPriceAt}
-            emptyText="No market event has been recorded for this session yet."
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div
-                style={{
-                  color: token.content.primary,
-                  fontWeight: 900,
-                  // fontSize: 16 → --text-section (value, panel-level). Q7, and the ONE call site
-                  // §2.2 records as undefined under nearest-step: 16 is equidistant from `title`
-                  // (14) and `section` (18). The tie resolves UP, because Requirement 2.2 sets a
-                  // floor and no ceiling and Requirement 2.5 already decided that the layout yields.
-                  fontSize: token.text.section,
-                }}
-              >
-                {formatLatency(latestTick?.latencyMs) ?? NOT_REPORTED}
-              </div>
-              {/* fontSize: 9 → --text-body (sentence). §2.6 names this pair — this line and
-                  `labelStyle` — as the case that proves the mapping is keyed on role rather than on
-                  the number: both were 9px, and they resolve three steps apart. This is a
-                  two-clause explanation of a safety-relevant behaviour that
-                  `production-launch-hardening` required the page to state, and it was rendered 31%
-                  below the legibility floor. Word for word, at +44%. */}
-              <div style={{ color: token.content.muted, fontSize: token.text.body }}>
-                Delivery latency of the last validated candle. A negative value means the clocks
-                disagree and is shown as recorded; an unmeasured one reads “{NOT_REPORTED}” rather
-                than zero.
-              </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <StatusPill
-                  tone={feedTradeable ? 'good' : 'warn'}
-                  Icon={feedTradeable ? CheckCircle2 : AlertTriangle}
-                  label={feedTradeable ? 'Execution admitted' : 'Execution not admitted'}
-                />
-                {reads.events.data?.history_incomplete === true ? (
-                  <StatusPill tone="bad" Icon={AlertTriangle} label="Event history incomplete" />
-                ) : null}
-                {reads.events.data?.truncated === true ? (
-                  <StatusPill tone="warn" Icon={AlertTriangle} label="Replay truncated" />
-                ) : null}
-              </div>
-              <SimulatedTag />
-            </div>
-          </PanelBody>
-        </div>
       </div>
+
+      {/* The one feed fact that renders in Overview, and only while it is true — conditional,
+          so it adds no standing prose to a healthy session. `feedCopy.note` is
+          `FEED_STATE_COPY`’s own sentence for the recorded state, appended verbatim rather
+          than paraphrased, and an unrecognised state is named rather than guessed at. */}
+      {session && !feedTradeable ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="paper-feed-not-tradeable"
+          style={{
+            ...panelStyle,
+            borderColor: `${statusToken('warning').fg}55`,
+            marginBottom: token.space['3'],
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            // Q1 — a sentence, at the default step, like every other sentence on this page.
+            fontSize: token.text.body,
+            color: statusToken('warning').fg,
+          }}
+        >
+          <AlertTriangle size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            {`Market data is ${feedState || 'in a state the server did not report'}, so this session will not fill an order while it stays that way.`}
+            {feedCopy?.note ? ` ${feedCopy.note}` : ''}
+            {' '}
+            Transport, source, delivery latency and replay health are under the Activity tab.
+          </span>
+        </div>
+      ) : null}
 
       {/* ── "not computed" is a statement the server makes, and it is shown ── */}
       {sessionId && reads.metrics.status === 'ready' && !metricsComputed ? (
@@ -3312,27 +3635,34 @@ export default function PaperTrading() {
         </div>
       ) : null}
 
-      {/* ── the figures ────────────────────────────────────────────────── */}
+      {/* ── the figures, in two tiers ──────────────────────────────────────────────
+          All nine used to render in one `gridColumns(220)` grid at one weight, so the
+          account’s value read exactly as loudly as its closed-trade count and nothing on
+          the grid told a trader where to look first. The split is placement and weight
+          only — every figure keeps its own `state`, its `figureFailure` props, its retry,
+          its `Simulated` tag and its label, so `FIGURE_REGIONS` still finds all of them.
+
+          Tier 1 is the two figures this page is opened to read: what the simulated account
+          is worth, and how the strategy is doing. They take `--text-figure`, the step
+          `tokens.css:75` annotates `tier-1 metric`, and a 300px track floor so the pair
+          reads as a pair. Requirement 2.5 still holds in the other direction — nothing
+          shrank to pay for this, and `responsiveGridColumns` caps every track at 100%.
+
+          Tier 2 is the six that qualify those two. Same `--text-section` value and same
+          220px floor they all had before, so this tier is unchanged rather than demoted. */}
       <div
-        data-responsive-grid="figures"
+        data-responsive-grid="figures-primary"
         data-single-column={String(singleColumn)}
         style={{
           display: 'grid',
-          // §2.5 yield 3 — reduce the columns at this breakpoint. {@link Figure}'s value is now one
-          // step at `--text-section` for both arms, so the not-available marker and its reason
-          // render at 18px where they used to shrink to 13 and break mid-word. 200 → 220 fits one
-          // fewer track at the same width, which is the width the reason needs; it is the same floor
-          // the stop and reset report lists already take, and `responsiveGridColumns` still caps
-          // every track at `100%`, so no breakpoint gains an overflow. Yields 1 and 2 were not
-          // available here: nothing on that element declared `nowrap`, and the panel's padding is
-          // already `space['4']`.
-          gridTemplateColumns: gridColumns(220),
+          gridTemplateColumns: gridColumns(300),
           gap: token.space['3'],
           marginBottom: token.space['3'],
           minWidth: 0,
         }}
       >
         <Figure
+          emphasis
           label={`Equity (${sessionCurrency})`}
           Icon={DollarSign}
           state={panelState('equity', false)}
@@ -3348,6 +3678,36 @@ export default function PaperTrading() {
               : 'Persisted equity snapshots are the only source for this figure.'
           }
         />
+        <Figure
+          emphasis
+          label="Total return"
+          Icon={Activity}
+          state={panelState('metrics', false)}
+          {...figureFailure('metrics')}
+          onRetry={() => runRead('metrics', sessionId)}
+          value={metricsComputed ? formatPercentValue(metricsRow?.total_return_pct) : null}
+        />
+      </div>
+
+      <div
+        data-responsive-grid="figures"
+        data-single-column={String(singleColumn)}
+        style={{
+          display: 'grid',
+          // §2.5 yield 3 — reduce the columns at this breakpoint. {@link Figure}’s value is now one
+          // step at `--text-section` for both arms, so the not-available marker and its reason
+          // render at 18px where they used to shrink to 13 and break mid-word. 200 → 220 fits one
+          // fewer track at the same width, which is the width the reason needs; it is the same floor
+          // the stop and reset report lists already take, and `responsiveGridColumns` still caps
+          // every track at `100%`, so no breakpoint gains an overflow. Yields 1 and 2 were not
+          // available here: nothing on that element declared `nowrap`, and the panel’s padding is
+          // already `space['4']`.
+          gridTemplateColumns: gridColumns(220),
+          gap: token.space['3'],
+          marginBottom: token.space['3'],
+          minWidth: 0,
+        }}
+      >
         <Figure
           label={`Cash — available (${sessionCurrency})`}
           Icon={DollarSign}
@@ -3373,7 +3733,7 @@ export default function PaperTrading() {
           value={metricsComputed ? formatMoneyDecimal(metricsRow?.unrealized_pnl, sessionCurrency) : null}
           stale={equityStale}
           lastPriceAt={lastPriceAt}
-          hint="From open quantity at the latest validated price."
+          absentHint="From open quantity at the latest validated price."
         />
         <Figure
           label={`Realized PnL (${sessionCurrency})`}
@@ -3382,15 +3742,7 @@ export default function PaperTrading() {
           {...figureFailure('metrics')}
           onRetry={() => runRead('metrics', sessionId)}
           value={metricsComputed ? formatMoneyDecimal(metricsRow?.realized_pnl, sessionCurrency) : null}
-          hint="From closed quantity at recorded fill prices."
-        />
-        <Figure
-          label="Total return"
-          Icon={Activity}
-          state={panelState('metrics', false)}
-          {...figureFailure('metrics')}
-          onRetry={() => runRead('metrics', sessionId)}
-          value={metricsComputed ? formatPercentValue(metricsRow?.total_return_pct) : null}
+          absentHint="From closed quantity at recorded fill prices."
         />
         <Figure
           label={`Max drawdown (${sessionCurrency})`}
@@ -3412,7 +3764,7 @@ export default function PaperTrading() {
           {...figureFailure('metrics')}
           onRetry={() => runRead('metrics', sessionId)}
           value={metricsComputed ? formatFractionAsPercent(metricsRow?.win_rate) : null}
-          hint="Absent — not zero — while no trade has closed."
+          absentHint="Absent — not zero — while no trade has closed."
         />
         <Figure
           label="Closed trade count"
@@ -3441,6 +3793,51 @@ export default function PaperTrading() {
           }
         />
       </div>
+
+      {/* ── where each figure comes from ──────────────────────────────────────────
+          The home for the provenance sentences that no longer stand under a figure that
+          HAS a value. Requirement 19.6: they moved, they were not shortened, and not one
+          word of any of them changed — compare the two PnL entries below with the strings
+          that used to be those tiles’ `hint`.
+
+          Collapsed, because a trader who can see the number does not need the derivation
+          to read it; reachable, because a trader checking whether a figure means what they
+          think it means does. `ds/Accordion` gives it an accessible name, a programmatic
+          expanded state and a keyboard path (Requirements 20.1, 20.2), and unmounts the
+          body while closed so none of this is an invisible tab stop.
+
+          WHAT IS NOT IN HERE, DELIBERATELY. No absence account and no refusal reason. Each
+          of those renders beside the figure it is about, in the state it is about, via
+          `absentHint` or `PanelBody` — putting one behind a closed disclosure is the
+          `design.md §6.2` failure, because a trader would then read "Not computed" with the
+          reason one click away. This disclosure holds derivations of figures that EXIST. */}
+      <Accordion
+        title="Where these figures come from"
+        summary="The server-side source of each figure above, and what it is computed over"
+        fields={FIGURE_SOURCE_FIELDS}
+        countNoun="figure"
+        level={3}
+        className="mb-4"
+      >
+        <dl
+          style={{
+            margin: 0,
+            display: 'grid',
+            gridTemplateColumns: gridColumns(260),
+            gap: token.space['3'],
+            // Q1 — every value below is a sentence or a source path, at the default step.
+            fontSize: token.text.body,
+            minWidth: 0,
+          }}
+        >
+          {FIGURE_SOURCES.map(({ id, label, source }) => (
+            <div key={id} style={{ minWidth: 0 }}>
+              <dt style={{ ...labelStyle, marginBottom: 2 }}>{label}</dt>
+              <dd style={{ margin: 0, color: token.content.secondary }}>{source}</dd>
+            </div>
+          ))}
+        </dl>
+      </Accordion>
 
       {/* ── equity curve ───────────────────────────────────────────────── */}
       <Card className="mb-4" style={{ background: token.surface.raised, borderColor: token.line.default }}>
@@ -3510,13 +3907,38 @@ export default function PaperTrading() {
             data-chart-point-cap={MAX_CHART_POINTS_PER_SERIES}
             data-chart-points-dropped={equityPointsDropped}
           >
+            {/* WHAT STAYS HERE IS WHAT DECODES THE CHART OR CONTRADICTS IT.
+                The series legend stays because it is the only thing that says what the dashed
+                vertical rules ARE, and it renders only when there is more than one series to
+                separate. The bound sentence stays because it is the chart telling the trader it is
+                INCOMPLETE — task 12.3's partial-list case, which may never be collapsed — and it
+                renders only when snapshots were actually dropped.
+
+                What left is the methodology: that the snapshots are plotted in the order the
+                server returned them and are not re-sorted. True, and it was standing under this
+                chart in every state, in both arms, whether or not anything had been re-sorted. It
+                is now one sentence in the disclosure below, in the FULLER of the two wordings the
+                two arms used — the one that also says why it matters — so the multi-series arm
+                gained the "why" clause it never had and neither arm lost anything. */}
             {equityView.seriesIndices.length > 1
-              ? `Series ${equityView.seriesIndices.join(', ')} — a reset begins a new series and the dashed lines mark the boundaries. The snapshots are plotted in the order the server returned them and are not re-sorted.`
-              : 'Plotted in the order the server returned them and not re-sorted: the drawdown of a resorted series is not the drawdown of the series that was read.'}
+              ? `Series ${equityView.seriesIndices.join(', ')} — a reset begins a new series and the dashed lines mark the boundaries.`
+              : ''}
             {equityPointsDropped > 0
-              ? ` The plot is bounded to the most recent ${formatCount(MAX_CHART_POINTS_PER_SERIES)} points; ${formatCount(equityPointsDropped)} older snapshot(s) are read but not drawn. The figures above come from the latest snapshot, which the bound cannot reach.`
+              ? `${equityView.seriesIndices.length > 1 ? ' ' : ''}The plot is bounded to the most recent ${formatCount(MAX_CHART_POINTS_PER_SERIES)} points; ${formatCount(equityPointsDropped)} older snapshot(s) are read but not drawn. The figures above come from the latest snapshot, which the bound cannot reach.`
               : ''}
           </div>
+          <Accordion
+            title="How this curve is drawn"
+            fields={EQUITY_CURVE_NOTES}
+            countNoun="note"
+            level={4}
+            className="mt-3"
+          >
+            <div style={{ color: token.content.secondary, fontSize: token.text.body }}>
+              Plotted in the order the server returned them and not re-sorted: the drawdown of a
+              resorted series is not the drawdown of the series that was read.
+            </div>
+          </Accordion>
         </PanelBody>
       </Card>
               </>
@@ -3791,6 +4213,118 @@ export default function PaperTrading() {
             label: 'Activity',
             content: (
               <>
+                {/* ── market data and feed health ─────────────────────────────────────
+                     Moved here from the Overview status strip. Both panels are verbatim:
+                     same labels, same reads, same `PanelBody` states, same `Simulated` tag,
+                     same shape the test suite walks. They sit above the event stream because
+                     they answer the question that comes first — whether data is arriving at
+                     all — and the stream below is what arrived. */}
+                <Card className="mb-4" style={{ background: token.surface.raised, borderColor: token.line.default }}>
+                  <SectionHeader
+                    level={3}
+                    title="Market data and feed health"
+                    subtitle="Where the prices come from, how late the last one was, and whether the feed admits execution"
+                    right={<SimulatedTag />}
+                  />
+                  <div
+                    data-responsive-grid="feed-telemetry"
+                    data-single-column={String(singleColumn)}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: gridColumns(230),
+                      gap: token.space['3'],
+                      minWidth: 0,
+                    }}
+                  >
+        <div style={panelStyle}>
+          <span style={labelStyle}>Market-data status</span>
+          {/* The feed's own record, which stays readable when the feed is disconnected: this panel
+              is where a reader finds OUT that it is. It renders the recorded `feed_state`
+              verbatim, so it never needs a `feed-disconnected` state of its own. */}
+          <PanelBody state={panelState('session', !session)} {...failureProps('session')} onRetry={() => runRead('session', sessionId)} emptyText="No session selected.">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <StatusPill
+                  tone={feedCopy?.tone ?? 'muted'}
+                  Icon={feedTradeable ? Wifi : WifiOff}
+                  label={feedCopy?.label ?? (feedState || NOT_REPORTED)}
+                  title={feedCopy?.note}
+                />
+                <StatusPill tone="muted" Icon={Radio} label={`Transport ${session?.feed_transport ?? 'not reported'}`} />
+              </div>
+              <div style={{ color: token.content.muted, fontSize: token.text.body }}>
+                {/* fontSize: 9 → --text-body (sentence). `feedCopy.note` is the feed state
+                    explained in words, and the fallback is a full sentence about a state the
+                    platform does not recognise being shown verbatim. */}
+                {feedCopy?.note ?? 'This feed state is not one of the five the platform records; it is shown verbatim.'}
+              </div>
+              <div style={{ color: token.content.secondary, fontSize: token.text.body }}>
+                {/* fontSize: 9 → --text-body (sentence). §2.6 groups this with the panel's notes
+                    rather than with its labels: it is a prose line naming where the market data
+                    came from, and it reads on the same line as the feed note above it. */}
+                Source: <span style={{ color: token.content.primary }}>{session?.market_data_source ?? NOT_REPORTED}</span>
+              </div>
+              <SimulatedTag />
+            </div>
+          </PanelBody>
+        </div>
+
+        <div style={panelStyle}>
+          <span style={labelStyle}>Feed latency &amp; health</span>
+          <PanelBody
+            state={liveFigureState(!latestTick)}
+            {...(reads.session.status === 'error' ? failureProps('session') : failureProps('events'))}
+            onRetry={() => refreshSession(sessionId, ['session', 'events'])}
+            feedState={feedState || null}
+            feedNote={feedCopy?.note ?? null}
+            lastPriceAt={latestTick?.at ?? lastPriceAt}
+            emptyText="No market event has been recorded for this session yet."
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                style={{
+                  color: token.content.primary,
+                  fontWeight: 900,
+                  // fontSize: 16 → --text-section (value, panel-level). Q7, and the ONE call site
+                  // §2.2 records as undefined under nearest-step: 16 is equidistant from `title`
+                  // (14) and `section` (18). The tie resolves UP, because Requirement 2.2 sets a
+                  // floor and no ceiling and Requirement 2.5 already decided that the layout yields.
+                  fontSize: token.text.section,
+                }}
+              >
+                {formatLatency(latestTick?.latencyMs) ?? NOT_REPORTED}
+              </div>
+              {/* fontSize: 9 → --text-body (sentence). §2.6 names this pair — this line and
+                  `labelStyle` — as the case that proves the mapping is keyed on role rather than on
+                  the number: both were 9px, and they resolve three steps apart. This is a
+                  two-clause explanation of a safety-relevant behaviour that
+                  `production-launch-hardening` required the page to state, and it was rendered 31%
+                  below the legibility floor. Word for word, at +44%. */}
+              <div style={{ color: token.content.muted, fontSize: token.text.body }}>
+                Delivery latency of the last validated candle. A negative value means the clocks
+                disagree and is shown as recorded; an unmeasured one reads “{NOT_REPORTED}” rather
+                than zero.
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <StatusPill
+                  tone={feedTradeable ? 'good' : 'warn'}
+                  Icon={feedTradeable ? CheckCircle2 : AlertTriangle}
+                  label={feedTradeable ? 'Execution admitted' : 'Execution not admitted'}
+                />
+                {reads.events.data?.history_incomplete === true ? (
+                  <StatusPill tone="bad" Icon={AlertTriangle} label="Event history incomplete" />
+                ) : null}
+                {reads.events.data?.truncated === true ? (
+                  <StatusPill tone="warn" Icon={AlertTriangle} label="Replay truncated" />
+                ) : null}
+              </div>
+              <SimulatedTag />
+            </div>
+          </PanelBody>
+        </div>
+                  </div>
+                </Card>
+
                 {/* ── the live stream, its reconnection, and the bounds on what it retains ────────── */}
                 <Card className="mb-4" style={{ background: token.surface.raised, borderColor: channelRefusal ? `${statusToken('loss').fg}66` : token.line.default }}>
                   <SectionHeader
