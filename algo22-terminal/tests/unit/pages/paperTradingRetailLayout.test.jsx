@@ -67,8 +67,20 @@ const { paperSessions, libraryApi, wsMock } = vi.hoisted(() => ({
   },
 }));
 
+// `isAuthenticated` is declared even though nothing below reads entitlements, and
+// `tests/test_api_mock_factories_declare_isauthenticated.py` is why. A `vi.mock` factory
+// REPLACES the whole module, so an omitted export throws on access rather than falling
+// through to the real one — and `useEntitlements.load()` calls `isAuthenticated()`
+// unguarded inside an async function. The throw therefore surfaces as an UNHANDLED ERROR
+// with every test in the file still reporting as passed, while vitest exits non-zero: a
+// red build whose own report says nothing failed. It took `main` red and stopped both
+// deploy pipelines, which refuse any commit whose test workflow did not pass.
+//
+// `() => false` rather than a token read, because this file never signs in — it asserts
+// layout and type scale only, and drives no auth store.
 vi.mock('../../../src/api', () => ({
   api: { paper: { sessions: paperSessions }, library: libraryApi },
+  isAuthenticated: () => false,
 }));
 vi.mock('../../../src/websocketClient', () => ({ default: wsMock }));
 
