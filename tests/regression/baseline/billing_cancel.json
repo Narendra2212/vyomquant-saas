@@ -1,4 +1,5 @@
 {
+  "_baseline_note_bill_trial01": "BILL-TRIAL-01 AUTHORISES this re-record. Every paid plan can now be started as a ten-day trial for the gateway's minimum charge, with an autopay mandate that debits the full published price on day ten. POST /api/billing/cancel gains two fields. `autopay_stopped` positively confirms the mandate was withdrawn at Razorpay, so the UI states it rather than inferring it; `was_in_trial` lets the confirmation say \"you will not be charged\" instead of \"your plan will not renew\", which are different promises. `detail` widens to one_of[computed, str] because the sentence now branches on whether the cancellation happened inside the trial window. Requirement 25.2 holds across this diff: every entry is an ADDED field or a WIDENED type. No existing response field was removed, renamed or retyped.",
   "capture": "billing_cancel",
   "frontend_bindings": {
     "cancelSubscription": [
@@ -8,7 +9,7 @@
       }
     ]
   },
-  "requirement": "25.2 \u2014 cancel",
+  "requirement": "25.2 — cancel",
   "routes": [
     {
       "handler_count": 1,
@@ -36,9 +37,16 @@
           "raises": [],
           "returns": [
             {
+              "autopay_stopped": "bool",
               "cancel_at_period_end": "bool",
-              "detail": "computed",
-              "status": "str"
+              "detail": {
+                "one_of": [
+                  "computed",
+                  "str"
+                ]
+              },
+              "status": "str",
+              "was_in_trial": "computed"
             }
           ],
           "route_path": "/api/billing/cancel"
