@@ -273,7 +273,7 @@ xgboost==2.1.1
 # CVE-2024-43598 (RCE) is fixed in 4.6.0. Real training call site:
 # backend_app/backend/ml_models.py::TreeStrategyBlock.train_custom_strategy. See
 # .kiro/specs/production-launch-hardening/dependency-triage.md.
-lightgbm==4.6.0
+lightgbm==4.7.0
 catboost==1.2.3
 scikit-learn==1.9.1
 joblib==1.6.0
