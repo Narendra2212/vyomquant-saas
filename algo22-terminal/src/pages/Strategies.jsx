@@ -7,6 +7,7 @@ import {
   Activity, Zap, Globe, Shield, RefreshCw
 } from "lucide-react";
 import { endpoints, api, publicGet } from "../api";
+import { devLog } from "../utils/devLog";
 import { readRefusal } from "../design/entitlements";
 import { apiErrorMessage } from "../design/apiErrors";
 import { UpgradePrompt } from "../components/gates/UpgradePrompt";
@@ -996,9 +997,9 @@ export default function Strategies() {
     const loadStrategies = async () => {
       try {
         if (!background) setIsLoading(true);
-        console.log("📊 API CALL: GET /api/strategies");
+        devLog("📊 API CALL: GET /api/strategies");
         const payload = await endpoints.strategies.list();
-        console.log("📊 API RESPONSE:", payload);
+        devLog("📊 API RESPONSE:", payload);
         if (cancelled) return;
         const rows = Array.isArray(payload) ? payload : payload?.data || payload?.strategies || [];
         setStrategies(Array.isArray(rows) ? normalizeStrategies(rows) : []);
@@ -1544,7 +1545,7 @@ export default function Strategies() {
     const prevStrategies = strategies;
     setProcessingFor(id, true);
     try {
-      console.log(
+      devLog(
         `📊 DEPLOY STRATEGY: POST /api/strategy-operations/strategies/${id}/versions/${deployVersionLabel}/deploy`,
         deployRequest.body,
       );
@@ -1554,7 +1555,7 @@ export default function Strategies() {
         deployRequest.body,
         { environment: deployRequest.environment },
       );
-      console.log("📊 DEPLOY RESPONSE:", res);
+      devLog("📊 DEPLOY RESPONSE:", res);
       // Optimistic update
       setStrategies(prev => prev.map(s => s.id === id ? { ...s, status: "running", environment: deployConfig.environment } : s));
       setDeployModalStrategy(null);
@@ -1577,9 +1578,9 @@ export default function Strategies() {
     setStrategies(prev => prev.map(s => s.id === id ? { ...s, status: "paused" } : s));
     try {
       setActionNotice(null);
-      console.log(`📊 PAUSE STRATEGY: POST /api/strategies/${id}/pause`);
+      devLog(`📊 PAUSE STRATEGY: POST /api/strategies/${id}/pause`);
       const res = await endpoints.strategies.pause(id);
-      console.log("📊 PAUSE RESPONSE:", res);
+      devLog("📊 PAUSE RESPONSE:", res);
     } catch (err) {
       console.error("📊 PAUSE ERROR:", err);
       setStrategies(prevStrategies);
@@ -1695,9 +1696,9 @@ export default function Strategies() {
     setArchiveError(null);
     setStrategies(prev => prev.filter(s => s.id !== id));
     try {
-      console.log(`📊 ARCHIVE STRATEGY: DELETE /api/strategies/${id}`);
+      devLog(`📊 ARCHIVE STRATEGY: DELETE /api/strategies/${id}`);
       const res = await endpoints.strategies.delete(id);
-      console.log("📊 ARCHIVE RESPONSE:", res);
+      devLog("📊 ARCHIVE RESPONSE:", res);
     } catch (err) {
       console.error("📊 ARCHIVE ERROR:", err);
       setStrategies(prevStrategies);
@@ -1719,7 +1720,7 @@ export default function Strategies() {
       // LAUNCH AUDIT: the shared client, not a raw `fetch` — it carries the session token the
       // way every other call does and rejects with an `ApiError` the readers below understand.
       const data = await endpoints.strategies.clone(id);
-      console.log("📊 CLONE RESPONSE:", data);
+      devLog("📊 CLONE RESPONSE:", data);
       // Reload strategies
       const payload = await endpoints.strategies.list();
       const rows = Array.isArray(payload) ? payload : payload?.data || payload?.strategies || [];
@@ -1794,7 +1795,7 @@ export default function Strategies() {
     setRenameDialog((prev) => (prev ? { ...prev, submitted: true, error: null } : prev));
     setProcessingFor(id, true);
     try {
-      console.log(`📊 RENAME STRATEGY: PUT /api/strategies/${id}/rename`);
+      devLog(`📊 RENAME STRATEGY: PUT /api/strategies/${id}/rename`);
       // Task 16.2: the raw `fetch` this replaced aimed at the same path, which did not
       // exist anywhere in the backend until task 5.3 added it — so every rename failed.
       // The route is real now, and the call travels the shared client like every other
@@ -1803,7 +1804,7 @@ export default function Strategies() {
       // `STRATEGY_ARCHIVED`, or a 404 for a strategy that is not the caller's) onto
       // `err.message` below (Requirement 2.6).
       const data = await endpoints.strategies.rename(id, value);
-      console.log("📊 RENAME RESPONSE:", data);
+      devLog("📊 RENAME RESPONSE:", data);
       // Reload strategies
       const payload = await endpoints.strategies.list();
       const rows = Array.isArray(payload) ? payload : payload?.data || payload?.strategies || [];

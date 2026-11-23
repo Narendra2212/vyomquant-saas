@@ -14,7 +14,33 @@
  */
 
 import { CONFIG } from './config';
+import { devLog } from './utils/devLog';
 const WS_BASE = CONFIG.wsBaseUrl;
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * THE SOCKET'S DEBUG CHATTER IS DEVELOPMENT-ONLY
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * This class narrated its whole lifecycle to the production console: every connect, every
+ * frame, and a `Subscribed to:`/`Unsubscribed from:` pair per channel per mount. A page
+ * that mounts a few realtime panels produced dozens of lines before a trader did anything,
+ * which is how the one entry that mattered — a refused subscription, a message gap — became
+ * unfindable in a console dump attached to a bug report.
+ *
+ * One of those lines was also a disclosure: `Connecting to WebSocket:` printed the full
+ * URL, and the per-user path is `/ws/user/<uuid>`, so the console carried the account's
+ * primary key. The ticket in the query string is short-lived and single-use (see above);
+ * the UUID is neither.
+ *
+ * `console.warn` and `console.error` in this file are LEFT ALONE and still reach the
+ * production console. They report things a trader can be affected by and there are few of
+ * them; it is the unconditional `console.log` narration that is gated.
+ *
+ * `utils/devLog.js` owns the gate and records exactly what it does and does not strip from
+ * the bundle.
+ */
+const debugLog = devLog;
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -203,7 +229,7 @@ class WebSocketClient {
    */
   _open(path) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      console.log('WebSocket already connected');
+      debugLog('WebSocket already connected');
       return Promise.resolve();
     }
 
@@ -296,7 +322,7 @@ class WebSocketClient {
       when what is there is a ticket that is single-use and about to be spent. The ticket
       value is not logged either — it is a credential until it is redeemed.
     */
-    console.log(`Connecting to WebSocket: ${WS_BASE}${path}`);
+    debugLog(`Connecting to WebSocket: ${WS_BASE}${path}`);
 
     try {
       this.ws = new WebSocket(this.url);
@@ -329,7 +355,7 @@ class WebSocketClient {
    * Handle WebSocket open event
    */
   handleOpen() {
-    console.log('🟢 WebSocket connected');
+    debugLog('🟢 WebSocket connected');
     this._setStatus('connected');
     this.reconnectAttempts = 0;
     this.lastPongTime = Date.now();
@@ -515,7 +541,7 @@ class WebSocketClient {
 
       // Log all messages for debugging (except frequent heartbeats)
       if (eventType !== 'ping' && eventType !== 'pong') {
-        console.log('📨 WebSocket message:', eventType, message);
+        debugLog('📨 WebSocket message:', eventType, message);
       }
     } catch (error) {
       console.error('WebSocket message parse error:', error, 'Raw data:', event.data?.substring(0, 200));
@@ -592,7 +618,7 @@ class WebSocketClient {
         action: 'replay',
         from_sequence: fromSequence
       });
-      console.log(`📨 WebSocket: Requesting message replay from sequence ${fromSequence}`);
+      debugLog(`📨 WebSocket: Requesting message replay from sequence ${fromSequence}`);
     }
   }
 
@@ -605,7 +631,7 @@ class WebSocketClient {
     this._setStatus('error');
     // Error often precedes close, but trigger reconnect if not already closing
     if (this.ws && this.ws.readyState !== WebSocket.CLOSING && this.ws.readyState !== WebSocket.CLOSED) {
-      console.log('Forcing reconnect due to WebSocket error');
+      debugLog('Forcing reconnect due to WebSocket error');
       this.ws.close();
     }
   }
@@ -614,7 +640,7 @@ class WebSocketClient {
    * Handle WebSocket close
    */
   handleClose(event) {
-    console.log(`🔴 WebSocket disconnected (code: ${event?.code || 'unknown'}, reason: ${event?.reason || 'none'})`);
+    debugLog(`🔴 WebSocket disconnected (code: ${event?.code || 'unknown'}, reason: ${event?.reason || 'none'})`);
     this._setStatus('disconnected');
     this.stopHeartbeat();
     this.ws = null;
@@ -637,7 +663,7 @@ class WebSocketClient {
    */
   scheduleReconnect() {
     if (!this.reconnectEnabled) {
-      console.log('Reconnection disabled, skipping reconnect');
+      debugLog('Reconnection disabled, skipping reconnect');
       return;
     }
 
@@ -668,7 +694,7 @@ class WebSocketClient {
       this.maxReconnectDelay
     ) + Math.floor(Math.random() * (this.reconnectJitterMs + 1));
 
-    console.log(`⏱️ Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
+    debugLog(`⏱️ Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
 
     this.reconnectTimeoutId = setTimeout(() => {
       this.reconnectTimeoutId = null;
@@ -742,7 +768,7 @@ class WebSocketClient {
     } else {
       // Queue message for when connection is established
       this.messageQueue.push(data);
-      console.log('Message queued (not connected)');
+      debugLog('Message queued (not connected)');
     }
   }
 
@@ -768,7 +794,7 @@ class WebSocketClient {
     }
     
     this.subscriptions.get(eventType).add(callback);
-    console.log(`Subscribed to: ${eventType}`);
+    debugLog(`Subscribed to: ${eventType}`);
 
     // Return unsubscribe function
     return () => this.unsubscribe(eventType, callback);
@@ -786,7 +812,7 @@ class WebSocketClient {
       
       if (callbacks.size === 0) {
         this.subscriptions.delete(eventType);
-        console.log(`Unsubscribed from: ${eventType}`);
+        debugLog(`Unsubscribed from: ${eventType}`);
       }
     }
   }
@@ -1028,7 +1054,7 @@ class WebSocketClient {
     this.messageQueue = [];
     this.reconnectAttempts = 0;
     
-    console.log('🔌 WebSocket disconnected cleanly');
+    debugLog('🔌 WebSocket disconnected cleanly');
   }
 
   /**

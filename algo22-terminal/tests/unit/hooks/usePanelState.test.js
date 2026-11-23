@@ -32,8 +32,10 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { ApiError } from '../../../src/apiClient';
 import {
   ALL_PANEL_STATES,
+  MAX_FAILURE_BACKOFF_MULTIPLIER,
   PANEL_STATES,
   STATES_WITHOUT_CHILDREN,
+  failureBackoffSkips,
   isEmptyPayload,
   panelStateForFailure,
   usePanelState,
@@ -652,5 +654,129 @@ describe('usePanelState — refetch identity and the interval', () => {
     });
 
     expect(reader).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════════════
+// A READ THAT KEEPS FAILING BACKS OFF
+// ══════════════════════════════════════════════════════════════════════════════════════
+//
+// ORD-01b. The Live Trading order panel asked `GET /api/orders/open?exchange_id=binance`
+// every 10 s in production and every attempt answered 502, for the life of the page. The
+// polling cadence is the panel's promise about freshness; it was never a promise to keep
+// asking a question that has already been refused six times a minute.
+//
+// The assertions below pin the three properties that make this safe rather than merely
+// quieter: one failure still retries at full cadence, the growth is capped, and a success —
+// or a trader pressing retry, or a new question — returns to full cadence at once.
+
+describe('usePanelState — a read that keeps failing backs off (ORD-01b)', () => {
+  it('lengthens the effective interval as failures accumulate', async () => {
+    vi.useFakeTimers();
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const reader = vi.fn().mockRejectedValue(
+      apiError(502, envelope('EXCHANGE_UNAVAILABLE', 'binance did not answer.')),
+    );
+
+    renderHook(() => usePanelState(reader, { intervalMs: 10000 }));
+    await act(async () => {});
+    expect(reader).toHaveBeenCalledTimes(1);
+
+    // ONE failure still retries on the next tick. The common case is a single blip, and
+    // backing off immediately would make a panel that is about to recover feel stuck.
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(2);
+
+    // Two failures → 2×, so the tick at 20 s is declined and the one at 30 s reads.
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(2);
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(3);
+
+    // Three failures → 4×: the ticks at 40, 50 and 60 s are declined, 70 s reads.
+    await act(async () => { vi.advanceTimersByTime(30000); });
+    expect(reader).toHaveBeenCalledTimes(3);
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(4);
+
+    // Four reads in 70 s where the old behaviour issued eight. The interval itself was
+    // never re-created — the tick is gated, so `subscribeAutoRefresh` keeps owning the
+    // cadence and the hidden-tab rule.
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps the growth, so a venue that recovers is still noticed without a reload', () => {
+    expect(failureBackoffSkips(0)).toBe(0);
+    expect(failureBackoffSkips(1)).toBe(0);
+    expect(failureBackoffSkips(2)).toBe(1);
+    expect(failureBackoffSkips(3)).toBe(3);
+    expect(failureBackoffSkips(4)).toBe(7);
+    // Unbounded growth would mean a panel that has given up while still claiming to poll.
+    expect(failureBackoffSkips(5)).toBe(7);
+    expect(failureBackoffSkips(500)).toBe(7);
+    expect(MAX_FAILURE_BACKOFF_MULTIPLIER).toBe(8);
+  });
+
+  it('returns to full cadence on the first success', async () => {
+    vi.useFakeTimers();
+    const reader = vi.fn()
+      .mockRejectedValueOnce(apiError(502))
+      .mockRejectedValueOnce(apiError(502))
+      .mockRejectedValueOnce(apiError(502))
+      .mockResolvedValue([{ id: 1 }]);
+
+    const { result } = renderHook(() => usePanelState(reader, { intervalMs: 10000 }));
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    await act(async () => { vi.advanceTimersByTime(20000); });
+    expect(reader).toHaveBeenCalledTimes(3);
+
+    // The fourth read is the one that succeeds, 4× after the third failure.
+    await act(async () => { vi.advanceTimersByTime(40000); });
+    expect(reader).toHaveBeenCalledTimes(4);
+    expect(result.current.state).toBe(PANEL_STATES.READY);
+
+    // Every tick again, immediately — the backoff is not unwound one step at a time.
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(5);
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(6);
+  });
+
+  it('answers refetch at once, however far the backoff has grown', async () => {
+    vi.useFakeTimers();
+    const reader = vi.fn().mockRejectedValue(apiError(502));
+    const { result } = renderHook(() => usePanelState(reader, { intervalMs: 10000 }));
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    await act(async () => { vi.advanceTimersByTime(20000); });
+    const whileBackedOff = reader.mock.calls.length;
+
+    // §11.1 puts the retry affordance on `ds/ErrorState`. A trader who presses it is asking
+    // NOW, and a dead-feeling button is exactly what Requirement 19.4 forbids.
+    await act(async () => { result.current.refetch(); });
+    expect(reader).toHaveBeenCalledTimes(whileBackedOff + 1);
+  });
+
+  it('starts a new question at full cadence, whatever the previous one did', async () => {
+    vi.useFakeTimers();
+    const reader = vi.fn().mockRejectedValue(apiError(502));
+    const { rerender } = renderHook(
+      ({ venue }) => usePanelState(reader, { deps: [venue], intervalMs: 10000 }),
+      { initialProps: { venue: 'binance' } },
+    );
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    await act(async () => { vi.advanceTimersByTime(20000); });
+    const beforeSwitch = reader.mock.calls.length;
+
+    // A different venue is a different read. One venue being down is not evidence about
+    // another, so the new question is not born halfway into the old one's backoff.
+    reader.mockResolvedValue([{ id: 1 }]);
+    await act(async () => { rerender({ venue: 'coinbase' }); });
+    expect(reader).toHaveBeenCalledTimes(beforeSwitch + 1);
+
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(reader).toHaveBeenCalledTimes(beforeSwitch + 2);
   });
 });
