@@ -61,10 +61,42 @@ value written was one that had already been published.
 that is already public in this repository's history.** Not a stale rotation — a fresh rotation
 onto a known-compromised credential.
 
-That inference rests on two independently reliable facts: AWS's own version timestamps, and a
-direct string comparison the sweep performs between the live value and `git log -p` output.
-Neither value was read to confirm it, and it should be treated as a strong inference rather
-than a measurement until someone compares the digests.
+**CONFIRMED BY MEASUREMENT, 2026-11-23. This is no longer an inference.** The paragraph that
+stood here asked for the digests to be compared before anyone treated it as fact. They have
+been. Read as `arn:aws:iam::273709947018:user/vq-deployer` via boto3 (profile `vq-admin`,
+`ap-southeast-1`), read-only — nothing was written, rotated or modified, and no secret
+material was printed at any point:
+
+| Property of the live `AWSCURRENT` value | Result |
+|---|---|
+| password length | 21 chars raw, 23 percent-encoded |
+| requires URL-encoding | **yes** |
+| raw password found in `git log --all -p` | **no** |
+| percent-encoded password found | **YES — 30 matching lines** |
+| whole DSN found | **YES — 30 matching lines** |
+
+8,298,713 lines of history were scanned with the same argv
+`audit_secrets_in_git_history.history_text` uses, so this cannot disagree with the sweep.
+The version stages corroborate the timeline in the table above exactly, once converted:
+boto3 returns local-time datetimes, so a reading of `15:26` for the October version is
+`+05:30`, i.e. the 09:56 UTC already recorded.
+
+**AND THE EXPOSURE IS ENCODED-ONLY, WHICH HAD DEFEATED THE GUARD MEANT TO CATCH IT.**
+The live password appears in history *only* in its percent-encoded DSN form; the raw string
+does not appear at all. `--stage`'s history check searched the RAW string the operator types,
+while the sweep searches the ENCODED form that `urlsplit().password` returns. Tested against
+the live value, both implementations in one run:
+
+```
+guard as originally written (raw only) -> published=False -> ALLOW
+guard as fixed (raw + encoded)         -> published=True  -> REFUSE
+```
+
+So the guard added in response to this incident **would have allowed the very password
+production is running**, and a sixth rotation could have re-staged it. Fixed in #414, which
+searches both forms; `cmd_stage`'s "that is already the stored password" check had the same
+raw-versus-encoded defect and now `unquote`s before comparing. Neither is a claim about what
+was staged on 16 November — only that the control was not yet capable of refusing it.
 
 **WHAT THIS CHANGES ABOUT THE REMEDY.** §`Required actions` item 1 still applies, but on its
 own it is now insufficient:
