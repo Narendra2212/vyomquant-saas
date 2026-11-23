@@ -280,6 +280,105 @@ PRICE_BASE_CURRENCY = "INR"
 CREATOR_REVENUE_SHARE_PERCENT = 90
 
 
+# ══════════════════════════════════════════════════════════════════════════
+# THE TRIAL (BILL-TRIAL-01)
+# ══════════════════════════════════════════════════════════════════════════
+#
+# WHAT IS BEING SOLD
+# ------------------
+# Ten days of a paid plan for the smallest amount the gateway will accept — ₹1.00 in India,
+# $1.00 / €1.00 / £1.00 abroad — collected up front, with a standing autopay mandate that
+# debits the plan's FULL published price on day 10 and every period after. Cancelling inside
+# the ten days stops the mandate before it ever debits; the trial charge is not refunded,
+# because it is the price of the ten days.
+#
+# This is the first thing in this platform that RECURS. `core/billing_lifecycle.py` was
+# explicit that "there is no trial in this product" and "Razorpay orders do not recur, so
+# nothing renews". Both sentences are now false, and the machinery those comments warned
+# about — provider-first cancellation ordering, a gateway that owns the period rather than
+# `next_billing_date` — comes back with the recurring gateway, exactly as
+# `routers/billing.py::cancel_subscription` said it would have to.
+#
+# THE TRIAL PRICE IS THE GATEWAY'S FLOOR, NOT A CONVERSION OF ₹1
+# ---------------------------------------------------------------
+# ₹1 is 100 paise, which is EXACTLY `billing.RAZORPAY_MIN_AMOUNT_MINOR` — the gateway's
+# minimum. That coincidence is the whole design: there is no FX conversion to make, because
+# an FX conversion of ₹1 into any other currency lands at roughly one CENT (₹1 ≈ $0.012),
+# about 1 minor unit, and Razorpay's `amount` floor is 100 subunits. Such an order is
+# refused — by this repository's own guard before it is even sent, and by the card networks
+# after that, for an amount smaller than the per-transaction fee charged to process it.
+#
+# So the rule, decided by the product owner: EVERY currency is charged ITS OWN Razorpay
+# minimum. One unit of whatever the buyer is charged in, because every chargeable currency
+# here is two-decimal (`fx_service.DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES` lists twelve and
+# excludes the zero- and three-decimal ones for exactly this kind of reason).
+#
+# STATED PLAINLY, BECAUSE IT IS A REAL ASYMMETRY: an international trial costs about eighty
+# times what an Indian one does in absolute value. That is not arbitrage, it is the floor of
+# the rails — there is no amount between "one cent" and "one dollar" that a card network will
+# take. The alternative considered and rejected was denominating the whole subscription in INR
+# so that ₹1 could be literal worldwide; that would have discarded the committed USD/EUR/GBP
+# price points MC-01 established above and handed every foreign renewal to the card issuer's
+# exchange rate plus a cross-border fee. A trial priced at the floor is the smaller
+# distortion, and it is a one-off, where the other would have recurred forever.
+#
+# This is therefore the one figure in the billing system that is deliberately NOT a
+# localisation of a base price. It is a gateway constraint wearing a price tag, and
+# `trial_terms` reports `price_source: "gateway_minimum"` so that no surface can present it as
+# a converted rupee price or group it with `"published"` / `"fx"`.
+#
+# WHY THE AUTO-DEBIT AMOUNT IS NOT THIS
+# -------------------------------------
+# The mandate debits the plan's own published price for the chosen interval, resolved through
+# `FXService.localize_plan_price` like any other charge. The floor charge buys the ten days; it
+# does not discount what follows. Every surface that shows the trial MUST also show the amount
+# and the date of the first real debit — that pairing is a consumer-protection requirement, not
+# a UI preference, and :meth:`SubscriptionEngine.trial_terms` returns both together so a caller
+# cannot render one without the other.
+
+#: Days of paid access the trial buys. Changing this changes `start_at` on every NEW
+#: subscription; it does not move a mandate already registered at the gateway, because that
+#: date belongs to the gateway once the subscription is authenticated.
+TRIAL_DAYS = 10
+
+#: Razorpay's documented floor for `amount`, in minor units, and so the default trial price.
+#:
+#: Razorpay publishes no per-currency minimum TABLE — the API documents a minimum of 100
+#: subunits for `amount`, and `billing.RAZORPAY_MIN_AMOUNT_MINOR` has enforced exactly that
+#: across every currency in this platform since before the trial existed. This constant is the
+#: same number, named for the purpose it serves here.
+TRIAL_PRICE_MINOR_DEFAULT = 100
+
+#: Per-currency overrides, for a currency whose real floor turns out to be HIGHER than 100
+#: subunits. Deliberately empty: an entry here is a claim about a gateway limit, and inventing
+#: one would make the trial dearer than it needs to be in that currency for no evidenced reason.
+#:
+#: The failure mode if a floor IS higher and is not listed: Razorpay refuses the subscription and
+#: `routers/billing.py` surfaces a 400 that names the computed amount and the currency, which is
+#: the diagnostic needed to add the line. It fails loudly and charges nobody, which is the right
+#: direction for a guess about somebody else's minimum.
+TRIAL_PRICE_MINOR_OVERRIDES: Mapping[str, int] = {}
+
+#: What `trial_terms` reports as the provenance of the trial charge. Deliberately not
+#: `"published"` or `"fx"` — the two values `PricingService` already uses — because it is neither
+#: a committed price point nor a conversion of one, and a surface that grouped it with either
+#: would be making a claim the catalogue does not support.
+TRIAL_PRICE_SOURCE = "gateway_minimum"
+
+
+def trial_price_minor(currency: str) -> int:
+    """The trial charge in ``currency``, in minor units. Never below the gateway floor.
+
+    One unit of the currency in every case the platform can currently charge, because every
+    chargeable currency is two-decimal and the floor is 100 subunits. ``max`` rather than a plain
+    lookup so an override can only ever RAISE the amount to a real floor, never lower it below
+    the one Razorpay documents — a sub-floor override would produce orders the gateway refuses,
+    which is the one outcome this table exists to prevent.
+    """
+    code = str(currency or "").strip().upper()
+    return max(TRIAL_PRICE_MINOR_DEFAULT, int(TRIAL_PRICE_MINOR_OVERRIDES.get(code, 0)))
+
+
 @dataclass(frozen=True)
 class PlanPrice:
     """A published price for one billing interval, in minor units per currency.
@@ -333,6 +432,32 @@ class PlanConfig:
     @property
     def published_currencies(self) -> Tuple[str, ...]:
         return tuple(sorted(self.pricing.keys()))
+
+    @property
+    def trial_eligible(self) -> bool:
+        """Whether this plan can be sold as a :data:`TRIAL_DAYS`-day trial with autopay.
+
+        DERIVED, NOT DECLARED, and that is deliberate. A hand-maintained list of eligible plan
+        ids is a list somebody forgets to update when a plan is added, and the consequence of
+        forgetting lands on a money path: a plan omitted from the list silently loses its trial
+        (quiet revenue loss), and a plan wrongly included produces a Razorpay plan creation call
+        with no amount to put in it (a 500 at checkout). Both are avoided by asking the two
+        questions that actually decide it:
+
+        * **Is there a price to debit on day 10?** A plan with no published base price has
+          nothing for the mandate to charge. This excludes ``free`` — ₹0 — where a trial is a
+          contradiction: there is nothing to try and nothing to debit.
+        * **Is the price self-serve?** ``is_custom_priced`` marks the sales-led ``scale`` tier,
+          which is quoted per agreement. No published figure exists, so no gateway plan can be
+          built, and ``create_checkout_session`` already refuses it with
+          ``PLAN_REQUIRES_SALES_CONTACT``. An Enterprise trial is a conversation, not a button.
+
+        Everything in between — Trader, Pro Quant, Business, monthly and annual — is eligible,
+        which is what "a demo on all plans" means for a ladder whose ends are ₹0 and "call us".
+        """
+        if self.is_custom_priced:
+            return False
+        return int(self.pricing.get(PRICE_BASE_CURRENCY, 0)) > 0
 
 
 @dataclass
@@ -803,6 +928,79 @@ class SubscriptionEngine:
         """The next plan up the ladder, or ``None`` at the top."""
         config = cls.get_plan_config(plan_key)
         return config.upgrade_to if config else Plan.STARTER.value
+
+    # ══════════════════════════════════════════════════════════════════════
+    # The trial (BILL-TRIAL-01)
+    # ══════════════════════════════════════════════════════════════════════
+
+    @classmethod
+    def trial_eligible_plans(cls) -> List[str]:
+        """Plan ids that can be sold as a trial, in ladder order.
+
+        See :attr:`PlanConfig.trial_eligible` for the rule and why it is derived.
+        """
+        return [config.id for config in cls.get_all_plans() if config.trial_eligible]
+
+    @classmethod
+    def trial_terms(
+        cls,
+        plan_key: str,
+        interval: str,
+        charge_currency: str,
+        renewal_amount_minor: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Everything a surface needs to state the trial offer honestly, or ``None``.
+
+        ``None`` for a plan that cannot be trialled, so a caller that renders the return value
+        cannot accidentally advertise a trial on ``free`` or on the sales-led tier.
+
+        THE TRIAL CHARGE AND THE RENEWAL CHARGE ARE RETURNED TOGETHER, ON PURPOSE
+        -----------------------------------------------------------------------
+        ``trial_amount_minor`` is a floor charge; ``renewal_amount_minor`` is what the mandate
+        debits on day :data:`TRIAL_DAYS`. Showing the first without the second is the dark
+        pattern this whole payload is shaped to prevent — "₹1 for 10 days" with the ₹2,499 that
+        follows left off the screen. They travel in one dict so a template cannot have one
+        without the other being right there.
+
+        ``renewal_amount_minor`` is passed IN rather than computed here because the authoritative
+        figure comes from ``FXService.localize_plan_price``, which is async and consults an
+        exchange rate for a currency the catalogue does not publish. This module holds the
+        catalogue and no I/O. When it is omitted the published figure for ``charge_currency`` is
+        used if the catalogue has one, and ``renewal_amount_minor`` is ``None`` if it does not —
+        null rather than a guess, because a wrong auto-debit figure on screen is worse than a
+        missing one.
+        """
+        config = cls.get_plan_config(plan_key)
+        if not config or not config.trial_eligible:
+            return None
+
+        currency = str(charge_currency or PRICE_BASE_CURRENCY).strip().upper()
+        cycle = "year" if str(interval or "month").strip().lower() == "year" else "month"
+        published = config.pricing_annual if cycle == "year" else config.pricing
+
+        renewal = renewal_amount_minor
+        if renewal is None:
+            candidate = published.get(currency)
+            renewal = int(candidate) if candidate else None
+
+        return {
+            "trial_days": TRIAL_DAYS,
+            "trial_amount_minor": trial_price_minor(currency),
+            "trial_currency": currency,
+            "trial_price_source": TRIAL_PRICE_SOURCE,
+            # The two facts that must never be shown apart. See above.
+            "renewal_amount_minor": renewal,
+            "renewal_currency": currency,
+            "renewal_interval": cycle,
+            "plan": config.id,
+            "plan_name": config.name,
+            "tier": config.tier,
+            # Autopay is the point: the mandate is registered during the trial's authentication
+            # transaction and debits without further action. A surface that omits this is
+            # describing a free trial, which this is not.
+            "autopay": True,
+            "cancellable_until_charge": True,
+        }
 
     # ══════════════════════════════════════════════════════════════════════
     # Features

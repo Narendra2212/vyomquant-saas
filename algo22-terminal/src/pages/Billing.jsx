@@ -444,6 +444,7 @@ import { CommandButton } from '../components/ds/CommandButton';
 import { MfaStepUpDialog } from '../components/MfaStepUpDialog';
 import { isMfaStepUpRequired } from '../lib/mfaStepUp';
 import { SUBSCRIPTION_CONTROL, subscriptionControlFor } from '../lib/billingControls';
+import { resolveTrialState } from '../lib/trialState';
 import { DataTable } from '../components/ds/DataTable';
 import { Metric, NotAvailableMarker } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
@@ -1208,7 +1209,22 @@ export default function Billing() {
 
   // ── The write paths. Requests unchanged (Requirement 16.1) ────────────────
 
-  const handleCheckout = async (planId, planCurrency) => {
+  /**
+   * Buy a plan, or start its trial.
+   *
+   * BILL-TRIAL-01 added `startTrial`. It is an explicit argument with no default rather than
+   * something derived here from eligibility, because the two callers are different buttons
+   * making different promises: "Start your 10-day trial" sends `true`, "Subscribe" sends
+   * nothing. Deriving it would mean a trader pressing Subscribe could silently register an
+   * autopay mandate, which is the one direction `CheckoutRequest.start_trial`'s server-side
+   * default of `false` exists to prevent. A mandate is something a customer asks for in words.
+   *
+   * The server may REFUSE the trial and return an ordinary checkout instead — already used,
+   * subscription live, eligibility unreadable. That is not an error and is not retried here:
+   * `data.is_trial` says which happened and `data.trial_unavailable_message` says why, and
+   * both are surfaced below so the trader is told before the modal quotes a full charge.
+   */
+  const handleCheckout = async (planId, planCurrency, startTrial = false) => {
     if (checkoutInFlight) return;
     setNotice(null);
     setCheckoutInFlight(planId);
@@ -1235,7 +1251,27 @@ export default function Billing() {
         tier: planId,
         currency: planCurrency ?? plansCurrencyRef.current ?? undefined,
         interval: checkoutInterval,
+        // Sent only when a trial was actually asked for, so an ordinary checkout's request
+        // body is byte-identical to what it was before BILL-TRIAL-01.
+        ...(startTrial ? { start_trial: true } : {}),
       });
+
+      /*
+        The trader pressed a trial button and the server answered with an ordinary checkout.
+        Said BEFORE the modal opens, because the next thing they see is Razorpay quoting the
+        full plan price, and discovering the trial was unavailable at that moment — with a card
+        form already in front of them — is how someone pays for a month they thought was a
+        ten-day trial. The server's own sentence is rendered rather than one composed here; it
+        knows which of the four reasons applied.
+      */
+      if (startTrial && data && data.is_trial !== true) {
+        setNotice({
+          severity: 'warning',
+          message:
+            data.trial_unavailable_message
+            || 'A trial is not available on this account, so this is a standard subscription.',
+        });
+      }
 
       /*
         Razorpay Standard Checkout, taken whenever the server sent both an `order_id` and the
@@ -1253,8 +1289,22 @@ export default function Billing() {
       if (data?.provider === 'razorpay' && canOpenRazorpayCheckout(data)) {
         const outcome = await runRazorpayCheckout({
           session: data,
-          verify: api.billing.verifyPayment,
-          description: `Aerora Dynamics — ${String(planId).toUpperCase()}`,
+          /*
+            BILL-TRIAL-01: the verifier has to match the checkout MODE, because Razorpay signs
+            a different string for each — an order over `order_id|payment_id`, a subscription
+            over `payment_id|subscription_id`, different fields and the opposite order. Sending
+            a subscription callback to the order verifier recomputes a mismatch and the server
+            logs a genuine mandate authorisation as a possible forgery.
+
+            Selected from `data.is_trial` rather than from the presence of `subscription_id`,
+            so the choice follows the server's own statement about what it created.
+          */
+          verify: data.is_trial === true
+            ? api.billing.verifySubscription
+            : api.billing.verifyPayment,
+          description: data.is_trial === true
+            ? `Aerora Dynamics — ${String(planId).toUpperCase()} (${data.trial_days}-day trial)`
+            : `Aerora Dynamics — ${String(planId).toUpperCase()}`,
         });
 
         if (outcome.status === CheckoutOutcome.VERIFIED) {
@@ -1442,7 +1492,29 @@ export default function Billing() {
     planIsPaid,
     isCancelled,
     cancellationIsScheduled: cancelAtPeriodEnd.available && cancelAtPeriodEnd.value === true,
+    /*
+      BILL-TRIAL-01. Withdraws RESUME only — an autopay mandate cancelled at Razorpay cannot
+      be reinstated, so `POST /api/billing/resume` answers
+      `409 SUBSCRIPTION_CANNOT_BE_RESUMED` for one and the button would be a control whose
+      only outcome is a refusal. Identity-checked against the server's boolean, so a response
+      that does not carry the field behaves exactly as it did before. It never removes Cancel;
+      see that module.
+    */
+    hasGatewaySubscription: entitlementsBody?.has_gateway_subscription === true,
   });
+
+  /*
+    BILL-TRIAL-01: the trial panel, resolved in `lib/trialState.js` so the rule can be tested
+    without mounting this page — the same reason `subscriptionControlFor` lives next door.
+
+    `null` means NO PANEL, and it means that in three different situations which deliberately
+    share one outcome: the account is not in a trial, the payload is unreadable, or — the
+    important one — the trial is real but the server could not report the amount that will be
+    debited. A panel announcing "10 days left" without the charge that follows is the dark
+    pattern this whole feature is shaped against, so the module refuses to produce a partial
+    answer rather than letting this page render half of one.
+  */
+  const trial = useMemo(() => resolveTrialState(entitlementsBody), [entitlementsBody]);
 
   /*
     `entitlements.features` is read and DROPPED, exactly as before: the previous version stored
@@ -1804,6 +1876,51 @@ export default function Billing() {
         instrument at that checkout. The plan buttons below this block do exactly that through
         `handleCheckout`, which is why no second control is added here.
       */}
+      {/* ══ THE TRIAL PANEL (BILL-TRIAL-01) ════════════════════════════════════
+          ABOVE the catalogue and above everything else on this page, because it is the only
+          block that carries a deadline. A trader who opens this page during a trial is most
+          often here to answer one question — "when am I charged, and how do I stop it?" — and
+          both halves of that answer are in these four lines.
+
+          THE CANCEL CONTROL IS REPEATED HERE EVEN THOUGH THE CURRENT-PLAN PANEL BELOW ALSO
+          CARRIES ONE. That duplication is deliberate: the panel below is reached by scrolling
+          past the whole plan catalogue, and the catalogue is a wall of purchase buttons. Asking
+          someone who wants to stop a charge to scroll through five upgrade CTAs to find the one
+          control that stops it is a dark pattern by layout rather than by copy, and it is the
+          kind that survives review because no individual element is wrong.
+
+          Nothing here is computed in the browser: the countdown, the amount, the date and the
+          urgency all come from `resolveTrialState`, which reads the server's own figures. See
+          that module for why the days remaining are never derived from the client's clock. */}
+      {trial ? (
+        <div className="mt-3">
+          <Alert
+            severity={trial.urgency === 'imminent' ? 'warning' : 'info'}
+            title={trial.headline}
+          >
+            <p>{trial.detail}</p>
+            {/* Surfaced only when Razorpay has stopped retrying, which the customer cannot
+                discover anywhere else in the product. */}
+            {trial.mandateWarning ? (
+              <p className="mt-1.5 font-semibold">{trial.mandateWarning}</p>
+            ) : null}
+            {subscriptionControl === SUBSCRIPTION_CONTROL.CANCEL ? (
+              <div className="mt-3">
+                <CommandButton
+                  intent="danger"
+                  size="sm"
+                  onClick={handleCancel}
+                  loading={isCancelLoading}
+                  data-testid="trial-cancel"
+                >
+                  {trial.cancelCtaLabel}
+                </CommandButton>
+              </div>
+            ) : null}
+          </Alert>
+        </div>
+      ) : null}
+
       {isPaymentFailed ? (
         <div className="mt-3">
           <Alert

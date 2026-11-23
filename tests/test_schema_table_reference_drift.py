@@ -2736,7 +2736,44 @@ RETIRED_PRODUCTION_COLUMNS_EXECUTION_RECORDS = frozenset(
 #: before this change (``f6777ebe``), so there was no slack to absorb it, and
 #: ``resolved`` held at 1134 across the diff -- the parser did not stop matching,
 #: it met one more thing it cannot match.
-MAX_UNRESOLVABLE_COLUMN_CALL_SITES = 190
+#:
+#: Raised 190 -> 192 for BILL-TRIAL-01 (the ten-day trial and its autopay mandate).
+#: Both new sites are in ``routers/billing.py`` and both are ``.update`` payloads this
+#: parser cannot resolve because they are variables rather than literals:
+#:
+#:     + backend_app/routers/billing.py:1876 .update :: payload is not a literal dict
+#:          ``_update_subscription_row(sb, id, patch)`` -- a generic helper whose patch
+#:          arrives from eight different call sites in the webhook handler.
+#:     + backend_app/routers/billing.py:1945 .update :: payload is not a literal dict
+#:          ``_apply_subscription_entitlement``'s profiles patch, whose keys depend on
+#:          whether this is a trial and whether a period end is known.
+#:
+#: NEITHER CAN BE MADE LITERAL WITHOUT MAKING THE CODE WRONG, which is the fix this
+#: counter's own message asks to be tried first. A literal dict has to name every key
+#: on every path, so a key absent on a given path would have to be written as ``None``
+#: -- and ``next_billing_date: None`` does not mean "leave it alone", it means "clear
+#: the date". Forcing the shape this parser prefers would wipe a real debit date off a
+#: paying customer's profile. Same category as RISK-07's ``strategy_limits`` upsert
+#: above: the table name IS a literal, and the payload cannot be.
+#:
+#: THE LOST COVERAGE IS REPLACED EXACTLY RATHER THAN ABSORBED, which is what separates
+#: this from raising the pin to go green.
+#: ``tests/test_bill_trial01_trial_autopay.py::TestEveryColumnWrittenIsDeclared`` reads
+#: the keys of both payloads straight out of the AST and checks them against THIS
+#: module's ``_declared_columns`` oracle -- so the risk the generic guard covers (a
+#: mistyped column reaching a money path undetected) is still covered, for precisely
+#: the two sites that stopped being resolvable. That class also asserts the oracle can
+#: see migration 083's tables before checking anything, so it cannot pass vacuously.
+#:
+#: The parser did not stop matching, which is the other bad reason this pin could move:
+#: BILL-TRIAL-01 added RESOLVABLE sites too -- the ``billing_gateway_plans`` registry
+#: reads and insert and the ``billing_subscriptions`` create insert in
+#: ``core/razorpay_subscriptions.py`` all carry literal table names AND literal
+#: payloads -- and ``resolved`` measured 1192 after the change against a floor of 967.
+#: The pre-change ``resolved`` value is deliberately not quoted: it was not measured on
+#: the parent revision, and a number stated without being measured is the thing these
+#: notes exist to prevent.
+MAX_UNRESOLVABLE_COLUMN_CALL_SITES = 192
 
 #: Call sites that DID resolve, as observed. The other half of the ratchet: a
 #: parser that stops matching would otherwise satisfy every assertion above.
