@@ -29,6 +29,7 @@ import os
 import subprocess
 import sys
 import uuid
+from urllib.parse import quote, unquote, urlsplit
 
 import pytest
 
@@ -134,4 +135,119 @@ def test_a_failed_scan_is_distinguishable_from_not_published(tmp_path, monkeypat
     assert scan_error is not None, (
         "a scan that could not run must say so; returning a bare False would let "
         "cmd_stage read 'I could not check' as 'it is safe'"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The percent-encoded form counts too, and that is what makes the guard agree
+# with the sweep
+# ---------------------------------------------------------------------------
+#
+# `with_password` stores `quote(password, safe="")`, so the DSN in Secrets Manager
+# carries the ENCODED password. `audit_secrets_in_git_history.safe_password` pulls it
+# out with `urlsplit(value).password`, which does NOT unquote — so the scheduled
+# sweep searches history for the ENCODED string, while `_published_in_history`
+# receives the RAW string the operator typed.
+#
+# For any password containing a character that percent-encodes in userinfo those are
+# two different strings, and the guard missed the encoded one. It therefore ALLOWED a
+# password already published inside a DSN, which the next sweep would then report as
+# EXPOSED: a check passing where it should have refused, which is precisely the shape
+# of the 2026-11-16 failure the guard exists to prevent.
+#
+# Built in a throwaway git repository rather than against this one, because proving
+# the fix requires a DSN with a known password in history and committing a real one
+# here is the thing this file exists to prevent.
+
+
+def _init_repo_with(tmp_path, file_contents: str) -> None:
+    """A minimal real git repository whose history contains `file_contents`."""
+    run = lambda *a: subprocess.run(a, cwd=tmp_path, check=True, capture_output=True)
+    run("git", "init", "-q")
+    run("git", "config", "user.email", "t@example.invalid")
+    run("git", "config", "user.name", "t")
+    (tmp_path / "config.env").write_text(file_contents, encoding="utf-8")
+    run("git", "add", "config.env")
+    run("git", "commit", "-q", "-m", "first")
+    # `_published_in_history` refuses a history of fewer than two commits, so the
+    # scan would report a scan_error rather than an answer on a single-commit repo.
+    (tmp_path / "README").write_text("second\n", encoding="utf-8")
+    run("git", "add", "README")
+    run("git", "commit", "-q", "-m", "second")
+
+
+def test_a_password_published_only_url_encoded_is_still_refused(tmp_path, monkeypatch) -> None:
+    """The fail-open gap: published as `p%40ss`, staged as `p@ss`.
+
+    This is the assertion that makes `_published_in_history`'s "cannot disagree with the
+    sweep" claim true. Before both forms were searched it returned False here, and
+    `cmd_stage` would have staged a password that is public in this repository.
+    """
+    raw = "p@ss/w" + uuid.uuid4().hex
+    dsn = "postgresql://postgres:" + quote(raw, safe="") + "@db.example.invalid:5432/postgres"
+    assert quote(raw, safe="") != raw, "the probe must actually need encoding"
+    _init_repo_with(tmp_path, f"DATABASE_URL={dsn}\n")
+    monkeypatch.chdir(tmp_path)
+
+    published, scan_error = _published_in_history(raw)
+
+    assert scan_error is None, f"the scan should have run: {scan_error}"
+    assert published is True, (
+        "a password that is in history in its percent-encoded DSN form was not detected. "
+        "The scheduled sweep searches for exactly that encoded string, so this guard would "
+        "pass a password the sweep then reports EXPOSED"
+    )
+
+
+def test_a_password_published_raw_is_still_refused(tmp_path, monkeypatch) -> None:
+    """The other publication shape: raw in an env file, a note or a script.
+
+    Adding the encoded form must not have replaced the raw check with it.
+    """
+    raw = "plain" + uuid.uuid4().hex
+    _init_repo_with(tmp_path, f"PGPASSWORD={raw}\n")
+    monkeypatch.chdir(tmp_path)
+
+    published, scan_error = _published_in_history(raw)
+
+    assert scan_error is None, f"the scan should have run: {scan_error}"
+    assert published is True
+
+
+def test_a_fresh_password_is_still_stageable_in_a_repo_holding_another(tmp_path, monkeypatch) -> None:
+    """Non-vacuity for the two above: the detector still says no when it should.
+
+    Without this, widening the search could have been implemented as "always True" and
+    both tests above would pass while the remediation became impossible.
+    """
+    other = "p@ss/w" + uuid.uuid4().hex
+    dsn = "postgresql://postgres:" + quote(other, safe="") + "@db.example.invalid:5432/postgres"
+    _init_repo_with(tmp_path, f"DATABASE_URL={dsn}\n")
+    monkeypatch.chdir(tmp_path)
+
+    fresh = "p@ss/w" + uuid.uuid4().hex
+
+    published, scan_error = _published_in_history(fresh)
+
+    assert scan_error is None, f"the scan should have run: {scan_error}"
+    assert published is False, "a freshly generated password must still be stageable"
+
+
+def test_the_stored_password_comparison_decodes_before_comparing() -> None:
+    """`cmd_stage`'s "that is already the stored password" check must decode.
+
+    `urlsplit().password` returns the still-encoded substring, so comparing it directly
+    against the operator's raw input never matched for any password needing encoding, and
+    re-staging the identical password was accepted as a change. Asserted on the parsing
+    behaviour rather than by driving `cmd_stage`, which would need AWS.
+    """
+    raw = "p@ss/w0rd-with-encoding"
+    dsn = "postgresql://postgres:" + quote(raw, safe="") + "@db.example.invalid:5432/postgres"
+
+    stored = urlsplit(dsn).password
+
+    assert stored != raw, "precondition: the stored form differs from the raw password"
+    assert unquote(stored) == raw, (
+        "unquote(urlsplit(dsn).password) must recover the raw password, or cmd_stage cannot "
+        "tell a no-op rotation from a real one"
     )
