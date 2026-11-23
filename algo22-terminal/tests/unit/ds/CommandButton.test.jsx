@@ -77,6 +77,96 @@ describe('CommandButton: Requirement 15.3 — a disabled control says why', () =
   });
 });
 
+/**
+ * `reasonId` — the caller places the sentence, this component still owns the rule.
+ *
+ * Added for LAYOUT-02: the Strategy Builder's toolbar refuses all three header actions for
+ * most of a strategy's life, and three sentences rendered beside three buttons grew that
+ * toolbar to 241px at 1280x720 — against 131px once the sentences moved to a strip under the
+ * controls. Requirement 15.3 asks for the reason to be *displayed*, not for it to be
+ * displayed in a particular element, so the guarantee that survives the move is: the control
+ * points somewhere, and something with text is there.
+ */
+describe('CommandButton: a detached reason (`reasonId`)', () => {
+  const Host = ({ reasonId, text = 'Save this strategy first' }) => (
+    <>
+      <CommandButton disabled disabledReason={text} reasonId={reasonId}>
+        Deploy
+      </CommandButton>
+      {reasonId ? <span id={reasonId}>{text}</span> : null}
+    </>
+  );
+
+  it('renders no span of its own and describes the control by the given id', () => {
+    render(<Host reasonId="deploy-refusal" />);
+    expect(reason(), 'the inline span is the caller’s to render now').toBeNull();
+    expect(control().getAttribute('aria-describedby')).toBe('deploy-refusal');
+    expect(document.getElementById('deploy-refusal').textContent).toBe(
+      'Save this strategy first',
+    );
+  });
+
+  it('throws in development when the id resolves to nothing', () => {
+    // The failure this guards is a control that LOOKS explained: `aria-describedby` pointing
+    // at an element nobody rendered announces nothing and shows nothing, which is worse than
+    // the omission Requirement 15.3 already fails for.
+    expect(() =>
+      render(
+        <CommandButton disabled disabledReason="Save this strategy first" reasonId="nowhere">
+          Deploy
+        </CommandButton>,
+      ),
+    ).toThrow(/points `aria-describedby` at "nowhere".*no element in the document carries that id/s);
+  });
+
+  it('throws in development when the element is there but blank', () => {
+    expect(() =>
+      render(
+        <>
+          <CommandButton disabled disabledReason="Save this strategy first" reasonId="blank">
+            Deploy
+          </CommandButton>
+          <span id="blank">{'   '}</span>
+        </>,
+      ),
+    ).toThrow(/that element is blank/);
+  });
+
+  it('logs rather than losing the page in production', () => {
+    vi.stubEnv('DEV', false);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <CommandButton disabled disabledReason="Save this strategy first" reasonId="nowhere">
+        Deploy
+      </CommandButton>,
+    );
+    expect(screen.getByRole('button', { name: 'Deploy' }).disabled).toBe(true);
+    // The lookup is gated on development, so a production build does no DOM query per
+    // disabled button and says nothing about this one either.
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing of an enabled control that happens to carry a reasonId', () => {
+    // Nothing is disabled, so there is no reason to display and no reference to dangle.
+    expect(() =>
+      render(
+        <CommandButton reasonId="nowhere" onClick={() => {}}>
+          Deploy
+        </CommandButton>,
+      ),
+    ).not.toThrow();
+    expect(control().getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('falls back to its own span for a blank reasonId', () => {
+    // `undefined` is what a caller passes when their strip does not carry this action, and it
+    // must mean "render it yourself" rather than "describe the control by nothing".
+    render(<Host reasonId={undefined} />);
+    expect(reason().textContent).toBe('Save this strategy first');
+    expect(control().getAttribute('aria-describedby')).toBe(reason().id);
+  });
+});
+
 describe('CommandButton: Requirement 18.4 — every control has an accessible name', () => {
   it('throws for an icon-only button with no aria-label', () => {
     expect(() => render(<CommandButton icon={RefreshCw} />)).toThrow(

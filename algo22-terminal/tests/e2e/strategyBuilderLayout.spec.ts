@@ -45,9 +45,18 @@
  * MEASURED STRUCTURE, so the next reader does not have to rediscover it. At 1280x720 the
  * column's children are, in order:
  *
- *     toolbar        56 -> 297   flex: 0 1 auto
- *     builder-shell  297 -> 659  flex: 1 1 0%     (the palette/canvas/inspector grid)
+ *     toolbar        56 -> 187   flex: 0 1 auto
+ *     builder-shell  187 -> 659  flex: 1 1 0%     (the palette/canvas/inspector grid)
  *     status-strip   659 -> 720  flex: 0 1 auto
+ *
+ * The toolbar was 241px when this file was written (`56 -> 297`) and that was LAYOUT-02: the
+ * three header actions each rendered their refusal sentence beside themselves inside the
+ * toolbar row, capped at `46ch`, so the row wrapped to six lines and everything else in it
+ * floated in the middle of the band. These assertions passed throughout — a 241px toolbar
+ * tiles the column perfectly — which is why the fix came with a measurement rather than a new
+ * assertion here. What this file holds is the relationship between the column and its
+ * container; the toolbar's own height is a question about content, and the one assertion
+ * below that touches it is the canvas floor.
  *
  * `builder-shell` is NOT expected to reach the column's floor: `status-strip` is 61px of
  * legitimate chrome below it. An assertion that the shell fills the column is wrong, and
