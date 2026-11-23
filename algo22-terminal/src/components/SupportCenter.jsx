@@ -339,7 +339,36 @@ export default function SupportCenter() {
         <div style={{ background: token.status.loss.wash, border: `1px solid ${alpha(token.status.loss.fg, 25)}`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, color: token.status.loss.fg, fontSize: token.text.body /* was 12: sentence */, fontFamily: "monospace" }}>
           <AlertCircle size={16} />
           <span style={{ flex: 1 }}>{error}</span>
-          <button onClick={() => setError(null)} style={{ background: "transparent", border: "none", color: token.status.loss.fg, cursor: "pointer" }}><X size={14} /></button>
+          {/*
+            A11Y-01. This was an icon with no accessible name, so it announced as "button" and
+            a screen reader user could not tell it from any other — axe reported it as the
+            `button-name` critical violation on this route. The 14px glyph was also the whole
+            hit area at 14x14, against the 24x24 minimum (WCAG 2.5.8), which makes it the
+            hardest control on the page to hit while being the one that clears an error.
+
+            `type="button"`: it sits inside a view that also submits a ticket form, and a
+            `<button>` with no type defaults to `submit`.
+          */}
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss this error"
+            style={{
+              background: "transparent",
+              border: "none",
+              color: token.status.loss.fg,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: 24,
+              minHeight: 24,
+              padding: 0,
+              flexShrink: 0,
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -447,10 +476,24 @@ export default function SupportCenter() {
               />
             </div>
 
+            {/*
+              A11Y-01. These three filters had no accessible name — axe reported `select-name`
+              x3, critical, on this route. Each one's first option reads "Status: All",
+              "Category: All", "Priority: All", which is what a sighted user reads as the
+              label; but an option is not a name, and the moment a filter is changed that text
+              is replaced by the chosen value, so a screen reader user hears "Open" with
+              nothing saying open WHAT.
+
+              `aria-label` rather than a visible `<label>`: the ticket form below already uses
+              `<label htmlFor>` for its own category and priority selects, and adding visible
+              labels to a one-line filter bar would either wrap it or repeat the word already
+              inside each control. The name is the thing that was missing, not the text.
+            */}
             {/* Status Filter */}
             <select
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
+              aria-label="Filter tickets by status"
               style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Status: All</option>
@@ -465,6 +508,7 @@ export default function SupportCenter() {
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
+              aria-label="Filter tickets by category"
               style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Category: All</option>
@@ -479,6 +523,7 @@ export default function SupportCenter() {
             <select
               value={priorityFilter}
               onChange={e => setPriorityFilter(e.target.value)}
+              aria-label="Filter tickets by priority"
               style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Priority: All</option>
