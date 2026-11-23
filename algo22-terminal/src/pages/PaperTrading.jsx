@@ -362,6 +362,11 @@ import { Spinner } from '../components/ds/LoadingState';
 // and then `err.message`, so an axios message and a FastAPI dump reached the screen verbatim
 // (Requirement 14.4). `errorLine` is the one-line form of `translateError`'s authored copy.
 import { errorLine } from '../design/errorLine';
+// Task UX-03: the page header is the shared primitive, not this page's own `<h1>` and flex
+// row. Twelve pages were already on it and this was the only trading page that was not, so it
+// was also the only one without the reserved block height that keeps the content below from
+// jumping while a route settles. See the call site for why `environment` is NOT passed to it.
+import { PageHeader } from '../components/ds/PageHeader';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 // Task 25.1 / Requirement 12.2. The page-level environment statement is the shared
@@ -2867,54 +2872,49 @@ export default function PaperTrading() {
         overflowWrap: 'anywhere',
       }}
     >
-      {/* ── header ─────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: token.space['3'], alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: token.space['4'] }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h1
-              style={{
-                // fontSize: '1.25rem' → --text-page (heading, page `<h1>`). Q8, by nesting depth.
-                // This one is INVISIBLE to the ratchet — it is the tree's only off-scale rem and
-                // §3.6's first blind spot — so clearing it moves no number and is recorded here
-                // instead. It is also §2.2's recorded disagreement: nearest-step would have made the
-                // page title SHRINK to `--text-section`, and role governs.
-                fontSize: token.text.page,
-                fontWeight: 900,
-                color: token.content.primary,
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              Paper Trading
-            </h1>
-          </div>
-          <p
-            style={{
-              // fontSize: 11 → --text-body (sentence). Two sentences about what this page is and
-              // what it is not: "None of it reaches an exchange." is the one a trader must not miss.
-              fontSize: token.text.body,
-              /*
-                A11Y-01: `content.secondary`, not `content.muted`.
-                `tokens.css` declares `--color-content-muted` NON-TEXT ONLY in both themes, and
-                its light-theme figure (4.8:1) was measured against `--color-surface-panel`
-                (#FFFFFF). This paragraph sits on `--color-surface-canvas` (#F4F6F8), where the
-                same hue measures 4.46:1 — under the 4.5:1 body-text minimum, which is what axe
-                reported on this route. `content-secondary` (#4A5361) is the token the system
-                offers for exactly this: a sentence, de-emphasised, still readable.
+      {/* ── header ─────────────────────────────────────────────────────────────
+          `ds/PageHeader`, rather than this page's own `<h1>` and flex row. TWELVE pages already
+          render their header through that primitive and this was the only trading page that did
+          not — it hand-rolled the `<h1>`, so the title weight, the letter-spacing, the subtitle
+          placement, and the part a trader actually feels — the primitive's FIXED block height —
+          were all this page's own. That fixed height is what stops the content below jumping
+          while a route settles (`PageHeader`'s Property P2). Every other page had it.
 
-                It matters more here than most places. One of these two sentences is "None of it
-                reaches an exchange" — the sentence that tells a trader their orders are not
-                real — so it is the last text on the page that should be the hardest to read.
-              */
-              color: token.content.secondary,
-              margin: '4px 0 0',
-            }}
-          >
-            Every figure on this page is produced by the paper simulator against validated market
-            data. None of it reaches an exchange.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          `environment` IS DELIBERATELY NOT PASSED, and that is not an oversight. It would render
+          `ds/TradingEnvironmentBadge`'s `chip` variant beside the title, and `chip` shows
+          `ENVIRONMENT.PAPER.long` only as a `title` tooltip. The `strip` badge immediately below
+          is the one variant that renders that sentence as TEXT, which is what Requirement 20.6
+          asks for and what `PaperTrading.test.jsx` asserts by exact string. Passing both would
+          put two environment badges in one header saying one thing.
+
+          THE SUBTITLE LOST ITS SECOND SENTENCE, AND THAT IS NOT A DELETION. `PageHeader` renders
+          the subtitle `truncate`d beside the title, so a two-sentence subtitle would be CUT at a
+          narrow width — and §2.5's rule is that prose is never truncated. The sentence that came
+          off was "None of it reaches an exchange."; the strip one line below renders
+          `ENVIRONMENT.PAPER.long`, "Simulated — no live order is ever placed", which is the same
+          claim, full width, wrapping rather than truncating, and announced once to a screen
+          reader. The claim did not leave the page — it stopped being made twice in one header.
+
+          The old `<h1>`'s `fontSize: token.text.page` is not lost either: that is exactly what
+          `PageHeader` renders its `<h1>` at (`text-page`), so task 8.1 slice 3's resolution of
+          the tree's only off-scale rem now lives in the primitive instead of being restated here.
+
+          A11Y-01 IS PRESERVED, NOT REVERTED — read this before the diff says otherwise. This
+          change deletes the `<p>` that A11Y-01 had just fixed, along with its note, because the
+          element itself goes away. The fix's REQUIREMENT survives in the primitive and cannot
+          drift from it: `PageHeader` renders the subtitle as
+          `<p className="truncate text-body text-content-secondary">`, which is the same
+          `content-secondary` token A11Y-01 moved this paragraph to, for the same reason — the
+          4.5:1 body-text minimum, which `content-muted` misses at 4.46:1 on
+          `--color-surface-canvas`. The `<h1>`'s `content.primary` is likewise the primitive's
+          `text-content-primary`. Both colour decisions are now structural rather than restated
+          per page, which is the stronger form of the same guarantee. */}
+      <PageHeader
+        className="mb-4"
+        title="Paper Trading"
+        subtitle="Produced by the paper simulator against validated market data"
+        actions={(
+          <>
           {/* The reconnecting indicator (Requirement 20.5's last clause). Rendered from
               `websocketClient.onStatusChange`, not from a timer reading `getStatus()`: a
               reconnection that begins and completes between two ticks of a poll would never be
@@ -2975,8 +2975,9 @@ export default function PaperTrading() {
             <RefreshCw size={12} aria-hidden="true" />
             <span style={{ marginLeft: 6 }}>Refresh</span>
           </Button>
-        </div>
-      </div>
+          </>
+        )}
+      />
 
       {/* ── the page's environment statement ───────────────────────────────
           Task 25.1 / Requirement 12.2 / §7.8 (1). This replaces the hand-styled span that used to
