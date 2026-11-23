@@ -145,6 +145,32 @@ def _published_in_history(password: str) -> tuple[bool, str | None]:
     exact substring and lives inside a DSN on a single line, so no match can straddle the
     boundary between two reads.
 
+    BOTH THE RAW AND THE PERCENT-ENCODED FORM ARE SEARCHED, AND THAT IS WHAT MAKES THE
+    "CANNOT DISAGREE WITH THE SWEEP" CLAIM ABOVE ACTUALLY TRUE.
+    It was not true when this guard was first written, and the gap failed OPEN — the
+    direction that lets a published password through.
+
+    ``with_password`` embeds the password as ``quote(password, safe='')``, so the stored DSN
+    carries the ENCODED form. ``audit_secrets_in_git_history.safe_password`` extracts it with
+    ``urlsplit(value).password``, which does NOT unquote, so the sweep searches history for
+    the ENCODED string. This function receives the RAW string the operator typed. For any
+    password containing a character that percent-encodes in userinfo — ``@ : / ? # [ ] %``
+    among others — those are two different strings:
+
+        raw   p@ss/w0rd
+        dsn   postgresql://postgres:p%40ss%2Fw0rd@host:5432/postgres
+        sweep searches for  p%40ss%2Fw0rd
+        this  searched for  p@ss/w0rd      <- missed it, allowed the rotation
+
+    So a password already published inside a DSN would clear this guard and then be reported
+    EXPOSED by the next scheduled sweep: a check that passed where it should have refused,
+    which is the exact shape of the 2026-11-16 failure this guard exists to prevent.
+
+    Both forms are now checked. A password can have been published either way — raw in an
+    env file, a note or a script, or encoded inside a DSN — and searching for more forms can
+    only ever make this guard REFUSE more often, which is the safe direction for a
+    fail-closed control.
+
     THE PASSWORD NEVER REACHES A COMMAND LINE. The comparison happens in this process.
     ``git log -S<password>`` would have put the secret into the process table, into shell
     history, and into any `ps` output anyone happened to be watching.
@@ -170,10 +196,15 @@ def _published_in_history(password: str) -> tuple[bool, str | None]:
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, errors="replace",
         )
+        # The raw string the operator typed, plus the form a DSN would carry. `dict.fromkeys`
+        # rather than a set so an alphanumeric password — where the two are identical — costs
+        # one comparison per line instead of two, and the order stays deterministic.
+        needles = list(dict.fromkeys([password, quote(password, safe="")]))
+
         found = False
         try:
             for line in proc.stdout:
-                if password in line:
+                if any(needle in line for needle in needles):
                     found = True
                     break
         finally:
@@ -219,7 +250,13 @@ def cmd_stage() -> int:
         print(f"refusing a {len(new_password)}-character password for a production "
               f"database; use at least 16", file=sys.stderr)
         return 2
-    if urlsplit(dsn).password == new_password:
+    # `unquote` because `with_password` stores `quote(password, safe='')` and
+    # `urlsplit().password` does not decode — so comparing the stored value directly against
+    # the raw input silently never matched for any password containing a character that
+    # percent-encodes, and re-staging the identical password was accepted as a change.
+    # Same root cause as the history-guard gap documented in `_published_in_history`.
+    stored_password = urlsplit(dsn).password
+    if stored_password is not None and unquote(stored_password) == new_password:
         print("that is already the stored password; nothing staged", file=sys.stderr)
         return 2
 
