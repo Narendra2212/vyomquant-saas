@@ -2618,7 +2618,20 @@ export default function PaperTrading() {
               // fontSize: 11 → --text-body (sentence). Two sentences about what this page is and
               // what it is not: "None of it reaches an exchange." is the one a trader must not miss.
               fontSize: token.text.body,
-              color: token.content.muted,
+              /*
+                A11Y-01: `content.secondary`, not `content.muted`.
+                `tokens.css` declares `--color-content-muted` NON-TEXT ONLY in both themes, and
+                its light-theme figure (4.8:1) was measured against `--color-surface-panel`
+                (#FFFFFF). This paragraph sits on `--color-surface-canvas` (#F4F6F8), where the
+                same hue measures 4.46:1 — under the 4.5:1 body-text minimum, which is what axe
+                reported on this route. `content-secondary` (#4A5361) is the token the system
+                offers for exactly this: a sentence, de-emphasised, still readable.
+
+                It matters more here than most places. One of these two sentences is "None of it
+                reaches an exchange" — the sentence that tells a trader their orders are not
+                real — so it is the last text on the page that should be the hardest to read.
+              */
+              color: token.content.secondary,
               margin: '4px 0 0',
             }}
           >

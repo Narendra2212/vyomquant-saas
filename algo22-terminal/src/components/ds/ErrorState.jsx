@@ -118,8 +118,22 @@ export function ErrorState({ error, context, onRetry, compact = false, className
         </div>
       ) : null}
 
+      {/*
+        A11Y-01: `text-content-secondary`, not `text-content-muted`.
+
+        `tokens.css` declares `--color-content-muted` NON-TEXT ONLY in both themes, and its
+        light-theme figure (4.8:1) was measured against `--color-surface-panel` (#FFFFFF). An
+        `ErrorState` frequently renders straight onto `--color-surface-canvas` (#F4F6F8), where
+        the same hue measures 4.46:1 — under the 4.5:1 body minimum. Measured by axe as four
+        instances across `/app/dashboard`, `/app/live-trading` and `/app/backtest`, which is one
+        component and not three page bugs.
+
+        The reference itself was already `content-secondary`; it was the word naming it that a
+        user could not read. This is the string someone is asked to quote to support, so it is a
+        poor candidate for the lowest-contrast text on the screen.
+      */}
       {hasText(copy.supportRef) ? (
-        <p className="mt-1 text-micro text-content-muted">
+        <p className="mt-1 text-micro text-content-secondary">
           Support reference{' '}
           <span className="font-mono text-content-secondary">{copy.supportRef}</span>
         </p>

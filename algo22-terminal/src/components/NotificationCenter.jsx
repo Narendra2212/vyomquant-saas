@@ -322,7 +322,13 @@ function NotificationCenter() {
                   </span>
                 )}
               </div>
-              <p style={{ margin: '2px 0 0', fontSize: token.text.body /* was 13: sentence */, color: token.content.muted }}>
+              {/*
+                A11Y-01: `content.secondary`, not `content.muted`. `tokens.css` declares
+                `--color-content-muted` NON-TEXT ONLY, and its light-theme ratio was measured
+                against the panel (#FFFFFF); on the app canvas (#F4F6F8) this measures 4.46:1
+                against the 4.5:1 body minimum, which axe reported on this route.
+              */}
+              <p style={{ margin: '2px 0 0', fontSize: token.text.body /* was 13: sentence */, color: token.content.secondary }}>
                 Trade, strategy, risk and account alerts
               </p>
             </div>
@@ -436,9 +442,23 @@ function NotificationCenter() {
             flex: '1 1 240px',
             minWidth: 200
           }}>
-            <Search size={14} color={token.content.muted} />
+            <Search size={14} color={token.content.muted} aria-hidden="true" />
+            {/*
+              A11Y-01. Two things, both measured on this route.
+
+              `aria-label`, because the placeholder was the only name this field had. A
+              placeholder is not a label: it is removed the moment anything is typed, so the
+              one state in which a user most needs to know what the box filters is the state
+              where nothing says it.
+
+              `minHeight: 24`, because the box measured 664x20 — under the 24px minimum
+              (WCAG 2.5.8 AA). The text is 12px and the row's own padding is 6px, so the input
+              element itself contributed no height of its own; the floor makes the hit area a
+              property of the control rather than of whatever happens to wrap it.
+            */}
             <input
               type="text"
+              aria-label="Search notifications"
               placeholder="Search notifications..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -448,7 +468,8 @@ function NotificationCenter() {
                 color: token.content.primary,
                 fontSize: token.text.body /* was 12: input */,
                 outline: 'none',
-                width: '100%'
+                width: '100%',
+                minHeight: 24
               }}
             />
             {searchQuery && (
