@@ -735,7 +735,28 @@ export default function Profile() {
                 {`Tier: ${planLabel(planName.value)}`}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-micro uppercase tracking-wide text-content-muted">
+              /*
+                A11Y-01: `text-content-secondary` on these three chips, and ONLY these three.
+
+                `tokens.css` declares `--color-content-muted` NON-TEXT ONLY in both themes.
+                Its light figure (4.8:1) was measured against `--color-surface-panel`
+                (#FFFFFF); these chips sit in the page header, which renders on
+                `--color-surface-canvas` (#F4F6F8), where the same hue measures 4.46:1 against
+                the 4.5:1 body minimum. axe reported exactly these three on /app/profile. They
+                are field labels — "Current tier:", "Account status:", "Member since:" — so
+                they are text by any reading, at 10px, which is where a marginal ratio hurts
+                most.
+
+                The other sixteen `content-muted` usages in this file are deliberately left
+                alone, and that is a decision rather than an oversight. The token is
+                legitimately non-text decoration — icons, rules, dots — and 320 usages across
+                the app cannot be separated into text and decoration by pattern. What tells
+                them apart is a rendered contrast measurement against the surface actually
+                behind them, which is what `tests/e2e/a11yRatchet.spec.ts` now does on every
+                route. Those sixteen measure fine or are not text; the runtime ratchet is what
+                reports it the day one of them stops being either.
+              */
+              <span className="inline-flex items-center gap-1 text-micro uppercase tracking-wide text-content-secondary">
                 {FIELD.planName.label}
                 <Marker field={FIELD.planName} reason={planName.reason} />
               </span>
@@ -743,12 +764,12 @@ export default function Profile() {
             {/* fontSize: 10 → --text-micro (chip — Q5). This was the `ACCOUNT ACTIVE` pill: a
                 green dot and two words of static JSX. Being able to open the page is not
                 evidence that the account is in good standing. */}
-            <span className="inline-flex items-center gap-1 text-micro uppercase tracking-wide text-content-muted">
+            <span className="inline-flex items-center gap-1 text-micro uppercase tracking-wide text-content-secondary">
               {FIELD.accountStatus.label}
               <Marker field={FIELD.accountStatus} />
             </span>
             {/* fontSize: 10 → --text-micro (chip — Q5). */}
-            <span className="inline-flex items-center gap-1 text-micro text-content-muted">
+            <span className="inline-flex items-center gap-1 text-micro text-content-secondary">
               {FIELD.memberSince.label}
               {memberSince.available ? (
                 <span className="text-content-secondary">{memberSince.value}</span>

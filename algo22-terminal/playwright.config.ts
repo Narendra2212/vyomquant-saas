@@ -53,7 +53,7 @@ export default defineConfig({
      * expensive. Each spec sets its own viewport, so the sizes come from the spec rather
      * than from a project per size.
      *
-     * The three browser projects below `grepInvert` the same tag, so the sweep has exactly
+     * The three browser projects below `grepInvert` both tagged sweeps, so each has exactly
      * one owner and `npx playwright test` does not quietly run it once per engine.
      */
     {
@@ -62,21 +62,44 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
 
+    /*
+     * A11Y-01's runtime accessibility ratchet (`.github/workflows/14-a11y.yml`).
+     *
+     * SEPARATE FROM `layout`, AND CHROMIUM-ONLY, for the same two reasons that project is.
+     * Separate because the two gate different things and a red one should name which: a
+     * contrast failure and an overflowing column are not the same conversation. Chromium-only
+     * because axe-core computes the accessibility tree and the resolved colours from the
+     * engine's own output, and running it three times would produce three near-identical
+     * answers for three browser downloads — the download being the expensive part.
+     *
+     * The spec sets its own viewport, so the size comes from the spec rather than from a
+     * project per size.
+     */
+    {
+      name: 'a11y',
+      grep: /@a11y/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+
+    /*
+     * The three engine projects `grepInvert` both tags, so each tagged sweep has exactly one
+     * owner and a bare `npx playwright test` does not quietly run them once per engine.
+     */
     {
       name: 'chromium',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Safari'] },
     },
 

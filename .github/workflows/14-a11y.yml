@@ -1,0 +1,146 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# 14 Accessibility — A11Y-01's runtime ratchet
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# WHY THIS EXISTS WHEN THE LINT RATCHET ALREADY DOES
+# ----------------------------------------------------------------------------
+# `tests/unit/guards/a11y-ratchet.test.js` runs the project's own ESLint over `ds/`, every
+# page, the landing surface and the legal surface, and holds all of them at EXACTLY ZERO
+# `jsx-a11y` findings with an empty waiver list. That debt is cleared.
+#
+# It cannot see the defects A11Y-01 found, and that is not a gap in the list — it is a limit
+# of static analysis:
+#
+#   * a `<select>` that nothing labels has no accessible name, and `jsx-a11y` has no rule
+#     for it (`label-has-associated-control` fires on a `<label>` labelling nothing, not the
+#     reverse). Three shipped on /app/support as CRITICAL.
+#   * CONTRAST is a function of the computed foreground, the computed background of whatever
+#     is painted behind it, the font size and the weight. None of those exist until a browser
+#     has laid the page out. The four instances A11Y-01 fixed were `--color-content-muted` at
+#     4.46:1 against a 4.5:1 minimum — a token `tokens.css` declares NON-TEXT ONLY, whose
+#     documented 4.8:1 was measured against the panel rather than the canvas it was used on.
+#   * a 14x14 hit area is geometry, and jsdom has none.
+#
+# So the lint holds the markup and this holds the rendered page. The division is the one
+# `11-layout.yml` already records for LAYOUT-01.
+#
+# WHAT A GREEN RUN DOES AND DOES NOT MEAN
+# ----------------------------------------------------------------------------
+# The spec aborts every `/api/**` request, so each route renders its unreachable-backend
+# state and renders the same one every time. That buys determinism — a ratchet that depends
+# on whether a request landed before the assertion goes red for no reason, and a flaky gate
+# gets switched off — and it is the state a user with nothing connected actually sees.
+#
+# It costs coverage, and the shortfall is worth saying out loud in the place people read
+# when the badge is green: NO populated table, NO chart with a series, NO form holding
+# values, NO dialog opened from a row. Those surfaces are not measured here. The spec reads
+# `TEST_BASE_URL`, so it can be pointed at a seeded environment with a real session without
+# being rewritten, and that is the next increment rather than a limitation to live with.
+#
+# WHAT IT GATES
+# ----------------------------------------------------------------------------
+# Nothing, yet. `03 Deploy`'s pre-deployment gate reads `01 PR Check`'s conclusion, and
+# `11-layout.yml` records the reason: a browser-measured sweep should earn a track record of
+# not flaking before it can block shipping a backend fix. Promote both together.
+
+name: 14 Accessibility
+
+on:
+  pull_request:
+    paths:
+      - 'algo22-terminal/**'
+      - '.github/workflows/14-a11y.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'algo22-terminal/**'
+      - '.github/workflows/14-a11y.yml'
+
+# A second push to the same branch makes the first run's answer irrelevant.
+concurrency:
+  group: a11y-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  a11y:
+    name: Accessibility sweep (real browser, every route)
+    # PINNED to 24.04, not `ubuntu-latest`, for the reason `11-layout.yml` documents at
+    # length: `ubuntu-latest` resolves to 26.04, which the pinned Playwright does not
+    # support, and `--with-deps` is what needs a supported OS. Chasing the runner with a
+    # dependency bump is how #296-#302 turned main red for a day.
+    runs-on: ubuntu-24.04
+    # Fifteen routes x two assertions, each paying a 3.5s settle, plus the cold Vite route
+    # graph compile on the first navigation (the spec allows 180s for that one). Measured
+    # locally at a little over six minutes against a warm server. 30 minutes leaves room for
+    # `npm ci` and a browser download while still killing a genuine hang well short of the
+    # 360-minute default.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: algo22-terminal
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: algo22-terminal/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The cache key is the RESOLVED version from the lockfile rather than the range in
+      # package.json: a range keeps serving a stale browser after a bump, and the browser
+      # build is tied to the Playwright version that drives it. Same key as `11 Layout`, so
+      # the two workflows share one cached download instead of paying for it twice.
+      - name: Resolve the Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Playwright browser
+        id: browser-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      # Chromium only: the `a11y` project is chromium-only by design (see
+      # `playwright.config.ts`). `--with-deps` is needed even on a cache hit, because it
+      # installs the system libraries chromium links against and those live outside the
+      # cached directory.
+      - name: Install chromium
+        run: npx playwright install --with-deps chromium
+
+      # `axe-core` is a declared devDependency, so `npm ci` has already placed it. Asserted
+      # here rather than discovered as a confusing module-resolution failure inside a spec:
+      # it was a TRANSITIVE dependency of `eslint-plugin-jsx-a11y-x` when this landed, and a
+      # gate that silently stops gating when that plugin changes its own dependencies is
+      # worse than no gate.
+      - name: Confirm the accessibility engine is installed
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('axe-core/package.json').version")
+          echo "axe-core $VERSION"
+          node -e "require.resolve('axe-core/axe.min.js')"
+
+      - name: Run the accessibility sweep
+        run: npx playwright test --project=a11y
+
+      # Only on failure: the report is the diagnostic, and uploading it on every green run is
+      # storage for nothing.
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-a11y-report
+          path: algo22-terminal/playwright-report/
+          retention-days: 7
