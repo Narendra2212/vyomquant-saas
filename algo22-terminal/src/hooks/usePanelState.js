@@ -214,6 +214,52 @@ function sameDeps(a, b) {
 const NO_DEPS = Object.freeze([]);
 
 /**
+ * ═════════════════════════════════════════════════════════════════════════════
+ * BACKOFF FOR A POLLING PANEL WHOSE READ KEEPS FAILING
+ * ═════════════════════════════════════════════════════════════════════════════
+ *
+ * A polling panel used to re-issue a failing read at its full cadence forever. In
+ * production (2026-11-23) the Live Trading order panel asked
+ * `GET /api/orders/open?exchange_id=binance` every 10 s for the life of the page and every
+ * single attempt answered 502 — ~6 identical failures a minute, each one a request the
+ * venue could not serve plus a breadcrumb and a console entry, for as long as the trader
+ * left the tab open. Nothing about the first failure made the second more likely to succeed.
+ *
+ * So consecutive failures lengthen the effective interval. The interval itself is NOT
+ * re-created — `subscribeAutoRefresh` is documented as being set once and it owns the
+ * hidden-tab rule — the TICK is declined instead, which keeps both properties intact.
+ *
+ * WHAT DOES NOT BACK OFF, deliberately:
+ *   * `refetch` — a trader pressing retry is answered immediately, at any failure count. It
+ *     calls `run` directly and never consults the skip counter.
+ *   * A new question (`deps` changed) or a panel becoming enabled. That is a different read
+ *     and the previous one's failures are not evidence about it, so the counter resets.
+ *   * The FIRST failure. One failure still gets a full-cadence retry, because the common
+ *     case is a single blip and backing off immediately would make a panel that is about to
+ *     recover feel stuck.
+ *
+ * The cap matters as much as the growth: a venue that comes back has to be noticed without
+ * a reload, so the interval stops lengthening at 8× (80 s for `REFRESH.LIVE`, 120 s for
+ * `REFRESH.ACCOUNT`) rather than growing without bound. The first success resets to 1×.
+ */
+export const MAX_FAILURE_BACKOFF_MULTIPLIER = 8;
+
+/**
+ * How many ticks to decline after `failures` consecutive failures.
+ *
+ * Doubling from the second failure on: 1 failure reads at the normal cadence, 2 failures at
+ * 2×, 3 at 4×, 4 and beyond at the 8× cap.
+ *
+ * @param {number} failures Consecutive failed reads. `0` after any success.
+ * @returns {number} Ticks to decline before the next read.
+ */
+export function failureBackoffSkips(failures) {
+  if (failures < 2) return 0;
+  const multiplier = Math.min(2 ** (failures - 1), MAX_FAILURE_BACKOFF_MULTIPLIER);
+  return multiplier - 1;
+}
+
+/**
  * Drive one panel's state from one read.
  *
  * @param {Function} reader `() => Promise<*>`. Called with no arguments. Not called at all
@@ -272,6 +318,12 @@ export function usePanelState(reader, { deps = NO_DEPS, enabled = true, unavaila
   }
   const depsVersion = depsVersionRef.current;
 
+  // Consecutive failed reads, and the ticks still to be declined because of them. Refs
+  // rather than state: a background tick that declines must not itself cause a render, and
+  // neither counter is ever rendered. See `failureBackoffSkips` above for the policy.
+  const consecutiveFailuresRef = useRef(0);
+  const skipTicksRef = useRef(0);
+
   /**
    * Issue one read and reduce its outcome into the state.
    *
@@ -300,6 +352,10 @@ export function usePanelState(reader, { deps = NO_DEPS, enabled = true, unavaila
       if (readIdRef.current !== readId) return;
       const empty = isEmptyPayload(payload);
       hasRenderedDataRef.current = !empty;
+      // The read works again, so the panel returns to full cadence immediately. An empty
+      // read counts: a 2xx carrying nothing is a successful read, not a failure to read.
+      consecutiveFailuresRef.current = 0;
+      skipTicksRef.current = 0;
       setPanel({
         state: empty ? PANEL_STATES.EMPTY : PANEL_STATES.READY,
         data: empty ? null : payload,
@@ -308,6 +364,8 @@ export function usePanelState(reader, { deps = NO_DEPS, enabled = true, unavaila
       });
     } catch (failure) {
       if (readIdRef.current !== readId) return;
+      consecutiveFailuresRef.current += 1;
+      skipTicksRef.current = failureBackoffSkips(consecutiveFailuresRef.current);
       // ═══ THE REQUIREMENT 14.5 INVERSION — DO NOT "FIX" THIS ═══
       // `usePolling` keeps `data` here and only sets `error`, which is how a page comes to
       // render the previous tick's P&L, balance or position under an error indicator. The
@@ -355,7 +413,11 @@ export function usePanelState(reader, { deps = NO_DEPS, enabled = true, unavaila
       return undefined;
     }
 
-    // A changed `deps` is a new question, so this is a first read and not a refresh.
+    // A changed `deps` is a new question, so this is a first read and not a refresh — and
+    // the previous question's failures are not evidence about this one. Cleared before the
+    // read so a panel whose venue or session id changed starts at full cadence.
+    consecutiveFailuresRef.current = 0;
+    skipTicksRef.current = 0;
     run(false);
 
     // §13.2: paused while the tab is hidden (a tick is skipped, the interval is set once).
@@ -363,7 +425,18 @@ export function usePanelState(reader, { deps = NO_DEPS, enabled = true, unavaila
     // stop / deploy made elsewhere is on screen without waiting for the next tick. Panels
     // that do not poll (editable forms) are left alone, so a refresh never moves a control
     // the trader is editing.
-    const stopAutoRefresh = intervalMs > 0 ? subscribeAutoRefresh(() => run(true), intervalMs) : null;
+    // The tick is gated rather than the interval re-created: `subscribeAutoRefresh` keeps
+    // owning the cadence and the hidden-tab rule, and a backed-off panel simply declines
+    // some of its ticks. `refetch` does not come through here, so retry stays immediate.
+    const stopAutoRefresh = intervalMs > 0
+      ? subscribeAutoRefresh(() => {
+        if (skipTicksRef.current > 0) {
+          skipTicksRef.current -= 1;
+          return;
+        }
+        run(true);
+      }, intervalMs)
+      : null;
 
     return () => {
       if (stopAutoRefresh !== null) stopAutoRefresh();

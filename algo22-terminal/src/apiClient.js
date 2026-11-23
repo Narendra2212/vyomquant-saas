@@ -805,6 +805,41 @@ const sanitizeData = (data) => {
 };
 
 /**
+ * Types that are observability signals rather than faults.
+ *
+ * `logError` used to send EVERY type through `Sentry.captureMessage` at `level: "error"`,
+ * which had two consequences in production (observed 2026-11-23):
+ *
+ *   1. A single browsing session raised ~25 `SLOW_API_REQUEST` events — the threshold is
+ *      1000ms and several reads legitimately sit above it — so real faults were buried
+ *      under performance telemetry and the project's event quota paid for it.
+ *   2. Every failed request raised TWO events: the response interceptor's
+ *      `API_SERVER_ERROR`/`API_CLIENT_ERROR`/`API_NETWORK_ERROR`, and then the verb
+ *      wrapper's `GET_REQUEST_FAILED` (or sibling) from its own `.catch`. The wrapper mints
+ *      a SEPARATE `requestId`, so the pair could not even be correlated in Sentry. The
+ *      interceptor's event is the one carrying status, statusText and response body, so it
+ *      is the one worth keeping as an event.
+ *
+ * These still reach Sentry — as BREADCRUMBS, which cost no quota and are attached as
+ * context to whatever real error follows. For a slow read or a retry immediately before a
+ * failure that is strictly more useful than a separate event: it is context ON the failure
+ * rather than a rival entry in the issue list.
+ *
+ * A retry that eventually succeeds is not a fault either, hence `API_RETRY_ATTEMPT`.
+ * `CIRCUIT_BREAKER_OPEN` is deliberately NOT here: refusing to issue a request at all is a
+ * real degradation a trader can see, and it should stay an event.
+ */
+const TELEMETRY_TYPES = new Set([
+  'SLOW_API_REQUEST',
+  'API_RETRY_ATTEMPT',
+  'GET_REQUEST_FAILED',
+  'POST_REQUEST_FAILED',
+  'PUT_REQUEST_FAILED',
+  'PATCH_REQUEST_FAILED',
+  'DELETE_REQUEST_FAILED',
+]);
+
+/**
  * Structured logging function
  */
 const logError = (type, data) => {
@@ -815,20 +850,38 @@ const logError = (type, data) => {
     environment: import.meta.env.MODE || 'development'
   };
 
-  // Capture to Sentry
-  Sentry.captureMessage(`API Error [${type}]: ${data.message || data.error || 'Request failed'}`, {
-    level: "error",
-    tags: { type: "api_error", api_type: type },
-    extra: logEntry
-  });
+  const isTelemetry = TELEMETRY_TYPES.has(type);
+
+  if (isTelemetry) {
+    // Context for a later error, not an issue of its own. See TELEMETRY_TYPES above.
+    Sentry.addBreadcrumb({
+      category: 'api',
+      type: 'http',
+      level: 'info',
+      message: `${type}: ${data.url || data.message || data.error || 'request'}`,
+      data: logEntry,
+    });
+  } else {
+    Sentry.captureMessage(`API Error [${type}]: ${data.message || data.error || 'Request failed'}`, {
+      level: "error",
+      tags: { type: "api_error", api_type: type },
+      extra: logEntry
+    });
+  }
 
   if (import.meta.env.PROD) {
-    // In production, send to error tracking service
+    // In production, send to error tracking service. Telemetry goes here too — this hook is
+    // the app's own sink and has no per-event cost.
     if (typeof window !== 'undefined' && window.__ERROR_TRACKING__) {
       window.__ERROR_TRACKING__(logEntry);
     }
-    // Also log to console in production for debugging (sanitized)
-    console.error('[API Error]', JSON.stringify(logEntry));
+    // Real faults are logged to the production console deliberately, so a trader reporting
+    // a problem can be asked for the console and the reply names the request. Telemetry is
+    // NOT: it was the bulk of the console in production and it drowned the entries worth
+    // reading. It stays on the breadcrumb trail and in `__ERROR_TRACKING__`.
+    if (!isTelemetry) {
+      console.error('[API Error]', JSON.stringify(logEntry));
+    }
   } else {
     console.error(`[${type}]`, data);
   }
