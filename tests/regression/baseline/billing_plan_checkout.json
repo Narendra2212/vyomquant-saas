@@ -1,6 +1,7 @@
 {
+  "_baseline_note_bill_trial01": "BILL-TRIAL-01 AUTHORISES this re-record. Every paid plan can now be started as a ten-day trial for the gateway's minimum charge, with an autopay mandate that debits the full published price on day ten. POST /api/billing/checkout now has TWO return shapes and the capture records both. The trial shape carries `subscription_id` (a Razorpay Subscription, not an order), `trial_amount`, `trial_days`, `trial_end`, `renewal_amount`, `renewal_currency` and `autopay` -- the trial charge and the charge that follows it always travel together, because a surface that showed one without the other is the dark pattern this feature is shaped to prevent. The one-time shape gains `is_trial: false`, `autopay: false` and the two `trial_unavailable_*` fields, so a client reads one field instead of inferring the path from a missing identifier. Requirement 25.2 holds across this diff: every entry is an ADDED field or a WIDENED type. No existing response field was removed, renamed or retyped.",
   "_baseline_note_mc03_checkout_currency": "MC-03 AUTHORISES this re-record: POST /api/billing/checkout's `currency` changes from the literal \"INR\" to the computed charge currency (owner decision 2026-11-21: multi-currency payments are enabled on the Razorpay account). The KEY, its type (an ISO 4217 code string) and its meaning (the currency the Razorpay order is created in, which the modal displays) are unchanged; only its value is no longer always INR. For an Indian buyer it is still \"INR\". Nothing else on this surface changed.",
-  "_baseline_note_plan_ladder": "RE-RECORDED by the VyomQuant plan-ladder change. POST /api/billing/checkout gained two ADDITIVE response members and lost none: `interval` (\"month\" | \"year\") and `price_source` (\"published\" | \"fx\"). WHY `interval`: annual billing did not exist before this change \u2014 Stripe's recurring interval was the hardcoded literal \"month\" \u2014 so a checkout could not state which cycle it was buying and the response had no cycle to report. WHY `price_source`: the amount is now charged from the catalogue's PUBLISHED price for a currency it publishes (INR, USD) and FX-converted only for one it does not. Those are different kinds of figure \u2014 a commitment versus a rate-dependent estimate \u2014 and a caller rendering a price is entitled to know which it has. Previously every amount was an FX conversion of the USD base, which is why GET /api/billing/plans answered ~Rs865 for the plan published at Rs999. Nothing was removed, renamed or retyped: `checkoutUrl`, `checkout_url`, `provider`, `currency`, `amount`, `order_id`, `key_id` and `razorpay_key` are unchanged in name, type and meaning, so every existing client keeps working.",
+  "_baseline_note_plan_ladder": "RE-RECORDED by the VyomQuant plan-ladder change. POST /api/billing/checkout gained two ADDITIVE response members and lost none: `interval` (\"month\" | \"year\") and `price_source` (\"published\" | \"fx\"). WHY `interval`: annual billing did not exist before this change — Stripe's recurring interval was the hardcoded literal \"month\" — so a checkout could not state which cycle it was buying and the response had no cycle to report. WHY `price_source`: the amount is now charged from the catalogue's PUBLISHED price for a currency it publishes (INR, USD) and FX-converted only for one it does not. Those are different kinds of figure — a commitment versus a rate-dependent estimate — and a caller rendering a price is entitled to know which it has. Previously every amount was an FX conversion of the USD base, which is why GET /api/billing/plans answered ~Rs865 for the plan published at Rs999. Nothing was removed, renamed or retyped: `checkoutUrl`, `checkout_url`, `provider`, `currency`, `amount`, `order_id`, `key_id` and `razorpay_key` are unchanged in name, type and meaning, so every existing client keeps working.",
   "_baseline_note_razorpay_only_checkout": "RAZORPAY-ONLY AUTHORISES this re-record: ONE of the two recorded `returns` variants is REMOVED and the surviving one is unchanged. POST /api/billing/checkout had two return statements, one per gateway. Stripe was removed from the product in full -- its webhook route, portal route, credential branch, cancel path and lifecycle layer are deleted, not disabled -- so its checkout branch went with it and the Razorpay variant (order_id, key_id, razorpay_key, amount, currency, interval, price_source, ...) is now the only one. NOTHING WAS REMOVED FROM A SURVIVING VARIANT: the diff reads 'key added' for order_id / key_id / razorpay_key only because the capture compares `returns` POSITIONALLY and the Razorpay entry has moved from index 1 to index 0. `currency` reads as 'computed -> str' for the same positional reason. A dormant second gateway is worse than no second gateway: it keeps a webhook route, a credential branch and an entitlement funnel alive that nobody exercises.",
   "capture": "billing_plan_checkout",
   "frontend_bindings": {
@@ -21,7 +22,7 @@
       }
     ]
   },
-  "requirement": "25.2 \u2014 plan checkout",
+  "requirement": "25.2 — plan checkout",
   "routes": [
     {
       "handler_count": 1,
@@ -119,15 +120,44 @@
           "returns": [
             {
               "amount": "computed",
+              "autopay": "bool",
               "checkoutUrl": "computed",
               "checkout_url": "computed",
               "currency": "computed",
               "interval": "computed",
+              "is_trial": "bool",
+              "key_id": "computed",
+              "price_source": "computed",
+              "provider": "str",
+              "razorpay_key": "computed",
+              "renewal_amount": "computed",
+              "renewal_currency": "computed",
+              "subscription_id": "computed",
+              "trial_amount": "computed",
+              "trial_days": "computed",
+              "trial_end": {
+                "one_of": [
+                  "null",
+                  "str"
+                ]
+              },
+              "trial_price_source": "str"
+            },
+            {
+              "amount": "computed",
+              "autopay": "bool",
+              "checkoutUrl": "computed",
+              "checkout_url": "computed",
+              "currency": "computed",
+              "interval": "computed",
+              "is_trial": "bool",
               "key_id": "computed",
               "order_id": "computed",
               "price_source": "computed",
               "provider": "str",
-              "razorpay_key": "computed"
+              "razorpay_key": "computed",
+              "trial_unavailable_message": "computed",
+              "trial_unavailable_reason": "computed"
             }
           ],
           "route_path": "/api/billing/checkout"
