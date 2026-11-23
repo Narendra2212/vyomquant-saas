@@ -78,7 +78,25 @@ export default defineConfig({
     {
       name: 'a11y',
       grep: /@a11y/,
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        /*
+         * A REAL SESSION, WHEN ONE IS SUPPLIED. `A11Y_STORAGE_STATE` names a Playwright
+         * storage-state file; without it the sweep runs as it does in CI, against a local
+         * dev server with no backend, and every route renders its unreachable-backend state.
+         *
+         * That state is a fraction of the product — no populated table, no chart with a
+         * series, no form holding values — so the sweep's reach is capped by it. Pointing
+         * `TEST_BASE_URL` at a seeded environment and this at a logged-in session lifts the
+         * cap without the spec changing.
+         *
+         * An env var and not a committed path, because a storage state is a live credential:
+         * it carries the session cookies and tokens of whoever produced it. It must never be
+         * committed, and `.gitignore` carries `*.storage-state.json` so a slip is caught.
+         * Produce one with `npx playwright codegen --save-storage=…` against the target.
+         */
+        storageState: process.env.A11Y_STORAGE_STATE || undefined,
+      },
     },
 
     /*
