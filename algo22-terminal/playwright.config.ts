@@ -53,7 +53,7 @@ export default defineConfig({
      * expensive. Each spec sets its own viewport, so the sizes come from the spec rather
      * than from a project per size.
      *
-     * The three browser projects below `grepInvert` the same tag, so the sweep has exactly
+     * The three browser projects below `grepInvert` both tagged sweeps, so each has exactly
      * one owner and `npx playwright test` does not quietly run it once per engine.
      */
     {
@@ -62,21 +62,62 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
 
+    /*
+     * A11Y-01's runtime accessibility ratchet (`.github/workflows/14-a11y.yml`).
+     *
+     * SEPARATE FROM `layout`, AND CHROMIUM-ONLY, for the same two reasons that project is.
+     * Separate because the two gate different things and a red one should name which: a
+     * contrast failure and an overflowing column are not the same conversation. Chromium-only
+     * because axe-core computes the accessibility tree and the resolved colours from the
+     * engine's own output, and running it three times would produce three near-identical
+     * answers for three browser downloads — the download being the expensive part.
+     *
+     * The spec sets its own viewport, so the size comes from the spec rather than from a
+     * project per size.
+     */
+    {
+      name: 'a11y',
+      grep: /@a11y/,
+      use: {
+        ...devices['Desktop Chrome'],
+        /*
+         * A REAL SESSION, WHEN ONE IS SUPPLIED. `A11Y_STORAGE_STATE` names a Playwright
+         * storage-state file; without it the sweep runs as it does in CI, against a local
+         * dev server with no backend, and every route renders its unreachable-backend state.
+         *
+         * That state is a fraction of the product — no populated table, no chart with a
+         * series, no form holding values — so the sweep's reach is capped by it. Pointing
+         * `TEST_BASE_URL` at a seeded environment and this at a logged-in session lifts the
+         * cap without the spec changing.
+         *
+         * An env var and not a committed path, because a storage state is a live credential:
+         * it carries the session cookies and tokens of whoever produced it. It must never be
+         * committed, and `.gitignore` carries `*.storage-state.json` so a slip is caught.
+         * Produce one with `npx playwright codegen --save-storage=…` against the target.
+         */
+        storageState: process.env.A11Y_STORAGE_STATE || undefined,
+      },
+    },
+
+    /*
+     * The three engine projects `grepInvert` both tags, so each tagged sweep has exactly one
+     * owner and a bare `npx playwright test` does not quietly run them once per engine.
+     */
     {
       name: 'chromium',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
-      grepInvert: /@layout/,
+      grepInvert: /@layout|@a11y/,
       use: { ...devices['Desktop Safari'] },
     },
 
