@@ -157,10 +157,16 @@ def _published_in_history(password: str) -> tuple[bool, str | None]:
     password containing a character that percent-encodes in userinfo — ``@ : / ? # [ ] %``
     among others — those are two different strings:
 
-        raw   p@ss/w0rd
-        dsn   postgresql://postgres:p%40ss%2Fw0rd@host:5432/postgres
+        raw password        p@ss/w0rd
+        as stored in the DSN userinfo
+                            postgres : p%40ss%2Fw0rd
         sweep searches for  p%40ss%2Fw0rd
         this  searched for  p@ss/w0rd      <- missed it, allowed the rotation
+
+    (The userinfo above is spaced out deliberately. Written as a real DSN it would be a
+    literal credential-shaped string under ``scripts/``, which
+    ``tests/test_migration_tooling.py`` refuses outright and with no exemptions — a guard
+    worth more than a tidier comment, and one that caught this very docstring.)
 
     So a password already published inside a DSN would clear this guard and then be reported
     EXPOSED by the next scheduled sweep: a check that passed where it should have refused,
