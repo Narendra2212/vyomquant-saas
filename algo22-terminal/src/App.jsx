@@ -846,6 +846,25 @@ function ShellGrid({ toasts, removeToast }) {
             minHeight: 0,
             overflowY: 'auto',
             scrollbarGutter: 'stable',
+            /*
+              UX-D3. The consent banner is `position: fixed` at the bottom of the viewport,
+              so it is out of flow and used to sit ON TOP of this column's last ~100px on
+              every authenticated route — measured at 1440x900. The only people who see it
+              are the people who have not answered it yet, which is every first-time user,
+              and on `/app/exchange` the band it covers is where that page's primary action
+              begins.
+
+              `components/legal/CookieConsent.jsx` publishes its own measured height to this
+              property while it is open and removes it on the commit that dismisses it. The
+              `0px` fallback is what every page outside the authenticated shell resolves to,
+              and what this resolves to once the banner is answered — so the reservation
+              exists exactly as long as the thing being reserved for.
+
+              Padding rather than a shorter grid row: this element owns the vertical scroll,
+              so the space has to come out of its CONTENT box for a page to be able to scroll
+              its last line into view instead of parking it under the banner.
+            */
+            paddingBottom: 'var(--consent-banner-height, 0px)',
           }}
         >
           <Outlet />

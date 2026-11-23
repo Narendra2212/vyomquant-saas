@@ -415,7 +415,27 @@ function checkNameOf(reason) {
  * ══════════════════════════════════════════════════════════════════════════ */
 
 export const CATEGORY_COPY = Object.freeze({
-  NETWORK_ERROR: { headline: 'No connection to VyomQuant', detail: 'Check your internet connection and try again.', retryable: true },
+  /*
+    UX-D2. `detail` used to read "Check your internet connection and try again."
+    
+    That is a diagnosis this code has no evidence for, and it is usually wrong. By the time
+    this copy renders, the page has loaded, the fonts have loaded and the consent banner has
+    loaded — the user's connection is demonstrably working. What failed was one request. So
+    the sentence sent people to restart a router, or to their IT desk, over a server-side
+    problem, and it was the first thing they read on `/app/exchange` when the backend was
+    down.
+    
+    It was also out of step with the standard the rest of this file and the `not available`
+    markers hold: never assert something that was not observed. "Your profile record did not
+    carry a created-at" is that standard; "check your internet connection" is a guess wearing
+    the same clothes.
+    
+    What IS observable is that nothing came back, and that a browser cannot tell a dropped
+    connection from a service that is down. Saying so is shorter than the guess and leaves
+    the user with the one action that helps — which `retryable` already renders as a button,
+    so the copy does not need to repeat it.
+  */
+  NETWORK_ERROR: { headline: 'No connection to VyomQuant', detail: 'Nothing came back. From here a dropped connection and a service that is down look identical.', retryable: true },
   SERVER_ERROR: { headline: 'Something went wrong on our side', detail: 'This is not caused by anything you did. Please try again in a moment.', retryable: true },
   AUTH_ERROR: { headline: 'Your session has expired', detail: 'Sign in again to continue.', retryable: false, action: { label: 'Sign in', to: '/signin' } },
   // LAUNCH AUDIT: a 403 is NOT an expired session. `ApiError` files 401 and 403 together under
