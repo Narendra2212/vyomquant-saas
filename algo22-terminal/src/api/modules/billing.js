@@ -186,15 +186,85 @@ export const billingApi = {
   verifyPayment: (payload) => post('/api/billing/verify-payment', payload),
 
   /**
+   * Whether this account may still take the 10-day trial, and the terms if so.
+   *
+   * BILL-TRIAL-01. Deliberately NOT read from `getEntitlements`, even though that payload
+   * carries `trial_consumed`. Entitlements are cached server-side for 10s and read on every
+   * page; this answer changes at one specific instant — when a trial is authenticated — and a
+   * stale "eligible" would leave a trial CTA on screen for someone who just used theirs.
+   * Pressing it would then produce a full charge where they expected the trial price.
+   *
+   * `reason` is a stable code to branch on, not a sentence to parse: `TRIAL_ALREADY_USED`,
+   * `SUBSCRIPTION_ALREADY_ACTIVE`, `PLAN_NOT_TRIAL_ELIGIBLE`, `TRIAL_ELIGIBILITY_UNREADABLE`.
+   * `message` is the server's own copy for it — render that rather than composing a local
+   * sentence, for the same reason the entitlement refusals travel with their copy.
+   *
+   * `eligible_plans` is the CATALOGUE's answer (which plans offer a trial at all), not this
+   * account's. The two are different facts and are deliberately not intersected.
+   *
+   * @returns {Promise<{eligible: boolean, reason: string|null, message: string|null,
+   *   trial_days: number, eligible_plans: string[], trial_amount_minor: number,
+   *   trial_currency: string}>}
+   */
+  getTrialEligibility: () => get('/api/billing/trial-eligibility'),
+
+  /**
+   * Ask the server to confirm a Razorpay SUBSCRIPTION authentication callback is authentic.
+   *
+   * Separate from `verifyPayment` because Razorpay signs a different string for each: an order
+   * callback over `order_id|payment_id`, a subscription callback over
+   * `payment_id|subscription_id` — different fields and the opposite order. Sending one to the
+   * other endpoint computes a mismatch and reports a genuine authorisation as a forgery.
+   * `utils/razorpayCheckout.js` picks the right one from the session shape; callers normally
+   * pass `billingApi.verifySubscription` as its `verify` for a trial session.
+   *
+   * As with `verifyPayment`, `verified: true` does NOT mean the trial is active —
+   * `entitlement_pending` is always true. The `subscription.authenticated` webhook is what
+   * grants the plan and arms the mandate.
+   *
+   * @param {{razorpay_subscription_id: string, razorpay_payment_id: string, razorpay_signature: string}} payload
+   * @returns {Promise<{verified: boolean, subscription_id: string, payment_id: string,
+   *   entitlement_pending: boolean, detail: string}>}
+   */
+  verifySubscription: (payload) => post('/api/billing/verify-subscription', payload),
+
+  /**
    * Cancel subscription at period end.
+   *
    * Server-authoritative: sets cancel_at_period_end=true on profiles.
-   * @returns {Promise<{status: string, detail: string, cancel_at_period_end: boolean}>}
+   *
+   * BILL-TRIAL-01 — WHAT THIS NOW DOES FOR A TRIAL OR AUTOPAY SUBSCRIBER. When the account
+   * holds a Razorpay Subscription the server withdraws the MANDATE at the gateway first and
+   * only then writes local state; a gateway failure is a `502 PROVIDER_CANCEL_FAILED` and
+   * nothing is changed, because a page saying "cancelled" over a live mandate is the worst
+   * outcome available here. Inside the trial window the mandate is cancelled immediately
+   * rather than at cycle end, so the scheduled debit never happens.
+   *
+   * `autopay_stopped` positively confirms the mandate is gone — render that rather than
+   * inferring it. `was_in_trial` lets the confirmation say "you will not be charged" instead
+   * of "your plan will not renew", which are different promises.
+   *
+   * @returns {Promise<{status: string, detail: string, cancel_at_period_end: boolean,
+   *   was_in_trial: boolean, autopay_stopped: boolean}>}
    */
   cancelSubscription: () => post('/api/billing/cancel', {}),
 
   /**
    * Resume (reverse) a pending cancellation.
+   *
    * Server-authoritative: clears cancel_at_period_end, restores active status.
+   *
+   * BILL-TRIAL-01 — THIS CANNOT RESUME AN AUTOPAY SUBSCRIPTION, and answers
+   * `409 SUBSCRIPTION_CANNOT_BE_RESUMED` for one. Cancelling a Razorpay Subscription is
+   * terminal: there is no un-cancel API and the subscription id is dead once the gateway has
+   * processed it. Writing "active, renewing" locally would produce a profile with nothing at
+   * the gateway to renew it, and the customer would simply stop having a plan on their next
+   * billing date having been told they were resumed.
+   *
+   * So render the server's refusal copy — it names re-subscribing, which is the real path —
+   * and prefer not to OFFER this control when `has_gateway_subscription` is true.
+   * `lib/billingControls.js` makes that decision; do not re-derive it at a call site.
+   *
    * @returns {Promise<{status: string, detail: string, cancel_at_period_end: boolean}>}
    */
   resumeSubscription: () => post('/api/billing/resume', {}),
