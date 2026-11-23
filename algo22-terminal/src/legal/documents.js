@@ -74,10 +74,10 @@
  * Version identity of this text. Date-based so it sorts and reads.
  * MUST equal backend_app/core/legal_documents.py::LEGAL_VERSION.
  */
-export const LEGAL_VERSION = '2026-10-23';
+export const LEGAL_VERSION = '2026-11-23';
 
 /** Human-facing effective date for the same body of text. */
-export const LEGAL_EFFECTIVE_DATE = '23 October 2026';
+export const LEGAL_EFFECTIVE_DATE = '23 November 2026';
 
 /**
  * The operating entity. Published because Razorpay's merchant terms and the
@@ -160,6 +160,7 @@ export const ENTITY = {
  * and mirrored in LEGAL-01's ledger entry.
  */
 export const REVIEW_NOTES = [
+  'COUNSEL AND PRODUCT OWNER — BILL-TRIAL-01 AUTOPAY. This version adds Terms section 6A and rewrites Refund sections 1, 2, 3 and 5, because the previous text said the OPPOSITE of what the product now does: it stated that plans "DO NOT RENEW AUTOMATICALLY", that they are "ONE-TIME PURCHASES FOR THAT TERM", and that cancelling means you "are not charged again" — while the platform now registers a standing mandate that debits the full published price when a 10-day trial ends and at every period after. LEGAL_VERSION was bumped from 2026-10-23 to 2026-11-23 for exactly the reason Terms section 12 gives: this materially affects rights and obligations, so every user is re-prompted to accept. WHAT THE NEW TEXT DESCRIBES IS THE IMPLEMENTED BEHAVIOUR, verified against the code rather than drafted aspirationally — the 10-day window (core.subscription_engine.TRIAL_DAYS), the trial charge being the payment partner\'s per-currency minimum rather than a Rupee conversion (trial_price_minor), cancellation during the trial withdrawing the mandate IMMEDIATELY rather than at cycle end so the debit never occurs (routers/billing.py, at_cycle_end=not in_trial), cancellation being terminal and unreinstatable (409 SUBSCRIPTION_CANNOT_BE_RESUMED), one trial per account (uq_billing_subscriptions_one_trial_per_user), the payment partner retrying a failed debit before collection is abandoned (subscription.pending then subscription.halted), and no card or UPI detail being stored by us. THREE THINGS ARE COMMERCIAL DECISIONS THAT WERE NOT INVENTED HERE AND NEED YOUR CONFIRMATION. (1) THE TRIAL AMOUNT IS STATED AS NON-REFUNDABLE, which matches the code — nothing refunds it — but it is a policy choice rather than a technical fact, and Refund section 5 now says so in terms. If you want it refunded on cancellation, or credited against the first full charge, that is a code change as well as a text change. (2) THERE IS NO COOLING-OFF WINDOW ON THE FIRST FULL CHARGE beyond the existing section 4 grounds and whatever consumer law gives. The text deliberately does not promise one. A "cancel within N days of the first charge for a full refund" offer would be a new commitment needing both drafting and implementation. (3) PRE-DEBIT NOTIFICATION is described as coming from the payment partner "to the extent [its] pre-debit notification requires", because that is factually where it comes from — Razorpay sends it, and the subscription is created with customer_notify enabled. RBI\'s recurring-mandate rules place that obligation on the regulated entity, so counsel should confirm whether relying on the partner\'s notification discharges it for this business, or whether we must send our own in addition. The platform already dispatches its own trial-start and renewal notifications, which are additional rather than a substitute. ALSO FOR COUNSEL: the international trial is priced at the payment partner\'s per-currency floor, so a non-Indian customer pays roughly eighty times what an Indian one pays in absolute value for the same trial period (about $1.00 against about $0.012). That asymmetry is a rails constraint rather than a pricing strategy — no card network will process a Rupee-equivalent amount — and Refund section 2 discloses that the trial amount is not a conversion of the Rupee figure. Confirm that disclosure is sufficient wherever this is sold.',
   'OWNER ACTION, BLOCKING FOR EU/UK — ARTICLE 27 REPRESENTATIVES ARE NOT APPOINTED. The product owner has decided to accept customers globally INCLUDING the EU and UK, so GDPR and UK GDPR apply in full. Article 27 obliges a controller established outside the Union to designate a representative in writing where it offers services to people in the EU OR monitors their behaviour; BOTH limbs apply here, since Google Analytics and Microsoft Clarity are behaviour monitoring. The Article 27(2) exemptions are narrow and session analytics across every visitor is not "occasional". A separate UK representative is required on the same basis. These render as VISIBLE PLACEHOLDERS in Privacy section 1 rather than being omitted, so they cannot ship unnoticed. This is an appointment, not code.',
   'OWNER ACTION — PROCESSOR DPAs AND SCCs must be confirmed executed with Supabase, AWS, Google, Microsoft and Sentry. All publish them; Privacy section 7 already states we rely on them, which must be true rather than aspirational.',
   'COUNSEL — STRIPE IS NAMED AS A RECIPIENT AND CAN NO LONGER RECEIVE ANYTHING. Privacy section 6 lists "Stripe — payment processing where used for non-Rupee payments." Stripe has since been removed from the product in FULL: there is no Stripe webhook route, no Stripe checkout branch, no Stripe SDK in requirements-base.txt, PROVIDER_FOR_CURRENCY is {INR: razorpay} alone, and SUPPORTED_PROVIDERS is frozenset({"razorpay"}). No personal data can reach Stripe by any code path, and non-Rupee payments do not exist — every other currency is a DISPLAY currency charged in INR. THE TEXT WAS DELIBERATELY NOT EDITED HERE, for two reasons, and the decision is counsel\'s rather than an engineer\'s. First, the clause is conditional ("where used") and that condition is now never met, so it over-discloses rather than misleading anyone about what we do — the GDPR Article 13(1)(e) risk runs the other way, towards naming too few recipients. Second, LEGAL_VERSION identifies this BODY OF TEXT and is recorded against each user when they accept, so changing the words without bumping it breaks the one question the versioning exists to answer ("which terms did this person agree to"), while bumping it makes every recorded acceptance stale and re-prompts users who are unaffected. Counsel should decide whether to drop the line at the next version bump that happens for a substantive reason, rather than forcing one for this. tests/test_legal01_documents_and_acceptance.py requires every processor named in the Policy to appear in the ROPA, so the ROPA entry must be removed in the same change.',
@@ -230,11 +231,40 @@ You may delete stored exchange credentials at any time from the Platform.`,
 
 Payments are processed by our payment partners. We do not receive or store your full card details.
 
-A paid plan grants access for a FIXED TERM — one month or one year, as purchased. Plans purchased through our Indian payment partner DO NOT RENEW AUTOMATICALLY: access ends when the paid term ends unless you purchase again, and you will not be charged again without starting a new purchase yourself.
+THERE ARE TWO WAYS TO PAY FOR A PLAN, AND THEY BEHAVE DIFFERENTLY. Which one you are using is shown on your billing page before you pay and afterwards.
+
+• A SUBSCRIPTION WITH AUTOMATIC PAYMENT. You authorise us, through our payment partner, to charge your payment method for each billing period until you cancel. This RECURS: you will be charged again without doing anything. Section 6A sets out the terms, including the trial.
+
+• A ONE-TIME PURCHASE for a single fixed term — one month or one year, as purchased. This DOES NOT RENEW: access ends when the paid term ends unless you purchase again, and you will not be charged again without starting a new purchase yourself. Add-on purchases, such as the ML strategy add-on, are always one-time.
 
 Plan limits — strategies, connected exchanges, backtests, optimisations, model-training runs — are part of what you are buying. Monthly metered allowances reset each billing period and do not carry forward.
 
-You may cancel at any time. Cancelling stops future access at the end of the term you have already paid for; it does not shorten that term. See the Refund and Cancellation Policy.`,
+You may cancel at any time. For a subscription, cancelling stops the next automatic payment. For a one-time purchase there is nothing recurring to stop, and cancelling ends access at the end of the term you have already paid for. Cancelling never shortens a term you have paid for. See the Refund and Cancellation Policy.`,
+      },
+      {
+        heading: '6A. The trial, and automatic payment',
+        body: `WHAT YOU AGREE TO WHEN YOU START A TRIAL. The trial is not free and it does not simply lapse. You are agreeing to two separate things at once:
+
+• A CHARGE NOW for the trial period. The amount and the currency are shown before you confirm.
+• A STANDING INSTRUCTION — a mandate — authorising us, through our payment partner, to charge the SAME payment method the FULL PUBLISHED PRICE of the plan when the trial period ends, and again at the start of every billing period after that, until you cancel.
+
+THE TRIAL PERIOD IS 10 DAYS and begins when your payment method is successfully authorised. The exact date of the first full charge, and the exact amount, are shown to you when the trial starts, in the confirmation we send, and on your billing page for the whole trial period.
+
+CANCEL BEFORE THAT DATE AND THE FULL CHARGE DOES NOT HAPPEN. Cancelling during the trial withdraws the mandate with our payment partner, so no automatic payment is taken. You keep access for the remainder of the 10 days you paid for. You can cancel from your billing settings at any time; we do not require you to contact us, and nothing is hidden behind a support request.
+
+THE AMOUNT PAID FOR THE TRIAL IS NOT REFUNDED when you cancel, because it is the price of the trial period rather than a deposit against the plan. It is not credited against the first full charge.
+
+AFTER THE FIRST FULL CHARGE the subscription continues for successive billing periods at the published price. We tell you before each automatic payment to the extent our payment partner's pre-debit notification requires, and that notification comes from the partner that holds the mandate.
+
+IF AN AUTOMATIC PAYMENT FAILS our payment partner may retry it over the following days. While it is retrying, your plan continues. If collection is abandoned, your plan stops renewing and you will be told; you can subscribe again at any time.
+
+ONE TRIAL PER ACCOUNT. The trial is available once. If you have used it, a plan purchase is charged at the published price from the start, and that is stated before you pay.
+
+WHICH PLANS. The trial is available on the self-serve paid plans shown on the pricing page. It is not available on the free plan, which costs nothing, or on plans priced by agreement.
+
+CANCELLING A SUBSCRIPTION CANNOT BE UNDONE. Once we have withdrawn the mandate with our payment partner it cannot be reinstated. To continue after that, subscribe again — your access runs to the end of the period you have already paid for in the meantime.
+
+CHANGING THE PAYMENT METHOD. We do not store your card or UPI details, so there is nothing for us to edit. A different payment method is used by subscribing again with it at the payment partner's checkout.`,
       },
       {
         heading: '7. The strategy marketplace',
@@ -572,27 +602,39 @@ Use a strong, unique password. Enable multi-factor authentication where offered.
     sections: [
       {
         heading: '1. The short version',
-        body: `Paid plans are sold for a fixed term and are NOT REFUNDABLE, except where law gives you a right to a refund or in the specific situations in section 4.
+        body: `Amounts already paid for a period are NOT REFUNDABLE, except where law gives you a right to a refund or in the specific situations in section 4. That includes the amount paid for a trial.
 
-You can cancel at any time. Cancelling means you keep access until the end of the term you have already paid for, and are not charged again.
+You can cancel at any time, from your billing settings. IF YOU ARE ON A SUBSCRIPTION, CANCELLING STOPS THE NEXT AUTOMATIC PAYMENT — and if you cancel during a trial, the first full charge never happens. Either way you keep access to the end of the period you have already paid for.
 
 This version is ${LEGAL_VERSION}, effective ${LEGAL_EFFECTIVE_DATE}.`,
       },
       {
         heading: '2. What you are buying',
-        body: `A paid plan gives you access to the Platform's features and limits for a FIXED TERM — one month or one year, as purchased.
+        body: `A paid plan gives you access to the Platform's features and limits for a billing period — one month or one year, as chosen.
 
-Plans bought through our Indian payment partner are ONE-TIME PURCHASES FOR THAT TERM. They DO NOT AUTO-RENEW. Access ends when the term ends unless you buy again, and you will not be charged again without starting a new purchase yourself.
+THERE ARE TWO WAYS TO PAY AND THEY BEHAVE DIFFERENTLY. Your billing page says which one you are on.
 
-Published prices are in Indian Rupees and INCLUDE GST where it applies. Prices displayed in other currencies are conversions and may move with exchange rates.`,
+• A SUBSCRIPTION WITH AUTOMATIC PAYMENT recurs. You authorise a standing instruction and the published price is charged at the start of each period until you cancel. A trial is a subscription: a charge for the trial period now, then the full published price when the trial ends. Terms of Service section 6A is the detail, including that the trial period is 10 DAYS and that the date and amount of the first full charge are shown to you before and during it.
+
+• A ONE-TIME PURCHASE buys a single period and DOES NOT AUTO-RENEW. Access ends when the period ends unless you buy again, and you will not be charged again without starting a new purchase yourself. Add-ons are always one-time.
+
+Published prices are in Indian Rupees and INCLUDE GST where it applies. Prices displayed in other currencies are conversions and may move with exchange rates. The trial amount is charged in the currency shown at checkout and is the smallest amount our payment partner will accept in that currency, so it is not a conversion of the Rupee figure.`,
       },
       {
         heading: '3. Cancelling',
-        body: `Cancel from your billing settings, or email ${ENTITY.billingEmail}.
+        body: `Cancel from your billing settings, or email ${ENTITY.billingEmail}. We do not require you to contact us to cancel.
 
-When you cancel, access continues to the end of the paid term and then stops. Cancelling does not shorten the term and does not by itself produce a refund of the amount already paid.
+WHAT CANCELLING DOES DEPENDS ON WHERE YOU ARE:
 
-Deleting your account has the same effect on the amount paid as cancelling.`,
+• DURING A TRIAL — the standing instruction is withdrawn with our payment partner and THE FIRST FULL CHARGE DOES NOT HAPPEN. You keep access for the rest of the trial period. The amount paid for the trial is not refunded; it was the price of that period.
+• ON A SUBSCRIPTION AFTER THE TRIAL — no further automatic payment is taken. Access continues to the end of the period you have already paid for and then stops.
+• ON A ONE-TIME PURCHASE — there is nothing recurring to stop. Access continues to the end of the paid term and then stops.
+
+In none of these cases does cancelling shorten a period you have paid for, and in none of them does cancelling by itself produce a refund of an amount already paid.
+
+A CANCELLED SUBSCRIPTION CANNOT BE REINSTATED. Once the standing instruction is withdrawn with our payment partner it is gone; to continue afterwards, subscribe again.
+
+Deleting your account has the same effect on amounts already paid as cancelling.`,
       },
       {
         heading: '4. When we do refund',
@@ -601,6 +643,7 @@ Deleting your account has the same effect on the amount paid as cancelling.`,
 • DUPLICATE CHARGE — you were charged more than once for the same thing. We refund the duplicates in full.
 • WRONG AMOUNT — you were charged more than the published price for what you bought. We refund the difference.
 • NEVER DELIVERED — your payment succeeded but the plan was never activated and we cannot activate it. We refund in full.
+• CHARGED AFTER YOU CANCELLED — you cancelled before the date we showed you for the next automatic payment, and the payment was taken anyway. We refund it in full. This applies to the first full charge after a trial as well as to any later renewal.
 • UNAUTHORISED — a payment was made from your account without your authority and you tell us promptly. We investigate and refund if that is what happened.
 • MATERIAL REDUCTION MID-TERM — we materially reduce what your plan provides during a term you have already paid for and you do not want to continue. We refund the unused part of the term, calculated by whole days.
 • WHERE THE LAW SAYS SO — any refund your consumer-protection law entitles you to. This policy does not take that away.
@@ -619,6 +662,8 @@ Tell us WITHIN 14 DAYS of the charge for a billing error, or within 14 days of t
 • You changed your mind after the term started, outside any cooling-off right the law gives you.
 • You breached the Terms and we terminated your account.
 • A service interruption that did not materially reduce the plan over the term.
+• YOU CANCELLED DURING THE TRIAL and want the trial amount back. That amount was the price of the trial period, which you had. Cancelling in time means the FULL charge does not happen — that is what the trial protects you from, and it is the thing worth more than the trial amount.
+• YOU FORGOT TO CANCEL and the first full charge was taken on the date we showed you. We show that date before the trial starts, in the confirmation, and on your billing page throughout. If it was taken AFTER you cancelled, that is section 4 and we refund it.
 
 WE DO NOT OFFER SERVICE CREDITS. An earlier version of this policy said we might issue pro-rated credits for outages beyond 72 hours; nothing ever implemented that, so it has been removed rather than left as a promise we do not keep. Where an interruption is serious enough to materially reduce your plan, section 4 applies instead.`,
       },
