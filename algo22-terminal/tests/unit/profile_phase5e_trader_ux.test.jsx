@@ -134,7 +134,7 @@ describe('Phase 5E Profile Trader UX Test Battery', () => {
 
     render(<MemoryRouter><Profile /></MemoryRouter>);
 
-    expect(await screen.findByText('PROFILE & ACCOUNT')).toBeDefined();
+    expect(await screen.findByText('Profile & Account')).toBeDefined();
     expect(screen.getByText('Apex Quant Trader')).toBeDefined();
     expect(screen.getByText('@quant_master')).toBeDefined();
     expect(screen.getByText('trader@vyomquant.io')).toBeDefined();

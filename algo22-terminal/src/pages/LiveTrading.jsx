@@ -3006,9 +3006,10 @@ export default function LiveTrading() {
               >
                 {`${misEnvironmented.length} of the ${deploymentRows.length} deployments listed `
                   + `${misEnvironmented.length === 1 ? "runs" : "run"} in another environment `
-                  + `(${[...new Set(misEnvironmented.map((row) => scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])))].join(", ")}), `
-                  + "not live. Only live deployments trade real funds; paper deployments and their "
-                  + "figures are on the Paper Trading page."}
+                  + `instead of live: ${misEnvironmented
+                    .map((row) => `${deploymentLabel(row)} (${scalarText(row[DEPLOYMENT_ENVIRONMENT_KEY])})`)
+                    .join(", ")}. Only live deployments trade real funds; paper deployments and `
+                  + "their figures are on the Paper Trading page."}
               </Alert>
             )}
 

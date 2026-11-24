@@ -361,7 +361,7 @@ export const STANDING_PROSE_BUDGET = Object.freeze({
    * out when tasks 5-7 give this page its first `data-region`, along with most of the other 816.
    */
   'pages/TradeHistory.jsx': 831,
-  'pages/Strategies.jsx': 656,
+  'pages/Strategies.jsx': 644,
   // UNCHANGED BY TASK 12.4, ON PURPOSE. All six of this page's prose constants are §6.1
   // column-2 absence accounts that may not move, and none of them renders on a zero-data
   // account anyway — they need a signal selected and a stage opened. See the header section
