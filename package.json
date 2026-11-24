@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "@playwright/test": "^1.65.0"
+    "@playwright/test": "^1.65.1"
   },
   "dependencies": {
     "lucide-react": "^1.77.0"
