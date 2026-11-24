@@ -217,6 +217,11 @@ function UnavailableState({ reason }) {
  * @param {{error?: *, context?: string}} [props.unauthorised] Optional; the state has
  *   authored copy of its own without it.
  * @param {React.ReactNode} [props.actions] Right-aligned header cluster.
+ * @param {React.ReactNode} [props.environmentBadge] A caller's own environment badge, rendered
+ *   in the title row INSTEAD of the built-in indicator. For a panel that already renders
+ *   `ds/TradingEnvironmentBadge` — passing it here keeps ONE badge beside the title rather
+ *   than the built-in one plus a second copy in `actions`. Ignored unless an environment is
+ *   shown at all, so it cannot be used to drop the badge from a money panel.
  * @param {2|3} [props.level] Heading level for `title`.
  * @param {string} [props.className]
  * @param {React.ReactNode} [props.children] Rendered ONLY in `ready` and `refreshing`.
@@ -234,6 +239,7 @@ export function Panel({
   unavailable,
   unauthorised,
   actions,
+  environmentBadge,
   level = 2,
   className = '',
   children,
@@ -386,7 +392,9 @@ export function Panel({
       {...rest}
     >
       {showsHeader ? (
-        <header className="flex items-center justify-between gap-3 border-b border-line-subtle px-4 py-3">
+        // `flex-wrap`: when a title and a wide action cluster do not fit on one line the
+        // actions move to the next line, instead of the title being truncated to a stub.
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             {hasText(title) ? (
               <Heading id={headingId} className="truncate text-title font-semibold text-content-primary">
@@ -396,7 +404,9 @@ export function Panel({
             {/* Rendered whenever an environment was declared, and — because the
                 production fallback must never be silence — whenever `money` is set
                 even if the prop was omitted. */}
-            {showsEnvironment ? <PanelEnvironment environment={environment} /> : null}
+            {showsEnvironment
+              ? (environmentBadge ?? <PanelEnvironment environment={environment} />)
+              : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {/* §11.1: `refreshing` keeps the data on screen and gets a subtle inline

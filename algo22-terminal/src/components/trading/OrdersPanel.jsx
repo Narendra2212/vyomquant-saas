@@ -225,15 +225,11 @@ export function OrdersPanel({
       state={state}
       loading={loading}
       error={error}
-      actions={(
-        <div className="flex min-w-0 items-center gap-2">
-          {/* §8.2's chip: a live order must be unmistakable from a paper one, and the four
-              axes of difference are the badge's, not this file's. It does not announce —
-              the page's own strip is the announcing instance. */}
-          <TradingEnvironmentBadge variant="chip" environment={environment} />
-          {actions}
-        </div>
-      )}
+      /* The chip sits beside the title in place of ds/Panel's built-in indicator, so the
+         panel carries ONE environment badge; a second copy in `actions` crowded the
+         title down to a stub. Same badge, same variant, same non-announcing role. */
+      environmentBadge={<TradingEnvironmentBadge variant="chip" environment={environment} />}
+      actions={actions}
       className={className}
       data-trading-panel="orders"
       data-region={region}
