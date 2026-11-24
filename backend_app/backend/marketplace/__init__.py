@@ -404,12 +404,36 @@ _PRICING_HANDLER = {
                 "final_capital",
             }
         ),
-        "marketplace_submissions": frozenset({"id", "listing_id", "owner_id"}),
+        "marketplace_submissions": frozenset(
+            {"id", "listing_id", "owner_id", "source_strategy_id"}
+        ),
         "library_strategies": frozenset(
             {"id", "price_minor", "currency", "updated_at"}
         ),
+        # PRICE-FWD-01: the strategy's own paper / testnet / live fills, read by
+        # ``forward_evidence.read_fills`` (its ``EXECUTION_SELECT``) and weighed beside the
+        # backtests. ``result`` is read only at the ``trade_result.fee`` path.
+        "execution_records": frozenset(
+            {
+                "execution_id",
+                "strategy_id",
+                "tenant_id",
+                "status",
+                "exchange_id",
+                "is_sandbox",
+                "symbol",
+                "side",
+                "filled_size",
+                "avg_price",
+                "price",
+                "filled_at",
+                "submitted_at",
+                "created_at",
+                "result",
+            }
+        ),
     },
-    "preexisting": frozenset({"library_strategies"}),
+    "preexisting": frozenset({"library_strategies", "execution_records"}),
 }
 
 # The settlement / subscription-period handler - ``marketplace_settlements`` and the additive
