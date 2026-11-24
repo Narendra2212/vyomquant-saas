@@ -843,6 +843,20 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         },
     ),
     MutatingRoute(
+        key="billing.verify_razorpay_subscription",
+        method="POST",
+        path="/api/billing/verify-subscription",
+        handler="backend_app.routers.billing:verify_razorpay_subscription",
+        # BILL-TRIAL-01. `RazorpaySubscriptionVerificationRequest` requires all three of
+        # subscription id, payment id and signature. Same reasoning as verify-payment above:
+        # the signature is the field whose absence must never read as "verified", so it is
+        # the one omitted, and the answer must be the model's 422 before the handler runs.
+        body={
+            "razorpay_subscription_id": "sub_ValidationSweep",
+            "razorpay_payment_id": "pay_ValidationSweep",
+        },
+    ),
+    MutatingRoute(
         key="billing.add_payment_method",
         method="POST",
         path="/api/billing/payment-methods",
