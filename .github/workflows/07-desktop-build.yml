@@ -588,7 +588,9 @@ jobs:
             WID=$(xdotool search --class algo22-terminal 2>/dev/null | while read -r w; do
                     xwininfo -id "$w" | grep -q 'Width: 1280' && echo "$w"; done | head -n 1) || true
             [ -n "$WID" ] || continue
-            import -window "$WID" smoke/linux-window.png
+            # A window that exists but is not drawn yet makes `import` fail with "unable to read
+            # X window image"; under -e that ended the step. Not ready yet means try again.
+            import -window "$WID" smoke/linux-window.png 2>/dev/null || continue
             # Variation, not brightness: a blank window is uniform whether it is black or
             # white (standard deviation 0); the rendered sign-in page measures about 0.077.
             SD=$(identify -format '%[fx:standard_deviation]' smoke/linux-window.png)
@@ -609,7 +611,7 @@ jobs:
           FOUND=0
           for i in $(seq 1 20); do
             sleep 3
-            import -window "$WID" smoke/linux-signin.png
+            import -window "$WID" smoke/linux-signin.png 2>/dev/null || continue
             tesseract smoke/linux-signin.png smoke/linux-signin >/dev/null 2>&1 || true
             if grep -qi 'invalid email or password' smoke/linux-signin.txt; then FOUND=1; break; fi
           done
