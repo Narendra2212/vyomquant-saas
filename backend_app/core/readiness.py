@@ -244,9 +244,29 @@ async def probe_credential_vault_keys() -> DependencyReport:
     in a boot log nobody re-reads.
     """
     import asyncio
+    import time
 
     from backend_app.core import credential_key_integrity as cki
 
+    # DB-LOAD-01: the master key cannot change while this process runs, so one answer
+    # holds for a while. Every health probe used to read up to 50 rows of ciphertext
+    # through a NEW Supabase client -- about 16 reads a minute across the fleet.
+    cached = _VAULT_PROBE_CACHE.get("report")
+    if cached is not None and time.monotonic() - _VAULT_PROBE_CACHE["at"] < VAULT_PROBE_TTL_SECONDS:
+        return cached
+    report_out = await _probe_credential_vault_keys_uncached(asyncio, cki)
+    if report_out.state != UNKNOWN:
+        _VAULT_PROBE_CACHE.update(report=report_out, at=time.monotonic())
+    return report_out
+
+
+#: DB-LOAD-01: how long one credential-vault answer is reused. UNKNOWN is never cached,
+#: so a probe that could not reach the database retries on the next check.
+VAULT_PROBE_TTL_SECONDS = 600
+_VAULT_PROBE_CACHE: dict = {"report": None, "at": 0.0}
+
+
+async def _probe_credential_vault_keys_uncached(asyncio, cki) -> DependencyReport:
     try:
         report = await asyncio.wait_for(
             asyncio.to_thread(cki.check_master_key_integrity),

@@ -520,6 +520,16 @@ def test_the_probe_is_registered_but_does_not_gate_readiness():
     assert report.blocks_readiness is False
 
 
+@pytest.fixture(autouse=True)
+def _fresh_vault_probe_cache():
+    """DB-LOAD-01 caches the probe's answer per process; each test asks afresh."""
+    from backend_app.core import readiness as R
+
+    R._VAULT_PROBE_CACHE.update(report=None, at=0.0)
+    yield
+    R._VAULT_PROBE_CACHE.update(report=None, at=0.0)
+
+
 @pytest.mark.asyncio
 async def test_the_probe_reports_down_on_a_mismatch(monkeypatch):
     from backend_app.core import readiness as R
