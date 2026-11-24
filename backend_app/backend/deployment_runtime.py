@@ -391,10 +391,16 @@ async def sweep_orphaned_deployments_forever(
     bots had no one to resume them. See ``FleetManager.resume_orphaned_deployments``. A
     failed pass is logged and the loop carries on; it never raises out.
     """
+    from backend_app.core.cluster_lease import acquire_cycle
+
     loader = service_version_loader(client_factory)
     while True:
         await asyncio.sleep(interval)
         try:
+            # DB-LOAD-01: an orphan is anyone's to adopt, so one process per interval
+            # looks. Every process used to: two reads each, about twelve times a minute.
+            if not await acquire_cycle("orphan_deployment_sweep", interval * 0.9):
+                continue
             outcome = await fleet.resume_orphaned_deployments(
                 lambda row: rebuild_for_resume(row, load_version=loader)
             )

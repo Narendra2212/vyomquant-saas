@@ -77,10 +77,15 @@ class PaperLimitOrderSweeper:
         logger.info("PaperLimitOrderSweeper stopped")
 
     async def _loop(self) -> None:
+        from backend_app.core.cluster_lease import acquire_cycle
+
         while self._running:
             try:
-                await self.run_once()
-                self.cycles_run += 1
+                # DB-LOAD-01: the sweep is cluster-wide, so one process per interval runs
+                # it. Every process used to, about twelve reads per 30 s instead of one.
+                if await acquire_cycle("paper_limit_order_sweep", self._interval * 0.9):
+                    await self.run_once()
+                    self.cycles_run += 1
             except asyncio.CancelledError:
                 break
             except Exception as e:  # noqa: BLE001 - one bad cycle must not kill the loop

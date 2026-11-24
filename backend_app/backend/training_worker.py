@@ -3282,12 +3282,17 @@ class TrainingWorker:
         worker_id: Optional[str] = None,
         poll_interval: float = 2.0,
         reap_interval: float = 30.0,
+        table_scan_interval: float = 30.0,
         sb: Any = None,
         registry: Any = None,
     ) -> None:
         self.worker_id = worker_id or new_worker_id()
         self.poll_interval = float(poll_interval)
         self.reap_interval = float(reap_interval)
+        # DB-LOAD-01: the Redis hint is checked every poll; the table only this often.
+        self.table_scan_interval = float(table_scan_interval)
+        self._last_table_scan = float("-inf")
+        self._drain_backlog = False
         self.registry = registry
         self.running = False
         self._sb = sb
@@ -3354,8 +3359,18 @@ class TrainingWorker:
         # The hint first, because it is cheap and usually right; the table second,
         # because it is the truth.
         job_id = await pop_queue_hint()
-        if job_id is None:
+        # DB-LOAD-01: the table is the backstop for a lost hint, not the primary signal.
+        # Scanning it on every 2 s poll was 1,610 database reads an hour with an empty
+        # queue (production, 2026-11-24). It is now read at most every
+        # `table_scan_interval` -- and straight away again while a backlog is draining, so
+        # jobs whose hints were lost still run back to back.
+        if job_id is None and (
+            self._drain_backlog
+            or time.monotonic() - self._last_table_scan >= self.table_scan_interval
+        ):
+            self._last_table_scan = time.monotonic()
             job_id = await next_queued_job_id(sb)
+            self._drain_backlog = job_id is not None
         if job_id is None:
             return False
 
