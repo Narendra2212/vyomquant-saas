@@ -828,9 +828,9 @@ skew — the surgical edit avoids it entirely.
 ## 11. Session five (2026-11-23) — a production console capture, and §2d happened again
 
 The session's input was a browser console capture from `app.vyomquant.in`, ~400 lines
-for a few minutes of ordinary use, handed over as "solve all this". Shipped as
-**PR #420 / OBS-01**. Four things in it are worth carrying forward, and the first is
-operational.
+for a few minutes of ordinary use, handed over as "solve all this". The code it produced
+is **PR #420 / OBS-01**, merged. What follows is what outlives that PR, and the
+operational items come first because they cost the most time.
 
 ### §2d RECURRED, AND THE CHEAPER MITIGATION IS A WORKTREE
 
@@ -885,18 +885,58 @@ This workspace is only ~1.5 GB of the 111 GB and the tooling caches another ~2.4
 volume.** Verification for #420 had to move to CI entirely. If the host is in this state,
 check free space before debugging anything above.
 
-### main IS RED, AND ONE OF THE TWO IS §10'S TRAP RECURRING
+### main WENT RED THREE TIMES, ALL THREE FIXED THE SAME DAY
 
-Neither is from #420; both were already failing on its base `100f00d2`.
+**Corrected after the fact.** The first version of this section said "main IS RED" and
+named two causes as live. Both were fixed within hours, and a third arrived and was fixed
+after it was written. Recorded as history because the *causes* keep returning, not because
+anything here is still outstanding — if you are reading this to find work, there is none
+in this subsection.
 
 1. `test_no_new_api_mock_omits_isauthenticated` — **the exact defect §10 documents**, a
-   second time. The new offender is `algo22-terminal/tests/unit/pages/paperTradingRetailLayout.test.jsx`,
+   second time. The offender was `algo22-terminal/tests/unit/pages/paperTradingRetailLayout.test.jsx`,
    which arrived in `63fd71f5` via #417. §10 closes with *"If you make a page read
    entitlements, grep for every test that renders it before you push"*, and the pinned
    list's own note said the clean files were clean *"today, not as a guarantee"*. The
-   guard is doing its job; the advice just needs following.
-2. `cargo-audit` — red on the last three `05-security.yml` runs on `main`. No Rust
-   touched in #420.
+   guard did its job. **Fixed in #422 (`5149f507`).**
+2. `cargo-audit` — red on three consecutive `05-security.yml` runs. **Fixed in #424
+   (`adbafecf`)**: cookie 0.18.2 → 0.18.3 for RUSTSEC-2026-0594.
+3. Then the ten-day-trial billing feature (#421, `0c2e99ea`) landed **without its paired
+   artifacts**. Four baselines (`billing_cancel`, `billing_plan_checkout`,
+   `surface_billing`, `surface_sign_up`), the notification preference map and the
+   validation sweep all went red, and the provisioning snapshot did not know about
+   migration 083. That is the **next instance of the pattern §10 was already counting at
+   four**. **Fixed in #428**: `50ca9c11` re-recorded the four baselines, `f44cd657` taught
+   the provisioning baseline about 083.
+
+### A RED main LOOKS EXACTLY LIKE A BROKEN PR — CHECK main FIRST
+
+The most useful thing in this section, learned the expensive way.
+
+GitHub runs `pull_request` checks against **`refs/pull/N/merge` — your branch merged with
+the CURRENT target branch** — not against the base your branch was cut from. So the moment
+`main` goes red, **every open PR shows the same reds**, with nothing to indicate the cause
+is not yours.
+
+What that looked like from inside: a **markdown-only** PR (#426, +124 lines to this file)
+failed `Provisioning, Privilege Hardening & Tenant Isolation` plus six backend tests, all
+billing-related. A docs change cannot alter a provisioned schema. So I confirmed
+`migrations/`, `staging/` and `scripts/verify_provisioning.py` were byte-identical to
+#420's base (`git diff --stat` across the two bases showed only JSX, `Cargo.lock` and one
+docs file), re-ran the job to rule out flake — it failed identically — and checked #417,
+#418, #419 and #424, every one of which passed the same gate. All of those observations
+were correct and all of them were beside the point: the reds were #421's, arriving through
+the merge ref.
+
+**`gh run list --branch main`, or `gh pr checks` on a recently merged PR, answers in
+seconds what cost a dozen tool calls here.**
+
+One wrong turn worth recording. The drift report says *"a change was made outside the
+migration set — the Supabase dashboard is the usual route"*, and the two added rows were
+billing tables, so "someone hand-edited production" is the natural reading. **It was not
+that, and it could not have been.** That job provisions an ephemeral `postgres:17-alpine`
+service container with `PROVISION_DATABASE_URL` at `localhost:5432`; it never contacts
+Supabase. Read a job's `services:` block before believing its prose about production.
 
 ### THREE CLAIMS FROM THE CONSOLE CAPTURE THAT DID NOT SURVIVE VERIFICATION
 
