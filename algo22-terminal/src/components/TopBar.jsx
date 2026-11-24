@@ -160,7 +160,6 @@ import { Alert } from './ds/Alert';
 import { Breadcrumb } from './ds/Breadcrumb';
 import {
   CONNECTION_DOWN_COPY,
-  ConnectionStatusIndicator,
   isConnectionDown,
 } from './shell/ConnectionStatusIndicator';
 import { NAV_GROUPS, activeNavEntry, routeTitle } from './shell/navigation';
@@ -332,7 +331,10 @@ export default function TopBar({ className = '', style, ...rest }) {
             is an icon only: a bar that truncates its own breadcrumb trail to
             protect these controls should not spend width on the word "light". */}
         <div className="flex shrink-0 items-center gap-3">
-          <ConnectionStatusIndicator />
+          {/* The always-on connection pill ("IDLE", "CONNECTED") is gone from the bar: it
+              read "IDLE" whenever no page was streaming, which is most of the time, and
+              looked like the platform doing nothing. The CONNECTION-DOWN alert below the bar
+              stays — that is the state a trader has to act on. */}
           <NotificationBell />
           <ThemeToggle compact />
         </div>

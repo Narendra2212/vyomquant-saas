@@ -88,6 +88,18 @@ def get_user_risk_settings_store(user_id: str) -> Dict[str, Any]:
     return _user_risk_settings[uid]
 
 
+async def is_user_kill_switched_async(user_id: str) -> bool:
+    """The user's halt as every worker sees it -- for any screen that reports it.
+
+    Reads the shared ``tenant_halt`` store, so the answer does not depend on which worker
+    served the request (see ``tenant_halt.read_halt_for_display``). Use this rather than
+    :func:`is_user_kill_switched` anywhere that can await.
+    """
+    from backend_app.core.tenant_halt import read_halt_for_display
+
+    return await read_halt_for_display(str(user_id))
+
+
 def is_user_kill_switched(user_id: str) -> bool:
     """Synchronous, in-process view for dashboards and the paper path.
 
@@ -976,7 +988,7 @@ async def get_risk_status(user: dict = Depends(get_current_user)):
     ])
     pos_utilization_pct = round((open_pos_count / max_pos * 100), 2) if max_pos > 0 else 0.0
     
-    kill_active = is_user_kill_switched(uid)
+    kill_active = await is_user_kill_switched_async(uid)
 
     # vyomquant-ui-redesign BC-1 (design.md §1.5, §16, Requirement 19.2). ``drawdown_pct`` was a
     # literal ``0.0`` here, which asserts "this account has no drawdown" - a claim nothing on this

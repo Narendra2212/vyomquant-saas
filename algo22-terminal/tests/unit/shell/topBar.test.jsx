@@ -73,6 +73,7 @@ import { SIDEBAR_BRAND_HEIGHT_PX } from '../../../src/components/Sidebar';
 import {
   CONNECTION_DOWN_COPY,
   CONNECTION_LABELS,
+  ConnectionStatusIndicator,
   connectionPresentation,
   isConnectionDown,
 } from '../../../src/components/shell/ConnectionStatusIndicator';
@@ -106,6 +107,13 @@ function renderTopBar({ pathname = '/app/dashboard', status = 'connected' } = {}
 }
 
 const indicator = () => document.querySelector('[data-shell="connection-indicator"]');
+
+/** The indicator on its own. The bar no longer mounts it (see 'TopBar: no IDLE pill'), but
+ *  the component and its status mapping are still exported and still have to be right. */
+function renderIndicator({ status = 'connected' } = {}) {
+  mockWsClient.status = status;
+  return render(<ConnectionStatusIndicator />);
+}
 const strip = () => document.querySelector('[data-shell="connection-strip"]');
 const barRow = () => document.querySelector('[data-shell="topbar-bar"]');
 
@@ -113,7 +121,7 @@ const barRow = () => document.querySelector('[data-shell="topbar-bar"]');
 // The indicator reads the client, not a literal (Requirements 2.5, 14.5)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('TopBar: the connection indicator is real', () => {
+describe('ConnectionStatusIndicator: the reading is real', () => {
   it.each([
     ['connected', 'Connected'],
     ['connecting', 'Connecting'],
@@ -122,7 +130,7 @@ describe('TopBar: the connection indicator is real', () => {
     ['error', 'Connection error'],
     ['failed', 'Connection failed'],
   ])('renders %p as %p, from wsClient', (status, label) => {
-    renderTopBar({ status });
+    renderIndicator({ status });
 
     expect(indicator()).not.toBeNull();
     expect(indicator().getAttribute('data-connection-status')).toBe(status);
@@ -130,7 +138,7 @@ describe('TopBar: the connection indicator is real', () => {
   });
 
   it('renders a status word this build has never seen as itself, neutrally', () => {
-    renderTopBar({ status: 'quiesced' });
+    renderIndicator({ status: 'quiesced' });
 
     // §6.5: an unrecognised status renders neutral with the raw value as its label. The
     // old component defaulted an unknown status to `stopped` and painted it loss red.
@@ -143,7 +151,7 @@ describe('TopBar: the connection indicator is real', () => {
   it('renders an unreadable status as Unknown rather than guessing either way', () => {
     // Set directly rather than through `renderTopBar`'s parameter default, which would
     // substitute `'connected'` for `undefined`.
-    renderTopBar();
+    renderIndicator();
     act(() => mockWsClient.transitionTo(undefined));
 
     expect(indicator().getAttribute('data-connection-status')).toBe('unknown');
@@ -161,7 +169,7 @@ describe('TopBar: the connection indicator is real', () => {
     // Asserted on the indicator, not the whole bar: the disconnected strip legitimately
     // contains "Live positions, orders and P&L below may be out of date", which is the
     // opposite of a claim.
-    renderTopBar({ status: 'connected' });
+    renderIndicator({ status: 'connected' });
 
     for (const status of [
       'connected', 'connecting', 'reconnecting', 'disconnected', 'error', 'failed',
@@ -177,14 +185,14 @@ describe('TopBar: the connection indicator is real', () => {
     // client's own report, printed verbatim (§6.5) — the component has no branch that
     // can INTRODUCE a status word, which is the property that matters here. If the
     // transport ever named a state `live`, that would be the transport saying so.
-    renderTopBar({ status: 'quiescing' });
+    renderIndicator({ status: 'quiescing' });
     expect(indicator().textContent).toContain('quiescing');
     expect(Object.keys(CONNECTION_LABELS)).not.toContain('quiescing');
   });
 
   it('reflects a transition with the clock frozen — the path is push, not poll', () => {
     vi.useFakeTimers();
-    renderTopBar({ status: 'connected' });
+    renderIndicator({ status: 'connected' });
     expect(indicator().textContent).toContain('Connected');
 
     act(() => {
@@ -199,7 +207,7 @@ describe('TopBar: the connection indicator is real', () => {
   it('carries no injected keyframes and no pulsing dot', () => {
     // `LiveStatus` and `LiveStatusV2` both injected a `<style>` element with @keyframes
     // and animated the dot. Requirement 1.5 retires that.
-    renderTopBar({ status: 'connected' });
+    renderIndicator({ status: 'connected' });
     expect(document.querySelectorAll('style').length).toBe(0);
   });
 });
@@ -227,7 +235,8 @@ describe('TopBar: the disconnected strip', () => {
     // `reconnecting` is the interesting one: self-healing, so indicator only — a band for
     // it would be the noise Requirement 16.2 forbids.
     expect(strip()).toBeNull();
-    expect(indicator()).not.toBeNull();
+    // And no status pill either: the bar's always-on "IDLE"/"CONNECTED" pill was removed.
+    expect(indicator()).toBeNull();
   });
 
   it('appears and disappears with the socket, without a remount', () => {
@@ -308,6 +317,17 @@ describe('connectionPresentation', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // Page context comes from the navigation table (§6.3)
 // ═══════════════════════════════════════════════════════════════════════════
+
+describe('TopBar: no IDLE pill', () => {
+  it.each(['idle', 'connected', 'connecting', 'disconnected'])(
+    'renders no connection status pill when the socket is %p',
+    (status) => {
+      renderTopBar({ status });
+      expect(indicator()).toBeNull();
+      expect(barRow().textContent).not.toMatch(/\bIDLE\b/);
+    },
+  );
+});
 
 describe('TopBar: page context', () => {
   const trail = () => screen.queryByRole('navigation', { name: 'Page context' });

@@ -77,9 +77,10 @@ const HALT_CONFIRM_LABEL = 'Yes, HALT TRADING IMMEDIATELY';
 const RECOVER_CONFIRM_LABEL = 'Resume Operations';
 
 const HALT_DESCRIPTION = Object.freeze({
-  LIVE: 'WARNING: Activating the Emergency Kill Switch will IMMEDIATELY halt all live '
-    + 'strategy execution loops and block all new order submissions on connected live '
-    + 'exchanges.',
+  // HALT-SYNC-01: says what the halt does NOT do as well. Resting orders are not
+  // cancelled by it, and in an emergency a trader who assumes otherwise can be filled.
+  LIVE: 'WARNING: This IMMEDIATELY blocks every new live order from your strategies on '
+    + 'connected exchanges. Orders already resting at an exchange are not cancelled.',
   PAPER: 'Activating the Emergency Kill Switch will freeze all paper strategy execution '
     + 'loops and prevent new simulated trades.',
 });

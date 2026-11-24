@@ -304,7 +304,6 @@ import {
   TIER_PAGE_ATTRIBUTE,
 } from "../design/pageHierarchy";
 import { available, fromNullable, unavailable } from "../design/reported";
-import { useConnectionStatus } from "../hooks/useConnectionStatus";
 import { useLiveChannel } from "../hooks/useLiveChannel";
 import { PANEL_STATES, usePanelState } from "../hooks/usePanelState";
 import { REFRESH } from "../hooks/useAutoRefresh";
@@ -1647,42 +1646,6 @@ const isReading = (state) =>
   || state === PANEL_STATES.REFRESHING;
 
 /**
- * This browser's socket state, in the panel header and OUTSIDE the tier container.
- *
- * `useConnectionStatus()` reports the client's own transport to our server, unmapped. It is
- * not one of §7.5's tier-1 fields and it is not evidence about a venue, so it gets neither a
- * tier nor a `data-region`: `data-region` is spelled as a `pageFields` key everywhere on this
- * page, and reusing it for a reading the declaration does not carry would make "the declared
- * element rendered" undecidable from the DOM. `data-client-reading` instead, following
- * `Dashboard`'s `data-health-reading`.
- *
- * The label names whose connection it is, because the failure this page is built to avoid is
- * a trader reading a healthy socket as a healthy exchange link.
- */
-function ClientSocketReading({ status }) {
-  const hintId = useId();
-  const reading = scalarText(status);
-
-  return (
-    <div className="flex min-w-0 items-center gap-2" data-client-reading="browser-socket">
-      <span
-        className="text-micro uppercase tracking-wide text-content-secondary"
-        aria-describedby={hintId}
-      >
-        This browser&apos;s stream
-      </span>
-      <span id={hintId} className="sr-only">
-        The state of this browser&apos;s connection to our server. It is not a reading of any
-        exchange connection.
-      </span>
-      <span className="font-mono text-micro font-bold uppercase tracking-wide text-content-primary">
-        {reading ?? "not reported"}
-      </span>
-    </div>
-  );
-}
-
-/**
  * The tier-1 connection slot, and the one place on this page a `STRATEGY_STATUS` frame lands.
  *
  * Task 20.5. §7.5's table, §13.2(b). Requirements 7.1, 7.5, 14.5.
@@ -2277,9 +2240,6 @@ export default function LiveTrading() {
     refetch: refetchStrategies,
     state: strategiesState,
   } = usePanelState(readStrategies, { intervalMs: REFRESH.LIVE });
-
-  /** This browser's socket, which is not a fact about any exchange. */
-  const socketStatus = useConnectionStatus();
 
   /**
    * The strategies read, normalised ONCE.
@@ -3059,7 +3019,6 @@ export default function LiveTrading() {
           title="Execution attribution"
           state={readState}
           loading={{ kind: "skeleton-metric", rows: 1, columns: 6 }}
-          actions={<ClientSocketReading status={socketStatus} />}
           data-region="tier-1"
         >
           {/* Six equal-weight slots in ONE row: `flex-1` from a zero basis gives each the

@@ -1461,16 +1461,6 @@ const ALERT_CONDITION_REGION = "alertCondition";
  */
 const CONDITION_SEVERITY = "warning";
 
-/**
- * The severity the UNEVALUABLE case renders at.
- *
- * `info` resolves through `design/semantic.js`'s neutral entry, so the band carries no hue
- * at all. Requirement 1.5 spends colour on current state, risk or required action, and "no
- * state was reported" is none of the three — it is an absence of information, which is how
- * every other absence on this page is treated.
- */
-const UNEVALUABLE_SEVERITY = "info";
-
 /* ══════════════════════════════════════════════════════════════════════════
  * THE KILL SWITCH's CONFIRMATION (task 19.2 part B) — §8.4, Requirements 7.6, 19.1
  * ══════════════════════════════════════════════════════════════════════════
@@ -1503,9 +1493,8 @@ const KILL_SWITCH_CONFIRM_LABEL = Object.freeze({
  * recovery sentence per ledger would be copy no previous surface carried.
  */
 const HALT_DESCRIPTION = Object.freeze({
-  LIVE: "WARNING: Activating the Emergency Kill Switch will IMMEDIATELY halt all live "
-    + "strategy execution loops and block all new order submissions on connected live "
-    + "exchanges.",
+  LIVE: "WARNING: This IMMEDIATELY blocks every new live order from your strategies on "
+    + "connected exchanges. Orders already resting at an exchange are not cancelled.",
   PAPER: "Activating the Emergency Kill Switch will freeze all paper strategy execution "
     + "loops and prevent new simulated trades.",
 });
@@ -2033,7 +2022,6 @@ export default function Dashboard() {
    */
   const projectionPending = readAnswered && projectedFrom !== payload;
   const conditionFiring = readAnswered && alertCondition.firing;
-  const conditionUnevaluable = readAnswered && !alertCondition.evaluated;
 
   /**
    * One tier-2 zone's §11.1 state, from the ONE read's state and whether the zone has rows.
@@ -2385,7 +2373,7 @@ export default function Dashboard() {
           live risk affordances — the `Resume Trading` path into the existing confirmation, and
           the page's only link to `/app/risk`, which task 19.1b's removal of the Risk & Safety
           Matrix promised would still exist. Neither reading's derivation is touched. */}
-      {(isKillSwitchActive || !isCircuitBreakerArmed || conditionFiring || conditionUnevaluable) && (
+      {(isKillSwitchActive || !isCircuitBreakerArmed || conditionFiring) && (
         <div className="flex min-w-0 flex-col gap-2">
 
           {isKillSwitchActive ? (
@@ -2436,17 +2424,12 @@ export default function Dashboard() {
             </Alert>
           ) : null}
 
-          {conditionUnevaluable ? (
-            <Alert
-              severity={UNEVALUABLE_SEVERITY}
-              title={reasonOf(ALERT_CONDITION_REGION)}
-              data-region={ALERT_CONDITION_REGION}
-              data-alert-condition="unevaluable"
-            >
-              Nothing was checked, so nothing is known. This is not a report that the venues,
-              the strategies and the order submissions are all healthy.
-            </Alert>
-          ) : null}
+          {/* The `unevaluable` band ("No exchange, strategy or execution state was
+              reported… Nothing was checked, so nothing is known.") is no longer rendered,
+              at the owner's request: it appeared on every fresh account with nothing
+              connected yet, and read as an error. Its absence is NOT an all-clear — no
+              green "all healthy" band is shown in its place, and a firing condition above
+              is unaffected. */}
         </div>
       )}
 

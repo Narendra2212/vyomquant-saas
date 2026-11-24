@@ -324,7 +324,7 @@ describe('LiveTrading tier 1 (task 20.1)', () => {
     expect(tierOneContainer().contains(strip)).toBe(false);
   });
 
-  it('reports the venue-key status and this browser\'s socket as two separate readings', async () => {
+  it('reports the venue-key status, and no longer shows this browser\'s socket reading', async () => {
     bothRead();
 
     mount();
@@ -338,12 +338,10 @@ describe('LiveTrading tier 1 (task 20.1)', () => {
     expect(connection.querySelector('[title]').getAttribute('title'))
       .toContain('not that the venue answered');
 
-    // This browser's socket — a different fact, its own label, and NOT a tier-1 figure.
-    const client = document.querySelector('[data-client-reading="browser-socket"]');
-    expect(client).not.toBeNull();
-    expect(client.textContent).toContain('This browser\'s stream');
-    expect(client.querySelector('[data-metric-tier]')).toBeNull();
-    expect(tierOneContainer().contains(client)).toBe(false);
+    // The browser-socket reading ("This browser's stream: IDLE") was removed at the owner's
+    // request; it must not come back as a second, confusable connection status.
+    expect(document.querySelector('[data-client-reading="browser-socket"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('This browser\'s stream');
   });
 });
 

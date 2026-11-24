@@ -408,8 +408,10 @@ async def test_live_recent_executions_from_questdb(mock_user, dashboard_service)
 @pytest.mark.asyncio
 async def test_circuit_breaker_active_sets_blocked_risk_level(mock_user, dashboard_service):
     """Verify that when emergency kill switch is active, risk_level is immediately 'blocked'."""
-    from backend_app.routers.risk import _user_kill_switch_state
-    _user_kill_switch_state[mock_user["id"]] = True
+    # Engaged the way the Emergency Halt route engages it: through the shared tenant_halt
+    # store, which is what the dashboard reads (HALT-SYNC-01), not a per-worker dict.
+    from backend_app.core import tenant_halt
+    await tenant_halt.set_halt(mock_user["id"], True)
     
     try:
         with patch("backend_app.backend.dashboard_aggregation_service.DashboardAggregationService.get_open_positions", new_callable=AsyncMock) as mock_pos:
@@ -423,7 +425,7 @@ async def test_circuit_breaker_active_sets_blocked_risk_level(mock_user, dashboa
             health = await dashboard_service.get_health_status(mock_user, environment="live")
             assert health["risk_circuit_breaker_status"] == "triggered"
     finally:
-        _user_kill_switch_state[mock_user["id"]] = False
+        await tenant_halt.set_halt(mock_user["id"], False)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

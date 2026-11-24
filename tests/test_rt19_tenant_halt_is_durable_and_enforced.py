@@ -38,9 +38,11 @@ def redis():
         return r
 
     th._mirror.clear()
+    th._unshared_engage.clear()
     with patch.object(th, "_client", _client):
         yield r
     th._mirror.clear()
+    th._unshared_engage.clear()
 
 
 def test_halt_is_visible_to_a_worker_with_an_empty_mirror(redis):
@@ -107,3 +109,64 @@ def test_engine_blocks_when_halt_state_cannot_be_read(redis):
     res = _engine_call(uuid4())
     assert res["status"] == "blocked"
     assert "halt check failed" in res["message"]
+
+
+# ── HALT-SYNC-01 ─────────────────────────────────────────────────────────────────────────
+# A recovery made on one worker must take effect on every worker, and every screen must
+# report the halt every worker enforces.
+
+
+def test_recovery_on_another_worker_takes_effect_on_a_worker_that_cached_the_halt(redis):
+    """Worker B read the halt while it was on (mirror True); the user resumed on worker A.
+
+    B used to answer from its mirror without consulting the store, and refused every order
+    until it restarted. The store is now read first, so B follows the recovery.
+    """
+    tid = str(uuid4())
+    asyncio.run(th.set_halt(tid, True))
+    assert asyncio.run(th.is_halted(tid)) is True      # B's mirror now says halted
+    redis.d.pop(th._key(tid))                           # A's recovery clears the shared key
+    assert th.mirror_is_halted(tid) is True             # B still remembers the halt...
+    assert asyncio.run(th.is_halted(tid)) is False      # ...but follows the store
+    assert th.mirror_is_halted(tid) is False
+
+
+def test_an_engage_that_never_reached_the_store_still_halts_this_worker(redis):
+    """The fail-closed half of the old mirror-first read, kept on purpose."""
+    redis.fail = True
+    tid = str(uuid4())
+    assert asyncio.run(th.set_halt(tid, True)) is False
+    redis.fail = False                                  # store is back, and has no key
+    assert asyncio.run(th.is_halted(tid)) is True       # this worker still refuses
+    assert asyncio.run(th.set_halt(tid, False)) is True # an explicit, persisted resume
+    assert asyncio.run(th.is_halted(tid)) is False
+
+
+def test_an_unreadable_store_still_halts_a_tenant_this_worker_saw_halted(redis):
+    tid = str(uuid4())
+    asyncio.run(th.set_halt(tid, True))
+    redis.fail = True
+    assert asyncio.run(th.is_halted(tid)) is True
+
+
+def test_a_screen_sees_a_halt_set_on_another_worker(redis):
+    """The dashboard read the mirror, so a page served by another worker said 'active'."""
+    tid = str(uuid4())
+    asyncio.run(th.set_halt(tid, True))
+    th._mirror.clear()                                  # another worker / after a deploy
+    assert asyncio.run(th.read_halt_for_display(tid)) is True
+
+
+def test_a_screen_reports_halted_when_the_store_is_unreadable(redis):
+    """Execution fails closed then, so the screen must say trading is halted, not active."""
+    redis.fail = True
+    assert asyncio.run(th.read_halt_for_display(str(uuid4()))) is True
+
+
+def test_the_risk_router_reads_the_shared_store_for_screens(redis):
+    from backend_app.routers.risk import is_user_kill_switched_async
+
+    tid = str(uuid4())
+    asyncio.run(th.set_halt(tid, True))
+    th._mirror.clear()
+    assert asyncio.run(is_user_kill_switched_async(tid)) is True
