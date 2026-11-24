@@ -5,6 +5,26 @@
 
 import { createClient } from '@supabase/supabase-js';
 
+/**
+ * AUTH-TIMEOUT-01. supabase-js sets no timeout on its requests, so when the network stalls
+ * (a captive portal, a proxy that never answers, a laptop waking from sleep) a sign-in sat on
+ * "Authenticating..." forever with no message. Found launching the packaged desktop app on a
+ * network that could not reach Supabase; the web app behaves the same way.
+ *
+ * Only Auth requests (`/auth/v1/`) get a deadline. Database reads and Storage uploads keep the
+ * library's behaviour, because a large upload can legitimately take longer than this. A
+ * request that already carries its own `signal` keeps it.
+ */
+export const AUTH_REQUEST_TIMEOUT_MS = 30_000;
+
+export function fetchWithAuthTimeout(input, init = {}) {
+  const url = typeof input === 'string' ? input : input?.url || String(input);
+  if (init.signal || !url.includes('/auth/v1/') || typeof AbortSignal?.timeout !== 'function') {
+    return fetch(input, init);
+  }
+  return fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS) });
+}
+
 // Environment variables
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -240,7 +260,8 @@ try {
       // `recovery_token` among them was sent 2026-09-29 10:25Z, far past any GoTrue
       // recovery lifetime. So the regression has no reachable victim left.
       flowType: 'pkce',
-    }
+    },
+    global: { fetch: fetchWithAuthTimeout },
   });
 } catch (error) {
   console.error('Supabase configuration validation failed:', error.message);

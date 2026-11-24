@@ -351,6 +351,8 @@ import {
   validateReferralCode,
 } from "../lib/pendingReferral";
 
+import { isNetworkFailure, NETWORK_FAILURE_MESSAGE } from "../lib/networkFailure";
+
 // LEGAL-01: mirrored here only to refuse early in the form. The SERVER holds the
 // authoritative list (backend_app/core/restricted_jurisdictions.py) and refuses
 // regardless of what this constant says, so a stale copy here cannot admit
@@ -827,6 +829,8 @@ export default function AuthPage({ mode = "signin" }) {
       const msg = err.message || "";
       if (msg.toLowerCase().includes("invalid login credentials") || msg.toLowerCase().includes("invalid credentials")) {
         setError("Invalid email or password. Please check your credentials and try again.");
+      } else if (isNetworkFailure(err)) {
+        setError(NETWORK_FAILURE_MESSAGE);
       } else {
         setError(msg || "Authentication failed. Please check your inputs.");
       }

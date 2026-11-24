@@ -493,7 +493,7 @@ jobs:
       # not assumed. The screenshot is evidence, not a gate; the liveness check is the gate.
       - name: Install Linux smoke-test dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y xvfb imagemagick
+        run: sudo apt-get install -y xvfb imagemagick xdotool tesseract-ocr
 
       - name: Launch smoke test
         shell: bash
@@ -557,6 +557,69 @@ jobs:
             exit 1
           fi
           echo "OK:   the app launched and was still running after 30 seconds on ${{ matrix.label }}."
+
+      # DESKTOP-SMOKE-02. Linux only, because Xvfb + xdotool can drive a window headlessly on
+      # a hosted runner; Windows and macOS runners have no equivalent without extra tooling.
+      # 1. The window must actually DRAW. The first 0.1.5 run captured a black screen 30 s
+      #    after launch -- the process was alive, which the step above accepts, but liveness
+      #    alone cannot tell a rendered app from an empty window.
+      # 2. A sign-in with a nonexistent [QA-CERT] address must come back with the app's
+      #    "Invalid email or password". That message can only be produced by Supabase
+      #    answering, so it proves the PACKAGED app reaches the live auth service: the
+      #    webview's CSP, TLS and network path all work, not just the binary.
+      - name: Linux render and sign-in round trip
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          DISPLAY: ':98'
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          Xvfb :98 -screen 0 1440x900x24 >/dev/null 2>&1 &
+          sleep 2
+          algo22-terminal/src-tauri/target/release/algo22-terminal > smoke/e2e.log 2>&1 &
+          PID=$!
+
+          WID=""; RENDERED=0
+          for i in $(seq 1 45); do
+            sleep 2
+            WID=$(xdotool search --class algo22-terminal 2>/dev/null | while read -r w; do
+                    xwininfo -id "$w" | grep -q 'Width: 1280' && echo "$w"; done | head -n 1)
+            [ -n "$WID" ] || continue
+            import -window "$WID" smoke/linux-window.png
+            # Variation, not brightness: a blank window is uniform whether it is black or
+            # white (standard deviation 0); the rendered sign-in page measures about 0.077.
+            SD=$(identify -format '%[fx:standard_deviation]' smoke/linux-window.png)
+            if awk "BEGIN{exit !($SD > 0.03)}"; then RENDERED=1; break; fi
+          done
+          if [ "$RENDERED" -ne 1 ]; then
+            echo "FAIL: the window never rendered within 90 seconds."
+            cat smoke/e2e.log; kill "$PID" || true; exit 1
+          fi
+          echo "OK:   the window rendered after $((i * 2)) seconds."
+
+          xdotool mousemove --window "$WID" 640 260 click 1; sleep 0.5
+          xdotool type --delay 15 'qa-cert-desktop-smoke@example.com'
+          xdotool mousemove --window "$WID" 640 336 click 1; sleep 0.3
+          xdotool type --delay 15 'QA-CERT-not-a-real-password-1'
+          xdotool key Return
+
+          FOUND=0
+          for i in $(seq 1 20); do
+            sleep 3
+            import -window "$WID" smoke/linux-signin.png
+            tesseract smoke/linux-signin.png smoke/linux-signin >/dev/null 2>&1 || true
+            if grep -qi 'invalid email or password' smoke/linux-signin.txt; then FOUND=1; break; fi
+          done
+          kill "$PID" 2>/dev/null || true
+          if [ "$FOUND" -ne 1 ]; then
+            echo "FAIL: no 'Invalid email or password' after submitting a nonexistent account."
+            echo "--- what the screen said ---"; cat smoke/linux-signin.txt || true
+            exit 1
+          fi
+          echo "OK:   the packaged app reached Supabase and showed the wrong-password message."
 
       - name: Upload smoke-test evidence
         if: always()
