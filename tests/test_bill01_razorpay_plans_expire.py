@@ -157,11 +157,16 @@ class _PgClient:
     def eq(self, k, v): self._f.append((k, "=", v)); return self
     def neq(self, k, v): self._f.append((k, "<>", v)); return self
     def lt(self, k, v): self._f.append((k, "<", v)); return self
+    # BILL-TRIAL-01: the sweep excludes gateway-owned periods with `.is_(col, "null")`.
+    def is_(self, k, v):
+        assert v == "null", "only IS NULL is used by the sweep"
+        self._f.append((k, "IS NULL", None)); return self
     def limit(self, *_): return self
     def execute(self):
         from sqlalchemy import text
-        where = " AND ".join(f"{k} {o} :f{i}" for i, (k, o, _) in enumerate(self._f))
-        params = {f"f{i}": v for i, (_, _, v) in enumerate(self._f)}
+        where = " AND ".join(f"{k} IS NULL" if o == "IS NULL" else f"{k} {o} :f{i}"
+                             for i, (k, o, _) in enumerate(self._f))
+        params = {f"f{i}": v for i, (_, o, v) in enumerate(self._f) if o != "IS NULL"}
         if self._op == "select":
             r = self.c.execute(text(f"SELECT id::text AS id, subscription_tier, next_billing_date::text AS next_billing_date FROM public.profiles WHERE {where}"), params)
             return SimpleNamespace(data=[dict(x._mapping) for x in r])

@@ -135,6 +135,14 @@ CHECK_OVERRIDES = {
     # Nothing else on that table needs one: every other column is nullable, and
     # `chk_listing_disclosures_currency` is satisfied by leaving both capital bounds NULL
     # beside a NULL `capital_currency` -- it couples their presence, not their values.
+    # BILL-TRIAL-01 (#448). CHECK (currency ~ '^[A-Z]{3}$'), CHECK (billing_interval IN
+    # ('month','year')), CHECK (state IN (...)), CHECK (renewal_amount_minor > 0), and the
+    # trial-coherence CHECK: a non-trial row carries no trial_end and no trial amount.
+    "billing_subscriptions": {
+        "currency": "INR", "billing_interval": "month", "state": "created",
+        "renewal_amount_minor": 1, "is_trial": False,
+        "trial_end": None, "trial_amount_minor": None,
+    },
     "marketplace_listing_disclosures": {
         "supported_pairs": ["BTC/USDT"],
         "supported_exchanges": ["binance"],

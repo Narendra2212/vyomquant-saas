@@ -62,6 +62,13 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: vitest
         update-types: ['version-update:semver-major']
+      # CI-RED-2026-11-24: the grouped PRs #444/#445 carried MAJOR jumps for react 18→19,
+      # @testing-library/react 14→16, jsdom 23→31, @sentry/* 10→11 and @vitejs/plugin-react
+      # 4→6 (which requires vite 8 while vite majors are held above), and were merged with
+      # `npm ci` failing ERESOLVE -- every frontend job on main went red. Majors are now
+      # proposed for nobody in this tree; take them one at a time, deliberately.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   # ── The Tauri desktop app's Rust tree: the one cargo-audit cannot fully cover ──
   - package-ecosystem: cargo
@@ -107,6 +114,19 @@ updates:
     open-pull-requests-limit: 5
     ignore:
       - dependency-name: torch
+      # CI-RED-2026-11-24: #433/#442 moved numpy 1.26.4 → 2.5.5 (Requires-Python >=3.12) and
+      # numba 0.60 → 0.68 while the runtime is Python 3.11, so `pip install` failed in every
+      # job and in the production image. numpy 2 is an API break and numba's minors track
+      # numpy's, so both move only together with a Python upgrade, by hand.
+      - dependency-name: numpy
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: numba
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # CI-RED-2026-11-24: asgi-correlation-id 5 calls sentry_sdk.get_isolation_scope, which the
+      # pinned sentry-sdk 2.11 does not export -- every request 500s with Sentry on. Moves
+      # only together with a sentry-sdk upgrade.
+      - dependency-name: asgi-correlation-id
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: pip
     directory: /backend_app
@@ -116,6 +136,10 @@ updates:
     open-pull-requests-limit: 3
     ignore:
       - dependency-name: torch
+      - dependency-name: numpy
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: numba
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
   # ── GitHub Actions: every `uses:` in this repository is SHA-pinned ────────────
   # Which is the right posture, and also means a pinned action never updates by itself.
@@ -134,3 +158,9 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 3
+    # CI-RED-2026-11-24: #431 moved every image to python:3.15-slim; the pinned wheels do not
+    # exist for 3.15, so pandas tried to build from source and the image build failed. The
+    # Python line matches CI's PYTHON_VERSION and moves only with it; patch digests still flow.
+    ignore:
+      - dependency-name: python
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']

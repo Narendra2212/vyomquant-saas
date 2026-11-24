@@ -226,6 +226,10 @@ EVENT_PREFERENCE_MAP: Dict[str, Optional[str]] = {
     "subscription_updated": None,
     "subscription_cancelled": None,
     "cancellation_reversed": None,
+    # BILL-TRIAL-01: a failed debit and a started trial (which registers an autopay mandate)
+    # are money/access facts like the four above -- never suppressible.
+    "payment_failed": None,
+    "trial_started": None,
     # Account state the customer themselves just changed; suppressing the
     # confirmation would make the action look like it did not happen.
     "profile_updated": None,
