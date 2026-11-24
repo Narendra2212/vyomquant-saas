@@ -148,6 +148,19 @@ describe('Metric: tiers and formats', () => {
     expect(root().getAttribute('data-metric-tier')).toBe(String(tier));
   });
 
+  it('gives a tier-1 TEXT value the tier-2 size, and keeps the figure size for numbers', () => {
+    // A name at the 28px figure step wrapped over three lines on Live Trading; a number keeps it.
+    render(<Metric label="Strategy" value="Momentum Breakout · v4" format="raw" tier={1} />);
+    const text = screen.getByText('Momentum Breakout · v4');
+    expect(text.className).toContain('text-title');
+    expect(text.className).not.toContain('text-figure');
+    expect(text.className).toContain('font-semibold');
+    expect(root().getAttribute('data-metric-tier')).toBe('1');
+    cleanup();
+    render(<Metric label="Equity" value={12843.55} format="currency" tier={1} />);
+    expect(screen.getByText('12,843.55').className).toContain('text-figure');
+  });
+
   it('rejects a tier outside the three', () => {
     expect(() => render(<Metric label="Value" value={1} tier={4} />)).toThrow(/`tier` must be 1, 2 or 3/);
   });

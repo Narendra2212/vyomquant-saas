@@ -411,8 +411,14 @@ export function Metric({
   const hue = hasText(state) ? statusToken(state) : null;
 
   const numeric = NUMERIC_FORMATS.includes(resolvedFormat);
+  // A tier-1 TEXT value (a strategy name, a venue, a market) takes the tier-2 size. The
+  // 28px figure step is sized for a number of a few digits; a name at that size wrapped
+  // over three lines on Live Trading's attribution row ("Momentum / Breakout · / v4").
+  // It stays semibold and keeps its `data-metric-tier`, so the row still reads as the
+  // page's first tier — only the glyph size of words changes, never that of a figure.
+  const valueClasses = !numeric && resolvedTier === 1 ? tierClasses(2) : tierClasses(resolvedTier);
   const figureClasses = [
-    tierClasses(resolvedTier),
+    valueClasses,
     numeric ? 'font-mono tabular-nums' : '',
     hue ? '' : 'text-content-primary',
   ].filter(Boolean).join(' ');

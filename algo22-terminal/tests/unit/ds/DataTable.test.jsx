@@ -241,8 +241,10 @@ describe('DataTable formatCellValue', () => {
   });
 
   it('renders a timestamp in UTC, to the second', () => {
-    expect(formatCellValue('2024-03-11T12:04:00Z', 'timestamp')).toBe('2024-03-11 12:04:00Z');
-    expect(formatCellValue(new Date(0), 'timestamp')).toBe('1970-01-01 00:00:00Z');
+    expect(formatCellValue('2024-03-11T12:04:00Z', 'timestamp')).toBe('11 Mar 2024, 12:04:00 UTC');
+    expect(formatCellValue(new Date(0), 'timestamp')).toBe('1 Jan 1970, 00:00:00 UTC');
+    // UTC, not the machine's zone: 23:30 at -05:00 is the next day in UTC.
+    expect(formatCellValue('2024-12-31T23:30:05-05:00', 'timestamp')).toBe('1 Jan 2025, 04:30:05 UTC');
   });
 });
 
@@ -539,7 +541,7 @@ describe('DataTable keyboard access', () => {
   it('reaches a row through a link in its first cell when rowHref is given', () => {
     renderTable({ rowHref: (row) => `/app/trades/${row.id}` });
 
-    const link = screen.getByRole('link', { name: /2024-03-11 12:04:00Z/ });
+    const link = screen.getByRole('link', { name: /11 Mar 2024, 12:04:00 UTC/ });
     expect(link.getAttribute('href')).toBe('/app/trades/a');
     // The link is the activation surface, so the row itself is not a second one.
     expect(bodyRows()[0].getAttribute('tabindex')).toBeNull();
@@ -591,7 +593,7 @@ describe('DataTable responsive reduction', () => {
     // rows therefore give three distinctly named expanders rather than three "Show
     // remaining columns" buttons a screen reader cannot tell apart.
     const rowLabel = cellsOf('time')[0].textContent;
-    expect(rowLabel).toBe('2024-03-11 12:04:00Z');
+    expect(rowLabel).toBe('11 Mar 2024, 12:04:00 UTC');
     const expander = screen.getByRole('button', {
       name: `Show remaining columns for ${rowLabel}`,
     });
