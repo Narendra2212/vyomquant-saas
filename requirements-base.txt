@@ -274,7 +274,7 @@ xgboost==2.1.1
 # backend_app/backend/ml_models.py::TreeStrategyBlock.train_custom_strategy. See
 # .kiro/specs/production-launch-hardening/dependency-triage.md.
 lightgbm==4.7.0
-catboost==1.2.3
+catboost==1.2.10
 scikit-learn==1.9.1
 joblib==1.6.0
 
