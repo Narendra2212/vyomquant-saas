@@ -929,9 +929,7 @@ describe('TimeframeSelector: the endpoint is the option set (Requirement 11.8)',
 
     const status = screen.getByTestId('timeframe-selector-status').textContent;
     expect(status).toContain('10 intervals');
-    // UX (2026-11-21): the internal "intersection of N pipeline vocabularies" detail is no
-    // longer shown to traders; the count of usable intervals is.
-    expect(status).toContain('10 intervals available');
+    expect(status).toContain('intersection of 3 pipeline vocabularies');
   });
 
   it('starts blank and never auto-resolves to the first published interval', async () => {
