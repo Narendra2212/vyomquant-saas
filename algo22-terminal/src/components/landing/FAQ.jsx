@@ -84,6 +84,11 @@ const gettingStarted = [
       'Nothing. The Free plan includes the visual builder, VectorBT backtesting, paper trading and one active strategy, with no card required. Paid plans start with Trader, which is where a strategy can be automated on a connected exchange; Pro Quant adds machine learning nodes, parameter optimization and the ability to publish to the marketplace. The pricing section on this page lists every plan with its monthly and annual price in your own currency.',
   },
   {
+    question: 'Is there a trial of the paid plans?',
+    answer:
+      'Yes. Trader, Pro Quant and Business each start with a 10-day trial that costs one unit of the currency you pay in \u2014 the smallest amount the payment gateway accepts \u2014 and each plan card above shows that amount and the price charged after it. Starting the trial sets up autopay. Cancel any time within the 10 days from the billing page and you are never charged the plan price. If you keep it, the plan\u2019s full price is charged automatically on day 10 and on each renewal after that, until you cancel. One trial per account.',
+  },
+  {
     question: 'Can I earn money from strategies I build?',
     answer:
       'Yes, on Pro Quant and Business. You can publish eligible strategies to the Strategy Marketplace — a completed backtest and a real order block are required, and submissions are moderated before they go live — and you keep 90% of the marketplace subscription revenue they generate, with VyomQuant taking 10%. The share is calculated after the marketplace\u2019s payment, refund and chargeback handling, so reversals net out of earnings. Free and Trader can browse the marketplace and Trader can subscribe to strategies, but neither can publish.',
@@ -114,7 +119,7 @@ const platformAndRisk = [
   {
     question: 'Can I change or cancel my plan?',
     answer:
-      'Yes, from the billing panel at any time, with changes taking effect at the next cycle. Moving down a plan never deletes anything: strategies you built above your new capacity stay intact and readable, and the billing page tells you which allowances you are over. What a lower plan prevents is creating or activating MORE than it allows — not keeping what you already have.',
+      'Yes, from the billing panel at any time, with changes taking effect at the next cycle. Cancelling during a 10-day trial stops autopay before the first full charge, so nothing more is taken. Moving down a plan never deletes anything: strategies you built above your new capacity stay intact and readable, and the billing page tells you which allowances you are over. What a lower plan prevents is creating or activating MORE than it allows — not keeping what you already have.',
   },
   {
     question: 'What counts against my monthly limits?',

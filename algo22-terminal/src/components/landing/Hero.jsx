@@ -90,6 +90,7 @@ const PIPELINE = [
 const REASSURANCES = [
   'Paper trading is the default mode',
   'Your exchange keys, encrypted',
+  '10-day trial on every paid plan',
   'Cancel any time',
 ]
 
