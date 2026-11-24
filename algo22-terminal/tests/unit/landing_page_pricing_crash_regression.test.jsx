@@ -271,16 +271,47 @@ describe('Landing Page & Pricing — the published plan contract', () => {
       }
     });
 
-    it('says the figures are converted, and names the currency charged', async () => {
+    it('says the figures are converted (from US dollars, not rupees), and names the currency charged', async () => {
+      // This fixture carries no `price_source`, so it is a conversion.
       getPublicPlans.mockResolvedValue(USD_CATALOGUE);
       renderPricing();
 
       await waitFor(() =>
-        expect(
-          screen.getByText(/published in Indian Rupees .*and shown in USD at today’s exchange rate/),
-        ).toBeDefined(),
+        expect(screen.getByText(/Converted from USD at today’s exchange rate/)).toBeDefined(),
       );
       expect(screen.getByText(/You are charged in USD/)).toBeDefined();
+      expect(screen.queryByText(/published in Indian Rupees/)).toBeNull();
+    });
+
+    it('calls a fixed published price fixed, not a conversion of rupees', async () => {
+      const fixed = {
+        ...USD_CATALOGUE,
+        plans: USD_CATALOGUE.plans.map((plan) => ({ ...plan, price_source: 'published' })),
+        checkout_currency: 'USD',
+      };
+      getPublicPlans.mockResolvedValue(fixed);
+      renderPricing();
+
+      await waitFor(() => expect(screen.getByText(/Fixed prices in USD/)).toBeDefined());
+      expect(screen.queryByText(/exchange rate/)).toBeNull();
+      expect(screen.queryByText(/Indian Rupees/)).toBeNull();
+    });
+
+    it('names the REAL charge currency when the display currency is not chargeable', async () => {
+      // JPY is shown for reference; checkout charges USD. It used to say "charged in JPY".
+      const jpy = {
+        ...USD_CATALOGUE,
+        currency: 'JPY',
+        currency_symbol: '¥',
+        checkout_currency: 'USD',
+        plans: USD_CATALOGUE.plans.map((plan) => ({ ...plan, currency: 'JPY', price_source: 'fx' })),
+      };
+      getPublicPlans.mockResolvedValue(jpy);
+      renderPricing();
+
+      await waitFor(() => expect(screen.getByText(/for reference only/)).toBeDefined());
+      expect(screen.getByText(/You are charged in USD/)).toBeDefined();
+      expect(screen.queryByText(/charged in JPY/)).toBeNull();
     });
 
     it('quotes the same figure in the CTA as on the card', async () => {

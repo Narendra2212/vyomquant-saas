@@ -109,3 +109,28 @@ def test_a_kill_switch_engaged_at_the_boundary_is_a_clean_refusal(harness, monke
     assert exchange.calls == []
     assert result["status"] == "failed", result
     assert "SUBMISSION_UNKNOWN" not in str(result)
+
+
+# ── LIVE-SBX-UI: the dashboard reports the same policy the order path enforces ──────────────
+
+
+@pytest.mark.parametrize("value,expected", [("true", True), ("1", True), ("", False), ("false", False)])
+def test_dashboard_execution_policy_reports_the_sandbox_flag(monkeypatch, value, expected):
+    """The Live Trading strip says "testnet, no real funds" only when this is True."""
+    from backend_app.backend.dashboard_aggregation_service import _execution_policy
+
+    monkeypatch.setenv("VYOMQUANT_LIVE_SANDBOX_ONLY", value)
+    assert _execution_policy() == {"live_sandbox_only": expected}
+
+
+def test_dashboard_execution_policy_is_unknown_not_false_when_the_gate_cannot_be_read(monkeypatch):
+    """An unreadable gate must not be reported as "real money" or "testnet" — the client keeps
+    its conservative wording on None."""
+    from backend_app.backend import dashboard_aggregation_service as das
+    import backend_app.core.live_execution_gate as gate
+
+    def boom():
+        raise RuntimeError("unreadable")
+
+    monkeypatch.setattr(gate, "live_sandbox_only", boom)
+    assert das._execution_policy() == {"live_sandbox_only": None}

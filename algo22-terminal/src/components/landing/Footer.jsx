@@ -221,7 +221,7 @@ export default function Footer() {
               className="inline-flex items-center gap-2 text-body text-content-secondary transition-colors duration-150 hover:text-content-primary"
             >
               <MonitorDown className="h-4 w-4" aria-hidden="true" />
-              Windows, macOS &amp; Linux — check release status
+              Windows, macOS &amp; Linux — beta downloads
             </Link>
           </div>
 

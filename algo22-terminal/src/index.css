@@ -93,7 +93,9 @@
 
   ::selection {
     background-color: rgba(0, 212, 255, 0.2);
-    color: #F0F2F5;
+    /* Was #F0F2F5 — the dark theme's near-white ink, which made selected text all but
+       vanish on the light theme's pale-cyan highlight. */
+    color: var(--color-content-primary);
   }
 
   /* The landing page's navbar is `position: fixed`, so a `scrollIntoView` to an
@@ -172,14 +174,14 @@
   justify-content: center;
   padding: 0.75rem 1.5rem;
   border-radius: 0.5rem;
-  border: 1px solid #1E2530;
-  color: #F0F2F5;
+  border: 1px solid var(--color-line-default);
+  color: var(--color-content-primary);
   font-weight: 500;
   font-size: 0.875rem;
   transition: all 0.2s;
   &:hover {
-    background-color: #151821;
-    border-color: #2A3441;
+    background-color: var(--color-surface-raised);
+    border-color: var(--color-line-strong);
   }
 }
 
@@ -201,15 +203,20 @@
 }
 
 /* -- Cards ---------------------------------------------------------------- */
+/* THEME TOKENS, NOT LITERALS. These were the dark theme's #0F1117 / #1E2530 written out by
+   hand, so in the LIGHT theme a card stayed near-black while its text took the light theme's
+   dark ink: the legal pages' section headings rendered rgb(22,25,31) on rgb(15,17,23) —
+   invisible — on production. `--color-surface-panel` / `--color-line-default` are those same
+   two values in the dark theme and the right ones in the light theme. */
 @utility card-surface {
-  background-color: #0F1117;
-  border: 1px solid #1E2530;
+  background-color: var(--color-surface-panel);
+  border: 1px solid var(--color-line-default);
   border-radius: 0.75rem;
 }
 
 @utility card-elevated {
-  background-color: #0F1117;
-  border: 1px solid #1E2530;
+  background-color: var(--color-surface-panel);
+  border: 1px solid var(--color-line-default);
   border-radius: 0.75rem;
   transition: all 0.3s;
   &:hover {
@@ -232,8 +239,8 @@
 @utility terminal-frame {
   position: relative;
   border-radius: 0.75rem;
-  border: 1px solid #1E2530;
-  background-color: #0F1117;
+  border: 1px solid var(--color-line-default);
+  background-color: var(--color-surface-panel);
   overflow: hidden;
 }
 
@@ -247,22 +254,24 @@
     height: 6px;
   }
 
+  /* Theme tokens rather than the dark theme's literals, so the light theme does not get a
+     near-black scrollbar track down the side of every light page. */
   ::-webkit-scrollbar-track {
-    background: #080A0E;
+    background: var(--color-surface-canvas);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #1E2530;
+    background: var(--color-line-default);
     border-radius: 3px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #2A3441;
+    background: var(--color-line-strong);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #1E2530 #080A0E;
+    scrollbar-color: var(--color-line-default) var(--color-surface-canvas);
   }
 }
 
@@ -284,4 +293,16 @@
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+
+/* HEADINGS WRAP IN BALANCED LINES. Without this the landing hero broke as
+   "Build It. Trade It. Earn From / It." and section headings left a lone word on their last
+   line ("…described / plainly"). `text-wrap: balance` evens the lines of short multi-line
+   headings; browsers that do not support it ignore it and wrap as before. */
+@layer base {
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
 }

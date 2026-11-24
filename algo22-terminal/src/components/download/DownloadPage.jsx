@@ -105,7 +105,12 @@ export default function DownloadPage() {
             <div className="text-xs font-mono text-brand uppercase tracking-wider mb-4">Official Release Downloads</div>
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-content-primary mb-4">Download VyomQuant Terminal</h1>
             <p className="text-content-secondary max-w-xl mx-auto mb-8">
-              Institutional-grade desktop application published by {RELEASE_CONFIG.publisher}.
+              {/* Was "Institutional-grade desktop application" under a green "Production" tag,
+                  while the landing page (correctly) calls the same build an unsigned beta. */}
+              The VyomQuant desktop terminal for Windows, macOS and Linux, published by{' '}
+              {RELEASE_CONFIG.publisher}. An early beta: not yet code-signed, so your operating
+              system will warn you on first launch.
+
             </p>
             <div className="inline-flex items-center gap-3 px-4 py-2 rounded-lg bg-surface-raised border border-line-default mb-6">
               <GitBranch className="w-4 h-4 text-brand" />
@@ -113,7 +118,7 @@ export default function DownloadPage() {
               <span className="w-px h-4 bg-border-default" />
               <Calendar className="w-4 h-4 text-content-secondary" />
               <span className="text-sm font-mono text-content-secondary">{RELEASE_CONFIG.buildDate}</span>
-              <span className="text-xs font-mono text-status-profit bg-status-profit-wash px-2 py-0.5 rounded-sm">Production</span>
+              <span className="text-xs font-mono text-status-warning bg-status-warning-wash px-2 py-0.5 rounded-sm">Beta · unsigned</span>
             </div>
 
             {detectedOS && (

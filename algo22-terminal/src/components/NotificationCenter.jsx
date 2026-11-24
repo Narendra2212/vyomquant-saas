@@ -90,7 +90,7 @@ function NotificationCenter() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
-  const [wsConnected, setWsConnected] = useState(false);
+  const [, setWsConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const wsSubscriptionRef = useRef(null);
 
@@ -335,32 +335,9 @@ function NotificationCenter() {
           </div>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: 6,
-              background: wsConnected ? `${alpha(token.status.profit.fg, 8)}` : `${alpha(token.status.loss.fg, 8)}`,
-              border: `1px solid ${alpha(wsConnected ? token.status.profit.fg : token.status.loss.fg, 25)}`,
-              borderRadius: 20,
-              padding: '4px 12px',
-            }}>
-              <div style={{ 
-                width: 7, 
-                height: 7, 
-                borderRadius: '50%', 
-                background: wsConnected ? token.status.profit.fg : token.status.loss.fg,
-                animation: wsConnected ? 'pulse 2s infinite' : 'none'
-              }} />
-              <span style={{ 
-                fontSize: token.text.micro /* was 11: connection state chip */, 
-                color: wsConnected ? token.status.profit.fg : token.status.loss.fg,
-                fontFamily: 'monospace',
-                fontWeight: 700
-              }}>
-                {wsConnected ? 'STREAM LIVE' : 'OFFLINE'}
-              </span>
-            </div>
-            
+            {/* The "STREAM LIVE" / "OFFLINE" pill is removed, with the shell's "IDLE" pill: it
+                said OFFLINE whenever the live socket was idle, which is most of the time, and
+                read as the notification service being down. */}
             <button
               onClick={handleRefresh}
               disabled={refreshing}
@@ -624,7 +601,7 @@ function NotificationCenter() {
               {searchQuery 
                 ? `No notifications matching "${searchQuery}".`
                 : selectedCategory === 'all'
-                ? "Your quantitative trading systems and risk engines are running normally."
+                ? "You have no notifications yet. Trade, strategy, risk and account alerts will appear here."
                 : `No notifications recorded under ${CATEGORIES.find(c => c.id === selectedCategory)?.label}.`
               }
             </p>

@@ -662,6 +662,11 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       expect(
         screen.getByRole('button', { name: 'Is the desktop app available?' }),
       ).toBeTruthy();
+      // DESKTOP-FAQ-01: it must agree with the download section, which publishes the beta.
+      const answer = document.body.textContent;
+      expect(answer).not.toMatch(/Not yet, on any operating system/);
+      expect(answer).not.toMatch(/none is published for download/);
+      expect(answer).toContain(`version ${DESKTOP_RELEASE.version}`);
       expect(screen.queryByText(/50\+ exchanges/)).toBeNull();
       // "Elite" was a tier from an older price list that no longer exists.
       expect(screen.queryByText(/Elite/)).toBeNull();

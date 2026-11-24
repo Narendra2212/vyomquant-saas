@@ -1537,6 +1537,9 @@ const deploymentLabel = (row) =>
 /** Where a trader goes to deploy one. `App.jsx`'s route, not a guess. */
 const STRATEGIES_ROUTE = "/app/strategies";
 
+/** The strip's sentence while live orders are confined to exchange testnets (LIVE-SBX-UI). */
+const LIVE_SANDBOX_DETAIL = "Live — exchange testnet orders, no real funds";
+
 /** "The one strategy this page lists was asked …" / "All 4 … were asked …", with the answer. */
 const askedClause = (count, answer) =>
   (count === 1
@@ -2234,6 +2237,8 @@ export default function LiveTrading() {
     // superseded figure back on screen (Requirement 14.5).
     lastUpdated: exchangeSyncedAt,
   } = usePanelState(readDashboard, { intervalMs: REFRESH.LIVE });
+  /** `execution_policy.live_sandbox_only` from the dashboard read; anything but `true` is "not known to be testnet". */
+  const liveSandboxOnly = exchangePayload?.execution_policy?.live_sandbox_only === true;
   const {
     data: strategiesPayload,
     error: strategiesError,
@@ -2772,7 +2777,15 @@ export default function LiveTrading() {
           This states what the ROUTE is — the live ledger, real capital — and is the one
           instance on the page that announces, so a screen reader hears it once. The tier-1
           `Environment` figure below is a different claim; see the module docblock. */}
-      <TradingEnvironmentBadge variant="strip" environment="LIVE" announce />
+      <TradingEnvironmentBadge
+        variant="strip"
+        environment="LIVE"
+        announce
+        // LIVE-SBX-UI: the strip said "real funds, real orders" while production confines live
+        // orders to exchange TESTNETS. The server now reports that policy; only an explicit
+        // `true` softens the sentence — unknown keeps the real-money warning.
+        detail={liveSandboxOnly ? LIVE_SANDBOX_DETAIL : null}
+      />
 
       {/* ═══ THE ONE FAILURE STATE (Requirement 14.5, §11.1) ══════════════════════
           Rendered INSTEAD of the body, so a broken read leaves no figure, no marker and no
