@@ -76,9 +76,15 @@ const STEPS = [
   },
   {
     icon: Rocket,
+    // LIVE-DISC-01: "Go live" named step four, and the description said "connect your own
+    // exchange keys" with nothing to say where the order ends up. Production runs
+    // `VYOMQUANT_LIVE_SANDBOX_ONLY=true`, so `core/live_execution_gate` refuses any venue write
+    // not proven to address a testnet. A visitor reading four steps should learn at step four
+    // that the fourth one reaches a sandbox today, not after paying for Trader and watching an
+    // order get refused. `FAQ.jsx` says so already; this is the same fact where it is read.
     title: 'Go live when ready',
     description:
-      'Connect your own exchange keys and promote the strategy. Position caps and drawdown stops stay armed the whole time.',
+      'Connect your own exchange keys and promote the strategy. Orders route to the exchange sandbox during early access, and position caps and drawdown stops stay armed the whole time.',
     icon_: 'text-status-profit',
     wash: 'bg-status-profit-wash',
     ring: 'border-status-profit/30',

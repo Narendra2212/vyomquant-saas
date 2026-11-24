@@ -92,12 +92,59 @@
  * The 0.1.0 and 0.1.1 bundles both embed Tauri 2.10.3, which is affected by
  * GHSA-7gmj-67g7-phm9 / CVE-2026-42184 -- an origin-confusion flaw that lets a REMOTE page
  * invoke IPC commands the app means to expose only to its own local content. Upstream fixed
- * it in 2.11.1; these bundles carry 2.12.5, so 0.1.2 is the first desktop release that is
- * not affected. Nothing user-visible changed, which is exactly why the version had to move:
- * there is otherwise no way for a user to tell the two apart.
+ * it in 2.11.1; the 0.1.2 bundles carried 2.12.5, so 0.1.2 was the first desktop release
+ * that is not affected. Nothing user-visible changed, which is exactly why the version had
+ * to move: there is otherwise no way for a user to tell the two apart.
  *
  * Verified by reading `src-tauri/Cargo.lock` at each tag rather than from the changelog:
  * `desktop-v0.1.0` 2.10.3, `desktop-v0.1.1` 2.10.3, `6817dd51` 2.12.5.
+ *
+ * WHY 0.1.3 REPLACED 0.1.2: FOUR SOUNDNESS ADVISORIES, SAME REASONING AGAIN
+ * ------------------------------------------------------------------------
+ * Four crates in 0.1.2's dependency tree carried soundness advisories that had a published
+ * fix, and 0.1.3 moves past all four: `anyhow` 1.0.102 -> 1.0.104 (RUSTSEC-2026-0190),
+ * `event-listener` 5.4.1 -> 5.4.2 (RUSTSEC-2026-0221), `rustix` 1.1.4 -> 1.1.6
+ * (RUSTSEC-2026-0486) and `tokio` 1.51.0 -> 1.54.1 (RUSTSEC-2026-0386). The runtime moved
+ * with them, 2.12.5 -> 2.12.7. The `greet` command -- `tauri create` scaffolding that no
+ * frontend code ever called but that was still reachable over IPC -- is gone, so the app
+ * now registers no IPC commands at all.
+ *
+ * Nothing user-visible changed here either, and that is again the reason the version moved
+ * rather than a reason to leave it: the version is the only signal a user holding an
+ * installer has.
+ *
+ * ONE ADVISORY IS KNOWINGLY STILL OPEN, and saying so here is the point. `glib` 0.18.5 is
+ * affected by RUSTSEC-2024-0429, fixed upstream in 0.20.0, and cannot move: glib 0.18 is
+ * required by the whole gtk-rs 0.18 family plus `webkit2gtk` 2.0.2 and `javascriptcore-rs`
+ * 1.1.2, which is the Linux webview stack Tauri 2 is built on. It affects the Linux bundles
+ * only, and the defect is in `VariantStrIter`, an API this app never calls. `RELEASE-NOTES`
+ * for this version states the same thing, so the page and the notes cannot drift.
+ *
+ * WHY 0.1.4 REPLACED 0.1.3: A DEFECT ONLY THE PACKAGED SHELL COULD HAVE
+ * ---------------------------------------------------------------------
+ * In 0.1.3 and every release before it, dragging a block from the Strategy Builder palette
+ * onto the canvas did nothing. It affected Windows, macOS and Linux equally and never
+ * affected the web app, because the cause lived in the Tauri window configuration rather
+ * than in `src/`: Tauri installs its own drag-drop handler on the webview to produce native
+ * file-drop events, it is enabled by default, and Tauri's own config reference states that
+ * disabling it is REQUIRED for HTML5 drag and drop to work in the page. The palette is HTML5
+ * drag and drop, so the native handler consumed the events first. 0.1.4 sets
+ * `dragDropEnabled: false`; nothing here uses native file-drop, so nothing is lost.
+ *
+ * `tests/unit/guards/desktop-window-config.test.js` pins it, and pins the two facts that
+ * justify it -- that the builder really does use HTML5 drag and drop, and that nothing
+ * consumes the native events -- so the setting cannot be deleted as unexplained.
+ *
+ * TWO MORE 0.1.3 SYMPTOMS WERE FIXED SERVER-SIDE AND NEEDED NO NEW INSTALL, which is why
+ * they are not what moved the version: the API's CORS allow-list did not contain the origin
+ * a packaged Tauri app sends, so every panel read "No connection" while sign-in kept working
+ * through Supabase; and `ETag` was not exposed cross-origin, so the block registry could
+ * never be revalidated and was refetched in full on every visit.
+ *
+ * Measured from run 45121441104, built from f20bd7b5 with `--locked`. Every byte count and
+ * digest below was re-derived from the downloaded artifact and reconciled against the figure
+ * the build machine reported for the same file. Rust builds are not bit-reproducible, so
+ * these digests belong to that run specifically rather than to the source commit.
  *
  * `bytes` is the exact byte count, so the rendered size is derived rather than typed and
  * cannot drift from the file. `sha256` is what a user's `shasum -a 256` will print.
@@ -113,21 +160,21 @@
 
 /** The published release. One version is offered at a time. */
 export const DESKTOP_RELEASE = Object.freeze({
-  version: '0.1.2',
-  tag: 'desktop-v0.1.2',
-  publishedOn: '2026-11-03',
+  version: '0.1.4',
+  tag: 'desktop-v0.1.4',
+  publishedOn: '2026-11-23',
   publisher: 'Aerora Dynamics Private Limited',
   // Plain text, same origin, same prefix as the installers. The GitHub release page for
   // this tag exists and is correct, but the repository is private, so linking it would put
   // a 404 behind a "release notes" control on a public page.
-  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.2/RELEASE-NOTES.txt',
+  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.4/RELEASE-NOTES.txt',
   /** No certificate is configured on any platform. Read by the UI; never hardcoded there. */
   signed: false,
 });
 
 // Version-scoped, so a future release cannot overwrite these bytes and the objects can be
 // cached immutably. Served by the same CloudFront distribution as the SPA.
-const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.2';
+const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.4';
 
 /**
  * Keyed by the SAME platform ids `DownloadPage.jsx` uses for its tabs and `pageFields.js`
@@ -137,10 +184,10 @@ const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.2';
 export const DESKTOP_ARTIFACTS = Object.freeze({
   windows: Object.freeze({
     platform: 'windows',
-    filename: 'VyomQuant_0.1.2_x64-setup.exe',
-    url: `${ASSET_BASE}/VyomQuant_0.1.2_x64-setup.exe`,
-    bytes: 2657837,
-    sha256: 'db25ae09a5d39398ef6b6ab9d15969a93828b78f2e7df7fdf245c6ed9bfcf2f4',
+    filename: 'VyomQuant_0.1.4_x64-setup.exe',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_x64-setup.exe`,
+    bytes: 2695435,
+    sha256: '3db2a11c58303af6b65da0e4af45fecc67d6527283cec333c47db0dc12b366d2',
     requires: 'Windows 10 or 11, 64-bit',
     firstRun:
       'Unsigned build: SmartScreen will say "Windows protected your PC". '
@@ -148,10 +195,10 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   macos: Object.freeze({
     platform: 'macos',
-    filename: 'VyomQuant_0.1.2_universal.dmg',
-    url: `${ASSET_BASE}/VyomQuant_0.1.2_universal.dmg`,
-    bytes: 7264583,
-    sha256: '5b811d4fd30c35c8a0411e2cffcf8f710a48515b99b75ddc63272fc945986814',
+    filename: 'VyomQuant_0.1.4_universal.dmg',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_universal.dmg`,
+    bytes: 7382953,
+    sha256: '5c8c9e9fdde40a8a6526c2a7fe3d2bb20a07aed7c731e556599f654a9efadfc9',
     requires: 'macOS 12 or later — universal (Apple silicon and Intel)',
     // The strongest warning of the four, because macOS does not merely warn: Gatekeeper
     // refuses an unnotarized app outright, and a user with no instruction concludes the
@@ -163,21 +210,21 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   linuxAppImage: Object.freeze({
     platform: 'linuxAppImage',
-    filename: 'VyomQuant_0.1.2_amd64.AppImage',
-    url: `${ASSET_BASE}/VyomQuant_0.1.2_amd64.AppImage`,
-    bytes: 83007992,
-    sha256: '0b3e2ca2b6d2fa4d3269d4e3d1cb6c7f490ed3893bc4c8128c1d2182c29dca43',
+    filename: 'VyomQuant_0.1.4_amd64.AppImage',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.AppImage`,
+    bytes: 83126776,
+    sha256: '05f3ed39a7befa11e68f0ae5c6ea03d13f8cf2090eada88c8b145c7fc07ef5fe',
     requires: 'Any x86_64 desktop with glibc 2.35 or newer — built on Ubuntu 22.04',
-    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.2_amd64.AppImage',
+    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.4_amd64.AppImage',
   }),
   linuxDeb: Object.freeze({
     platform: 'linuxDeb',
-    filename: 'VyomQuant_0.1.2_amd64.deb',
-    url: `${ASSET_BASE}/VyomQuant_0.1.2_amd64.deb`,
-    bytes: 4735826,
-    sha256: 'd43d73b0e02a1da93d110544c596139c4d91ffbb4a461e3824da9264b681cd99',
+    filename: 'VyomQuant_0.1.4_amd64.deb',
+    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.deb`,
+    bytes: 4863846,
+    sha256: '2b6197a5b47fdeabff437cb0c717640efffb94c152d55ebbf840cb843f2bbae3',
     requires: 'Debian 12, Ubuntu 22.04 or newer',
-    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.2_amd64.deb',
+    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.4_amd64.deb',
   }),
 });
 

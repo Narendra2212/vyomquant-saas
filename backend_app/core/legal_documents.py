@@ -38,10 +38,10 @@ logger = logging.getLogger("LegalDocuments")
 
 #: The version of the legal documents this build publishes.
 #: MUST equal LEGAL_VERSION in algo22-terminal/src/legal/documents.js.
-LEGAL_VERSION: Final[str] = "2026-10-23"
+LEGAL_VERSION: Final[str] = "2026-11-23"
 
 #: Human-facing effective date, mirrored from the same source.
-LEGAL_EFFECTIVE_DATE: Final[str] = "23 October 2026"
+LEGAL_EFFECTIVE_DATE: Final[str] = "23 November 2026"
 
 #: The document ids a signup must accept. Mirrors SIGNUP_REQUIRED_DOCUMENTS.
 REQUIRED_DOCUMENTS: Final[FrozenSet[str]] = frozenset(

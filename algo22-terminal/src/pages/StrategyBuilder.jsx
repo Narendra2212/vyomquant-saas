@@ -107,6 +107,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useReducer,
   useRef,
@@ -3737,6 +3738,82 @@ function StrategyBuilderCanvas({
     })
     ?? (savedVersion === null ? NO_NAMED_VERSION_REFUSAL : null);
 
+  /* ── LAYOUT-02: the refusal sentences are a strip, not toolbar furniture ───────────────
+   *
+   * THE DEFECT. `ds/CommandButton` renders `disabledReason` as a sibling span beside the
+   * control, which is right for a lone button. All three header actions are refused at once
+   * for most of a strategy's life — a new canvas is unsaved and invalid, so Save states the
+   * validation error and Backtest and Deploy each state the missing save — so the cluster
+   * held three buttons AND three sentences inside a toolbar ROW. Capped at `46ch` it wrapped
+   * to six lines and the row grew to fit: 241px at 1280x720, 177px at 1536x864. Everything
+   * else in the row (Back, the name field, the save and version chips) is
+   * `alignItems: 'center'`, so it floated in the middle of that band with ~90px of nothing
+   * above it — which is the "extra space" this was reported as. The canvas paid for it: 362px
+   * of a 664px page.
+   *
+   * MEASURED AFTER, same states and viewports: 131px at 1280x720 and at 1536x864, 85px at
+   * 1920x1080, and 1px of blank above the Back button rather than ~90px. The canvas band goes
+   * from 362px to 473px at 1280x720 — 55% of the page to 71%.
+   *
+   * STILL CROWDED BELOW ~1100px, and it is worth being plain about why rather than implying
+   * this fixed it. The toolbar's own inventory is 371px of identity, 447px of canvas chrome
+   * and 379px of commands against 1022px of row at 1280 and ~790px at 1024, so the row wraps
+   * to two lines at 1280 and three at 1024 (169px). Every line now carries controls instead
+   * of sentences, and nothing overflows or scrolls, but the real remedy at 1024 is fewer
+   * controls in the row — the three zoom buttons duplicate React Flow's own `<Controls />`
+   * cluster inside the canvas — and that is a product decision, not a layout one.
+   *
+   * It is NOT the same bug as LAYOUT-01 and the earlier fix did not miss it. LAYOUT-01 was
+   * the root element claiming `100vh` inside `<main>`, so the COLUMN overflowed its container
+   * and the surplus fell between the toolbar and the canvas. This is the toolbar itself being
+   * tall, with every pixel inside the column. `tests/e2e/strategyBuilderLayout.spec.ts` passes
+   * either way: its invariant is that the column's children tile it with no gap, and a 241px
+   * toolbar tiles perfectly.
+   *
+   * THE FIX. The sentences move out of the row and into a strip under it, and each button
+   * points `aria-describedby` at its sentence there (`CommandButton`'s `reasonId`). Nothing is
+   * hidden, nothing is truncated and nothing is paraphrased: the same strings, in the same
+   * order, with the full toolbar width to sit on instead of `46ch`. The strip exists only
+   * while something is refused, so a saved valid strategy gets a plain one-line toolbar.
+   *
+   * ONE LIST DRIVES BOTH, which is the part that matters. A button is handed `reasonId` only
+   * when this array carries its sentence, so the id a control points at and the element that
+   * holds the text cannot disagree. Where a refusal is somehow unstated — `saveRefused` can be
+   * true with `saveRefusal` answering `null` if `isValid` is false with no counted errors — no
+   * entry is produced, no `reasonId` is passed, and `CommandButton` falls back to its own span
+   * and its own dev-time throw, exactly as before this change.
+   *
+   * Regression: tests/unit/strategyBuilder.reviewMode.test.jsx, tests/unit/pages/
+   * strategyBuilder.layout.test.js, tests/e2e/strategyBuilderLayout.spec.ts.
+   */
+  const headerActionRefusals = useMemo(
+    () =>
+      [
+        { action: 'save', reason: saveRefused ? saveDisabledReason : null },
+        { action: 'backtest', reason: backtestRefusal },
+        { action: 'deploy', reason: deployRefusal },
+      ].filter((entry) => typeof entry.reason === 'string' && entry.reason.trim() !== ''),
+    [saveRefused, saveDisabledReason, backtestRefusal, deployRefusal],
+  );
+
+  /**
+   * The id of the element carrying one action's refusal, or `undefined` when the strip does
+   * not carry it.
+   *
+   * Namespaced by `useId` rather than written as a literal: two builders in one document —
+   * which is what a test file that renders the page twice without unmounting produces —
+   * would otherwise emit duplicate ids and `aria-describedby` would resolve to whichever came
+   * first.
+   */
+  const refusalIdPrefix = useId();
+  const refusalReasonId = useCallback(
+    (action) =>
+      headerActionRefusals.some((entry) => entry.action === action)
+        ? `${refusalIdPrefix}-refusal-${action}`
+        : undefined,
+    [refusalIdPrefix, headerActionRefusals],
+  );
+
   /**
    * The market the graph names, or `null` when it does not name one yet.
    *
@@ -3997,181 +4074,257 @@ function StrategyBuilderCanvas({
       Regression: tests/unit/pages/strategyBuilder.layout.test.js
     */
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: token.surface.panel }}>
-      {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: token.surface.raised, borderBottom: `1px solid ${token.line.default}`, gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Button variant="ghost" size="sm" Icon={ArrowLeft} onClick={onBack}>Back</Button>
-          {/*
-            The name is part of the record a save writes, so review mode disables it with the
-            rest of the editing surface (task 24.7). Leaving it live would let a trader retype
-            the strategy's name on a tablet and lose it, with the only Save on the page refused.
-          */}
-          <Inp
-            id="strategy-name"
-            aria-label="Strategy name"
-            ph="Strategy Name"
-            val={strategyName}
-            disabled={reviewMode}
-            onChange={(e) => setStrategyName(e.target.value)}
-          />
-          {/*
-            The version chip (task 24.8, Requirement 5.7). It reads `savedVersion` — the label a
-            save response carried — and nothing else, so it and the save toast cannot disagree.
+      {/*
+        Toolbar (LAYOUT-02 — see `headerActionRefusals` above for the defect and the fix).
 
-            When the server has stated no label the chip says so rather than showing a number:
-            `POST /api/strategies` genuinely answers without one, and "no version label yet"
-            is a true sentence where "version 1" would be a guess the author would then deploy.
-          */}
-          {/*
-            LAUNCH AUDIT: the save state, in words, next to the name. After a successful save the
-            only confirmation was a toast that disappears and a small status line at the bottom
-            of the page, so an author could not tell at a glance whether the canvas was stored.
-            One observation of the same values the Backtest and Deploy refusals read: no id yet →
-            "Not saved yet"; an id and an unchanged graph → "Saved"; an id and a changed graph →
-            "Unsaved changes"; a save in flight → "Saving…".
-          */}
-          <span
-            data-testid="builder-save-chip"
-            data-save-state={
-              isSavingStrategy
-                ? 'saving'
+        A COLUMN of two things, not one row: the controls, which fit on a line, and the strip
+        of refusal sentences, which does not and used to stretch the line to fit. The padding,
+        the raised surface and the bottom border stay on this element so the toolbar still
+        reads as one band whether or not the strip is there.
+      */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '12px 16px', background: token.surface.raised, borderBottom: `1px solid ${token.line.default}` }}>
+        {/*
+          The control row. `flexWrap` with a `rowGap` because the inventory genuinely does not
+          fit at every width this route serves: measured at 1280, the row is 1022px wide and
+          holds 1196px of content — 371px of identity (Back, the name field, two chips), 447px
+          of canvas chrome (undo/redo, three zoom controls, two panel toggles and their
+          dividers) and 379px of commands. Something must move to a second line there.
+
+          Wrapping HERE puts the whole right-hand group on that second line, right-aligned,
+          once. The alternative the page used to do was wrap inside the smallest group, which
+          stacked the three commands into three lines and each of their sentences beside them —
+          the 241px toolbar. The name field still shrinks first (`minWidth: 0` below), so wide
+          viewports keep everything on one line.
+        */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: '8px', rowGap: '8px' }}>
+          {/* `minWidth: 0` so the name field is what gives way when the row is tight, rather
+              than the row overflowing: a flex item defaults to `min-width: auto` and an
+              `<input>`'s intrinsic width is wide enough to push the actions off the end. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Button variant="ghost" size="sm" Icon={ArrowLeft} onClick={onBack}>Back</Button>
+            {/*
+              The name is part of the record a save writes, so review mode disables it with the
+              rest of the editing surface (task 24.7). Leaving it live would let a trader retype
+              the strategy's name on a tablet and lose it, with the only Save on the page refused.
+            */}
+            <Inp
+              id="strategy-name"
+              aria-label="Strategy name"
+              ph="Strategy Name"
+              val={strategyName}
+              disabled={reviewMode}
+              onChange={(e) => setStrategyName(e.target.value)}
+            />
+            {/*
+              The version chip (task 24.8, Requirement 5.7). It reads `savedVersion` — the label a
+              save response carried — and nothing else, so it and the save toast cannot disagree.
+
+              When the server has stated no label the chip says so rather than showing a number:
+              `POST /api/strategies` genuinely answers without one, and "no version label yet"
+              is a true sentence where "version 1" would be a guess the author would then deploy.
+            */}
+            {/*
+              LAUNCH AUDIT: the save state, in words, next to the name. After a successful save the
+              only confirmation was a toast that disappears and a small status line at the bottom
+              of the page, so an author could not tell at a glance whether the canvas was stored.
+              One observation of the same values the Backtest and Deploy refusals read: no id yet →
+              "Not saved yet"; an id and an unchanged graph → "Saved"; an id and a changed graph →
+              "Unsaved changes"; a save in flight → "Saving…".
+            */}
+            <span
+              data-testid="builder-save-chip"
+              data-save-state={
+                isSavingStrategy
+                  ? 'saving'
+                  : !strategyIdState
+                    ? 'unsaved-new'
+                    : unsaved
+                      ? 'unsaved-changes'
+                      : 'saved'
+              }
+              className="text-micro"
+              style={{
+                padding: '2px 8px',
+                borderRadius: '4px',
+                border: `1px solid ${token.line.default}`,
+                background: token.surface.panel,
+                color:
+                  !isSavingStrategy && strategyIdState && !unsaved
+                    ? token.content.primary
+                    : token.content.muted,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isSavingStrategy
+                ? 'Saving…'
                 : !strategyIdState
-                  ? 'unsaved-new'
+                  ? 'Not saved yet'
                   : unsaved
-                    ? 'unsaved-changes'
-                    : 'saved'
-            }
-            className="text-micro"
-            style={{
-              padding: '2px 8px',
-              borderRadius: '4px',
-              border: `1px solid ${token.line.default}`,
-              background: token.surface.panel,
-              color:
-                !isSavingStrategy && strategyIdState && !unsaved
-                  ? token.content.primary
-                  : token.content.muted,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {isSavingStrategy
-              ? 'Saving…'
-              : !strategyIdState
-                ? 'Not saved yet'
-                : unsaved
-                  ? 'Unsaved changes'
-                  : 'Saved'}
-          </span>
-          <span
-            data-testid="builder-version-chip"
-            data-version={savedVersion === null ? undefined : savedVersion}
-            className="text-micro"
-            style={{
-              padding: '2px 8px',
-              borderRadius: '4px',
-              border: `1px solid ${token.line.default}`,
-              background: token.surface.panel,
-              color: savedVersion === null ? token.content.muted : token.content.secondary,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {savedVersion === null ? 'No version label yet' : `Version ${savedVersion}`}
-          </span>
-        </div>
+                    ? 'Unsaved changes'
+                    : 'Saved'}
+            </span>
+            <span
+              data-testid="builder-version-chip"
+              data-version={savedVersion === null ? undefined : savedVersion}
+              className="text-micro"
+              style={{
+                padding: '2px 8px',
+                borderRadius: '4px',
+                border: `1px solid ${token.line.default}`,
+                background: token.surface.panel,
+                color: savedVersion === null ? token.content.muted : token.content.secondary,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {savedVersion === null ? 'No version label yet' : `Version ${savedVersion}`}
+            </span>
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/*
-            Undo and redo replay graph edits, so review mode disables both (task 24.7). The zoom
-            cluster between the dividers does NOT change: §11.6 asks for pan, pinch/scroll zoom
-            and a zoom control cluster in review mode, and these three buttons plus React Flow's
-            own `<Controls />` are it. Zooming a canvas writes nothing.
-          */}
-          <Button variant="ghost" size="sm" Icon={Undo} onClick={handleUndo} disabled={!canUndo || reviewMode} title="Undo (Ctrl+Z)" aria-label="Undo" />
-          <Button variant="ghost" size="sm" Icon={Redo} onClick={handleRedo} disabled={!canRedo || reviewMode} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" />
-          <div style={{ width: 1, height: 24, background: token.line.default }} />
-          <Button variant="ghost" size="sm" Icon={ZoomOut} onClick={() => zoomOut()} title="Zoom Out" aria-label="Zoom out" />
-          <Button variant="ghost" size="sm" Icon={ZoomIn} onClick={() => zoomIn()} title="Zoom In" aria-label="Zoom in" />
-          <Button variant="ghost" size="sm" Icon={Maximize} onClick={handleFitView} title="Fit View" aria-label="Fit view" />
-          <div style={{ width: 1, height: 24, background: token.line.default }} />
-          {/*
-            §11.6's "the palette collapses into a disabled trigger". The trigger stays on screen
-            and stays named, because a control that vanished would leave a trader wondering where
-            the blocks went; disabled, with the reason in its accessible name, says which it is.
-          */}
-          <Button
-            variant="ghost"
-            size="sm"
-            Icon={PanelLeft}
-            onClick={() => setLibraryOpen(!libraryOpen)}
-            disabled={reviewMode}
-            data-testid="palette-trigger"
-            title={reviewMode ? reviewModeRefusal('adding blocks', reviewMinimumWidthPx) : 'Toggle Library'}
-            aria-label={
-              reviewMode
-                ? `Block palette unavailable. ${reviewModeRefusal('adding blocks', reviewMinimumWidthPx)}`
-                : 'Toggle Library'
-            }
-          />
-          <Button variant="ghost" size="sm" Icon={PanelRight} onClick={() => setInspectorOpen(!inspectorOpen)} title="Toggle Inspector" aria-label="Toggle Inspector" />
-          <div style={{ width: 1, height: 24, background: token.line.default }} />
-          {/*
-            §5.6's three header actions (task 24.8). Each is a `ds/CommandButton`, which refuses
-            in development to render an inoperable control without a visible reason, and each
-            disabled one carries the sentence `headerActionRefusal` / `saveRefusal` composed
-            (Requirement 15.3).
+          {/* Right-aligned and allowed to wrap within itself, so that at a width where the
+              canvas chrome and the three commands cannot share a line the commands drop below
+              the chrome instead of the row overflowing. `minWidth: 0` for the same reason it
+              is on the identity group. */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', columnGap: '8px', rowGap: '8px', minWidth: 0 }}>
+            {/*
+              Undo and redo replay graph edits, so review mode disables both (task 24.7). The zoom
+              cluster between the dividers does NOT change: §11.6 asks for pan, pinch/scroll zoom
+              and a zoom control cluster in review mode, and these three buttons plus React Flow's
+              own `<Controls />` are it. Zooming a canvas writes nothing.
+            */}
+            <Button variant="ghost" size="sm" Icon={Undo} onClick={handleUndo} disabled={!canUndo || reviewMode} title="Undo (Ctrl+Z)" aria-label="Undo" />
+            <Button variant="ghost" size="sm" Icon={Redo} onClick={handleRedo} disabled={!canRedo || reviewMode} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" />
+            <div style={{ width: 1, height: 24, background: token.line.default }} />
+            <Button variant="ghost" size="sm" Icon={ZoomOut} onClick={() => zoomOut()} title="Zoom Out" aria-label="Zoom out" />
+            <Button variant="ghost" size="sm" Icon={ZoomIn} onClick={() => zoomIn()} title="Zoom In" aria-label="Zoom in" />
+            <Button variant="ghost" size="sm" Icon={Maximize} onClick={handleFitView} title="Fit View" aria-label="Fit view" />
+            <div style={{ width: 1, height: 24, background: token.line.default }} />
+            {/*
+              §11.6's "the palette collapses into a disabled trigger". The trigger stays on screen
+              and stays named, because a control that vanished would leave a trader wondering where
+              the blocks went; disabled, with the reason in its accessible name, says which it is.
+            */}
+            <Button
+              variant="ghost"
+              size="sm"
+              Icon={PanelLeft}
+              onClick={() => setLibraryOpen(!libraryOpen)}
+              disabled={reviewMode}
+              data-testid="palette-trigger"
+              title={reviewMode ? reviewModeRefusal('adding blocks', reviewMinimumWidthPx) : 'Toggle Library'}
+              aria-label={
+                reviewMode
+                  ? `Block palette unavailable. ${reviewModeRefusal('adding blocks', reviewMinimumWidthPx)}`
+                  : 'Toggle Library'
+              }
+            />
+            <Button variant="ghost" size="sm" Icon={PanelRight} onClick={() => setInspectorOpen(!inspectorOpen)} title="Toggle Inspector" aria-label="Toggle Inspector" />
+            <div style={{ width: 1, height: 24, background: token.line.default }} />
+            {/*
+              §5.6's three header actions (task 24.8). Each is a `ds/CommandButton`, which refuses
+              in development to render an inoperable control without a visible reason, and each
+              disabled one carries the sentence `headerActionRefusal` / `saveRefusal` composed
+              (Requirement 15.3).
 
-            The cluster wraps rather than stretching the toolbar: `CommandButton` renders its
-            reason as visible text beside the control, because a disabled button has
-            `pointer-events-none` and is not focusable, so a tooltip on it can never be read.
-            Three refused actions therefore put three sentences here, and they belong here — a
-            greyed button with a hidden reason is the dead affordance this redesign removes.
-          */}
-          <div
-            data-testid="builder-header-actions"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              flexWrap: 'wrap',
-              gap: '8px',
-              maxWidth: '46ch',
-            }}
-          >
-            <CommandButton
-              intent="primary"
-              size="sm"
-              icon={Save}
-              loading={isSavingStrategy}
-              loadingLabel="Saving…"
-              disabled={saveRefused}
-              disabledReason={saveDisabledReason ?? undefined}
-              onClick={handleSaveStrategy}
-              title="Save (Ctrl+S)"
+              Buttons only. Each refused one states its reason in `builder-action-refusals`
+              below and points `aria-describedby` at it, because three sentences beside three
+              controls is what grew this row to 241px (LAYOUT-02).
+
+              `nowrap` and `flexShrink: 0`: these three stay together on one line and keep
+              their labels. Measured, they need 379px — 83 + 183 + 97 and two gaps — and the
+              row has 1022px at 1280 against 1196px of content, so SOMETHING has to give way
+              at that width. With `wrap` here it was this cluster, which stacked the three
+              commands into three lines and took the toolbar to 175px; the row above wraps as
+              a whole instead, which costs one line rather than two (131px) and keeps the
+              three commands reading as one group.
+            */}
+            <div
+              data-testid="builder-header-actions"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                flexWrap: 'nowrap',
+                flexShrink: 0,
+                gap: '8px',
+              }}
             >
-              Save
-            </CommandButton>
-            <CommandButton
-              intent="secondary"
-              size="sm"
-              icon={BarChart2}
-              disabled={backtestRefusal !== null}
-              disabledReason={backtestRefusal ?? undefined}
-              onClick={handleBacktestVersion}
-            >
-              Backtest this version
-            </CommandButton>
-            <CommandButton
-              intent="secondary"
-              size="sm"
-              icon={Rocket}
-              disabled={deployRefusal !== null}
-              disabledReason={deployRefusal ?? undefined}
-              onClick={() => setDeployOpen(true)}
-            >
-              Deploy
-            </CommandButton>
+              <CommandButton
+                intent="primary"
+                size="sm"
+                icon={Save}
+                loading={isSavingStrategy}
+                loadingLabel="Saving…"
+                disabled={saveRefused}
+                disabledReason={saveDisabledReason ?? undefined}
+                reasonId={refusalReasonId('save')}
+                onClick={handleSaveStrategy}
+                title="Save (Ctrl+S)"
+              >
+                Save
+              </CommandButton>
+              <CommandButton
+                intent="secondary"
+                size="sm"
+                icon={BarChart2}
+                disabled={backtestRefusal !== null}
+                disabledReason={backtestRefusal ?? undefined}
+                reasonId={refusalReasonId('backtest')}
+                onClick={handleBacktestVersion}
+              >
+                Backtest this version
+              </CommandButton>
+              <CommandButton
+                intent="secondary"
+                size="sm"
+                icon={Rocket}
+                disabled={deployRefusal !== null}
+                disabledReason={deployRefusal ?? undefined}
+                reasonId={refusalReasonId('deploy')}
+                onClick={() => setDeployOpen(true)}
+              >
+                Deploy
+              </CommandButton>
+            </div>
           </div>
         </div>
+
+        {/*
+          The refusal strip (Requirement 15.3, LAYOUT-02).
+
+          One sentence per refused action, in the order the buttons stand, right-aligned under
+          the cluster they belong to. No labels are prefixed and no sentence is shortened: each
+          one already names its own action — "…before saving", "…before backtesting",
+          "…before deploying" — so a prefix would repeat the verb and cost the width that
+          keeps this on one line.
+
+          Plain text with no `role`: it is referenced by `aria-describedby`, so a screen reader
+          reads it as part of the control the trader reached for. A `status` or `alert` here
+          would announce the same three sentences a second time, unprompted.
+        */}
+        {headerActionRefusals.length > 0 && (
+          <div
+            data-testid="builder-action-refusals"
+            data-refusal-count={headerActionRefusals.length}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+              columnGap: '16px',
+              rowGap: '2px',
+            }}
+          >
+            {headerActionRefusals.map(({ action, reason }) => (
+              <span
+                key={action}
+                id={`${refusalIdPrefix}-refusal-${action}`}
+                data-action={action}
+                className="text-micro text-content-secondary"
+              >
+                {reason}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/*

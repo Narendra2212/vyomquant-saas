@@ -1,13 +1,133 @@
 # SEC-01 — Live production secrets published in a public repository
 
-**Status: LIVE EXPOSURE CLOSED, 2026-10-23.** All three leaked secrets are rotated and
-independently verified. `scripts/audit_secrets_in_git_history.py` prints
-`NO LIVE SECRET IS RECOVERABLE FROM GIT HISTORY` and exits 0.
+**Status: REOPENED for `database_url`, 2026-11-22.** Two of the three rotations are still
+good. The database password is exposed again and is live.
+
+`08 Secret History Audit` has failed on `main` on 2026-11-20, 2026-11-21 and 2026-11-22.
+`scripts/audit_secrets_in_git_history.py` now prints:
+
+```
+*** EXPOSED   vyomquant/production/database_url   (whole value, password component)  LIVE
+
+CRITICAL   vyomquant/production/database_url   (password)
+  commits touching it : 4
+  files that held it  : 15
+  present at HEAD     : no
+  first published     : 2026-08-14  (12a799e603)
+```
+
+`jwt_secret` and `master_encryption_keys` both still report **`clean`**, so the two rotations
+that needed no operator have held. Only the one that needed a human has not.
+
+**This is not a stale report.** `exposed` requires all three of live, in-history, and not
+public-by-design (`audit_secrets_in_git_history.py` §`main`), and `is_live()` is true only for
+secret ARNs **referenced by the running ECS task**. The value is fetched from Secrets Manager
+at scan time and the script refuses to run on a shallow clone. The sweep also still classifies
+`supabase_anon_key` as `NOT AN INCIDENT`, so it has not become indiscriminate.
+
+**THE `AWSPREVIOUS` REVERT HYPOTHESIS WAS WRONG. It was measured on 2026-11-22 and refuted.**
+
+An earlier revision of this block guessed that the live secret had been rolled back to the
+value kept in `AWSPREVIOUS`. `secretsmanager list-secret-version-ids --include-deprecated`
+says otherwise:
+
+| Version created (UTC) | Stage |
+|---|---|
+| 2026-07-29 13:48 | deprecated |
+| 2026-08-09 03:31 | deprecated |
+| 2026-09-30 05:17 | deprecated |
+| **2026-10-23 09:56** | **AWSPREVIOUS** |
+| **2026-11-16 13:34** | **AWSCURRENT** |
+
+Read against account `273709947018`, region `ap-southeast-1`, as `vq-deployer`. No secret
+material was read — version ids, stages and timestamps only.
+
+Two things follow, and the second is the serious one.
+
+**The October rotation was real and was done correctly.** The Resolution summary below records
+"new `AWSCURRENT` 15:26:16+05:30", and 15:26:16 +05:30 is 09:56 UTC — the 2026-10-23 version
+above, to the minute. That half of this document is corroborated, not contradicted.
+
+**There was no revert. There was a FIFTH rotation on 2026-11-16**, which created a new version,
+promoted it to `AWSCURRENT` and demoted October's to `AWSPREVIOUS`. The live password is
+therefore 24 days old as of this writing, not the August one and not the October one.
+
+Which leaves exactly one reading consistent with the sweep. The sweep, run on 2026-11-22,
+reports the **live** value's password component as recoverable from history, first published
+**2026-08-14**. Nothing written on 16 November can appear in a commit from 14 August unless the
+value written was one that had already been published.
+
+**So the 2026-11-16 rotation appears to have set the production database password to a value
+that is already public in this repository's history.** Not a stale rotation — a fresh rotation
+onto a known-compromised credential.
+
+**CONFIRMED BY MEASUREMENT, 2026-11-23. This is no longer an inference.** The paragraph that
+stood here asked for the digests to be compared before anyone treated it as fact. They have
+been. Read as `arn:aws:iam::273709947018:user/vq-deployer` via boto3 (profile `vq-admin`,
+`ap-southeast-1`), read-only — nothing was written, rotated or modified, and no secret
+material was printed at any point:
+
+| Property of the live `AWSCURRENT` value | Result |
+|---|---|
+| password length | 21 chars raw, 23 percent-encoded |
+| requires URL-encoding | **yes** |
+| raw password found in `git log --all -p` | **no** |
+| percent-encoded password found | **YES — 30 matching lines** |
+| whole DSN found | **YES — 30 matching lines** |
+
+8,298,713 lines of history were scanned with the same argv
+`audit_secrets_in_git_history.history_text` uses, so this cannot disagree with the sweep.
+The version stages corroborate the timeline in the table above exactly, once converted:
+boto3 returns local-time datetimes, so a reading of `15:26` for the October version is
+`+05:30`, i.e. the 09:56 UTC already recorded.
+
+**AND THE EXPOSURE IS ENCODED-ONLY, WHICH HAD DEFEATED THE GUARD MEANT TO CATCH IT.**
+The live password appears in history *only* in its percent-encoded DSN form; the raw string
+does not appear at all. `--stage`'s history check searched the RAW string the operator types,
+while the sweep searches the ENCODED form that `urlsplit().password` returns. Tested against
+the live value, both implementations in one run:
+
+```
+guard as originally written (raw only) -> published=False -> ALLOW
+guard as fixed (raw + encoded)         -> published=True  -> REFUSE
+```
+
+So the guard added in response to this incident **would have allowed the very password
+production is running**, and a sixth rotation could have re-staged it. Fixed in #414, which
+searches both forms; `cmd_stage`'s "that is already the stored password" check had the same
+raw-versus-encoded defect and now `unquote`s before comparing. Neither is a claim about what
+was staged on 16 November — only that the control was not yet capable of refusing it.
+
+**WHAT THIS CHANGES ABOUT THE REMEDY.** §`Required actions` item 1 still applies, but on its
+own it is now insufficient:
+
+1. The replacement password must be **freshly generated by Supabase**, never chosen, reused or
+   copied from a script, a note or this repository.
+2. **`--stage` now refuses a password that is already recoverable from git history.** That is
+   the guard this incident was missing: on 16 November the length check and the
+   not-the-current-value check both passed, and nothing asked the one question that mattered.
+   It streams `git log --all -p --no-color --unified=0` — character-for-character the command
+   `audit_secrets_in_git_history.history_text` runs, so this tool and the scheduled sweep
+   cannot disagree about what "recoverable from history" means — and compares in-process, so
+   the password never reaches a command line.
+
+   The two failure arms are deliberately asymmetric. **Found in history: refused, no
+   override.** **Scan could not run: refused, overridable with `ALLOW_UNCHECKED_HISTORY=1`** —
+   because "I could not check" is not "it is safe", but a broken scan must not hard-block an
+   emergency rotation either. Pinned in both directions by
+   `tests/test_sec01_stage_refuses_a_published_password.py`.
+
+**Do not mark this closed again from a deployment log.** The Resolution summary below did
+exactly that on 2026-10-23 and was contradicted four weeks later by the scheduled sweep. The
+only evidence that settles it is `audit_secrets_in_git_history.py` exiting 0, read on the day.
 
 **Repository visibility:** `PUBLIC` (`gh repo view` → `"visibility": "PUBLIC"`, 0 forks,
-1 collaborator, 0 deploy keys). **Still public.**
+1 collaborator, 0 deploy keys). **Still public.** Re-confirmed 2026-11-22.
 
-## Resolution summary
+## Resolution summary — as recorded on 2026-10-23, and no longer true of `database_url`
+
+The `database_url` row below is retained as the record of what was done and verified that day.
+It is **superseded** by the status block above; the other two rows still hold.
 
 | Secret | Rotated | Evidence |
 |---|---|---|
@@ -28,7 +148,12 @@ generated in-process and never printed, prompted for, pasted, or placed on a com
 Only the database password needed an operator, because Supabase had to be told the same
 string.
 
-## What remains, none of it a live credential
+## What remains
+
+This heading read "What remains, none of it a live credential" until 2026-11-22. That is no
+longer true: the `database_url` password is live and exposed, per the status block at the top.
+The four items below were always the non-credential remainder and are unchanged — they are
+**not** the outstanding exposure, and item 1 in particular is still a delete-not-rotate task.
 
 1. **Two orphaned secrets** still hold the old published values:
    `/vyomquant/production/MASTER_ENCRYPTION_KEYS` and `/vyomquant/production/JWT_SECRET`.

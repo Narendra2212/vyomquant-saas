@@ -67,7 +67,11 @@ from backend_app.core.webhook_idempotency import (
 )
 from backend_app.core.realtime_sync import RealtimeSync
 from backend_app.core.models import AddPaymentMethodRequest, PaymentMethodModel
-from backend_app.core.schemas import CheckoutRequest, RazorpayVerificationRequest
+from backend_app.core.schemas import (
+    CheckoutRequest,
+    RazorpaySubscriptionVerificationRequest,
+    RazorpayVerificationRequest,
+)
 # The fail-closed refusal from the entitlement layer, imported so this router can tell an
 # unreadable subscription apart from a defect in its own handler. See `get_entitlements`.
 from backend_app.core.subscription_dependencies import PlanVerificationUnavailable
@@ -241,7 +245,13 @@ def _is_duplicate_invoice(exc: Exception) -> bool:
     )
 
 
-from backend_app.core.subscription_engine import PRICE_BASE_CURRENCY, Plan, SubscriptionEngine
+from backend_app.core.subscription_engine import (
+    PRICE_BASE_CURRENCY,
+    TRIAL_DAYS,
+    Plan,
+    SubscriptionEngine,
+    trial_price_minor,
+)
 
 #: Every ``item_key`` ``_apply_billing_entitlement`` will write to ``profiles.subscription_tier``.
 #:
@@ -1715,6 +1725,357 @@ async def _process_razorpay_entitlement(user_id: str, item_key: str, discount_ap
     logger.info(f"Razorpay: Processed '{item_key}' for user {user_id} (Discount: {discount_applied})")
 
 
+# ══════════════════════════════════════════════════════════════════════════════════════
+# THE TRIAL AND THE RECURRING MANDATE (BILL-TRIAL-01)
+# ══════════════════════════════════════════════════════════════════════════════════════
+#
+# The one-time ORDER path above and the SUBSCRIPTION path below both end at
+# `_apply_billing_entitlement`, which stays the single writer of `profiles.subscription_tier`.
+# What differs is who owns the PERIOD:
+#
+#   one-time order  ->  this platform owns it: `profiles.next_billing_date`, swept hourly by
+#                       `core.plan_expiry`.
+#   subscription    ->  the GATEWAY owns it: Razorpay holds the schedule and emits
+#                       `subscription.charged` each cycle. `profiles.next_billing_date` is
+#                       still written, as a DISCLOSURE of when the next debit falls due, but it
+#                       is not what lapses the plan -- `core.plan_expiry` and
+#                       `subscription_dependencies._one_time_period_has_lapsed` both skip rows
+#                       carrying a `gateway_subscription_id`, because a subscription whose
+#                       webhook is a few hours late must not be downgraded out from under a
+#                       customer whose card was charged on time.
+#
+# This is why `gateway_subscription_id` is denormalised onto `profiles` rather than being read
+# from `billing_subscriptions`: the decision above is made on EVERY gated request, and it has to
+# be answerable from the single profile row that read already fetches.
+
+
+#: Trial refusal codes. Stable strings -- the frontend branches on these to choose between
+#: "Start your 10-day trial" and the plain upgrade CTA, so they are part of the API contract.
+TRIAL_INELIGIBLE_ALREADY_USED = "TRIAL_ALREADY_USED"
+TRIAL_INELIGIBLE_SUBSCRIPTION_LIVE = "SUBSCRIPTION_ALREADY_ACTIVE"
+TRIAL_INELIGIBLE_PLAN = "PLAN_NOT_TRIAL_ELIGIBLE"
+TRIAL_INELIGIBLE_UNREADABLE = "TRIAL_ELIGIBILITY_UNREADABLE"
+
+
+async def _trial_eligibility(sb: Any, user_id: str) -> Dict[str, Any]:
+    """Whether this account may take a trial, and if not, WHY in a code a client can branch on.
+
+    FAILS CLOSED, AND THE REASON IS NOT SYMMETRIC WITH THE REST OF THE ENTITLEMENT LAYER.
+    ``get_plan_context`` fails closed because defaulting to Free would strip a paying customer.
+    Here the unreadable case denies a TRIAL, which costs the customer nothing they had: they can
+    still buy the plan outright through the one-time path, which is the fallback
+    ``create_checkout_session`` takes. Granting a trial on an unreadable eligibility is the
+    expensive direction -- it is how one account registers a second mandate, or takes a second
+    discounted trial, neither of which is reversible once the gateway has the instruction.
+
+    This is a PRE-CHECK, not the guarantee. Two concurrent checkouts both read "eligible" and
+    both proceed; ``uq_billing_subscriptions_one_trial_per_user`` and
+    ``uq_billing_subscriptions_one_live_per_user`` (migration 083) are what actually stop the
+    second one, inside the database, before the gateway is called. See
+    ``razorpay_subscriptions.create_trial_subscription``, which treats an insert failure there as
+    exactly that rule firing.
+    """
+    try:
+        query = (
+            sb.table("profiles")
+            .select("trial_consumed,gateway_subscription_id,subscription_tier,subscription_status")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        resp = await query if inspect.isawaitable(query) else query
+        rows = getattr(resp, "data", None) or []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "[TRIAL] Eligibility unreadable for %s (%s); denying the trial and leaving the "
+            "ordinary checkout available.", user_id, exc,
+        )
+        return {
+            "eligible": False,
+            "reason": TRIAL_INELIGIBLE_UNREADABLE,
+            "message": (
+                "Your trial eligibility could not be checked just now. You can still subscribe "
+                "directly, or try again in a moment."
+            ),
+        }
+
+    row = rows[0] if rows else {}
+    if bool(row.get("trial_consumed")):
+        return {
+            "eligible": False,
+            "reason": TRIAL_INELIGIBLE_ALREADY_USED,
+            "message": (
+                f"This account has already used its {TRIAL_DAYS}-day trial. One trial per "
+                f"account."
+            ),
+        }
+    if row.get("gateway_subscription_id"):
+        return {
+            "eligible": False,
+            "reason": TRIAL_INELIGIBLE_SUBSCRIPTION_LIVE,
+            "message": (
+                "There is already an active subscription on this account. Cancel it before "
+                "starting a new one."
+            ),
+        }
+    return {"eligible": True, "reason": None, "message": None}
+
+
+def _subscription_row(sb: Any, subscription_id: str) -> Optional[Dict[str, Any]]:
+    """The local ledger row for a gateway subscription id, or ``None``.
+
+    THIS IS THE AUTHORISATION LOOKUP FOR EVERY RECURRING WEBHOOK, and it is the recurring
+    counterpart of ``_reconcile_razorpay_payment_with_order``. On the one-time path the
+    authorisation facts come from the SERVER-CREATED order, fetched from Razorpay, because a
+    Standard Checkout payment's ``notes`` are attacker-influenced. Here they come from the row
+    this server wrote when it created the subscription, which is strictly stronger: it needs no
+    round trip, and a subscription id this platform never created has no row at all.
+
+    ``None`` therefore means "refuse", and the caller must treat it that way. It is not an
+    error to log and continue past: granting a tier from a subscription id we cannot place would
+    let anyone who can forge a webhook body name their own plan.
+    """
+    try:
+        rows = (
+            sb.table("billing_subscriptions")
+            .select(
+                "id,user_id,plan_key,billing_interval,currency,renewal_amount_minor,"
+                "is_trial,trial_amount_minor,trial_end,state,gateway_subscription_id,"
+                "gateway_plan_id"
+            )
+            .eq("gateway", "razorpay")
+            .eq("gateway_subscription_id", subscription_id)
+            .limit(1)
+            .execute()
+        ).data or []
+    except Exception as exc:  # noqa: BLE001
+        # Returning None makes the caller refuse, so Razorpay retries and nothing is granted on
+        # an unreadable authorisation record.
+        logger.critical(
+            "[TRIAL] billing_subscriptions is unreadable while resolving Razorpay subscription "
+            "%s (%s: %s). The event is REFUSED rather than applied -- apply migration "
+            "083_bill_trial01_trial_autopay_subscriptions.sql if the table is absent. Until "
+            "this read works, recurring charges are collected with no entitlement granted.",
+            subscription_id, type(exc).__name__, exc,
+        )
+        return None
+    return rows[0] if rows else None
+
+
+def _update_subscription_row(sb: Any, subscription_id: str, patch: Dict[str, Any]) -> None:
+    """Advance the local subscription ledger. Best effort, logged loudly on failure.
+
+    Best effort because every caller has already done the thing that matters -- granted the
+    entitlement the customer paid for, or withdrawn the mandate. Raising here would make the
+    webhook non-2xx, Razorpay would redeliver, and the grant would run again. On the trial path
+    that is the difference between a stale ``state`` column and a second trial charge.
+    """
+    try:
+        patch = {**patch, "updated_at": datetime.now(timezone.utc).isoformat()}
+        (
+            sb.table("billing_subscriptions")
+            .update(patch)
+            .eq("gateway", "razorpay")
+            .eq("gateway_subscription_id", subscription_id)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "[TRIAL] Could not update billing_subscriptions for %s with %r (%s: %s). The "
+            "entitlement side of this event already applied; only the ledger state is stale.",
+            subscription_id, sorted(patch), type(exc).__name__, exc,
+        )
+
+
+async def _apply_subscription_entitlement(
+    sb: Any,
+    row: Dict[str, Any],
+    subscription_id: str,
+    *,
+    status: str,
+    period_end: Optional[datetime],
+    autopay_state: str,
+    trial_end: Optional[datetime] = None,
+) -> None:
+    """Grant the plan a gateway subscription entitles, and record the mandate state.
+
+    Routes the tier write through ``_apply_billing_entitlement`` -- the single writer -- so the
+    cache invalidation, the realtime broadcast and the notification all happen exactly as they
+    do for a one-time purchase, and there is still only one function in this module that can
+    change a plan.
+
+    THE SECOND UPDATE EXISTS BECAUSE ``_record_plan_period`` IS THE ONE-TIME MODEL.
+    That helper writes ``next_billing_date = now + 1 period`` and ``subscription_status =
+    'active'``, which is right for an order that bought one period and wrong here in two ways:
+    the period belongs to the gateway, and during a trial the status is ``trialing``, not
+    ``active``. So the subscription columns are written AFTER it, deliberately overwriting those
+    two fields with the gateway's own facts. The alternative -- teaching ``_record_plan_period``
+    about subscriptions -- would put a branch on provider shape inside the function whose
+    docstring explains at length why its last such branch was removed.
+    """
+    user_id = str(row["user_id"])
+    plan_key = str(row["plan_key"])
+
+    await _apply_billing_entitlement(
+        user_id,
+        plan_key,
+        discount_applied=False,
+        metadata={"interval": row.get("billing_interval"), "subscription_id": subscription_id},
+        provider="razorpay",
+    )
+
+    patch: Dict[str, Any] = {
+        "payment_provider": "razorpay",
+        "subscription_status": status,
+        "cancel_at_period_end": False,
+        "gateway_subscription_id": subscription_id,
+        "autopay_state": autopay_state,
+    }
+    if period_end is not None:
+        patch["next_billing_date"] = period_end.isoformat()
+    if trial_end is not None:
+        patch["trial_end_date"] = trial_end.isoformat()
+        patch["trial_started_at"] = datetime.now(timezone.utc).isoformat()
+        # Set at the moment the trial is GRANTED, not at checkout. A checkout that was never
+        # authenticated must not burn the account's one trial -- the customer got nothing, and
+        # charging them an opportunity cost for a payment page they closed would be indefensible.
+        patch["trial_consumed"] = True
+
+    try:
+        sb.table("profiles").update(patch).eq("id", user_id).execute()
+    except Exception as exc:  # noqa: BLE001
+        # CRITICAL and NOT raised, for the reason `_record_plan_period` gives: the tier is
+        # already granted and the customer already charged, so turning this into a failed
+        # webhook would have Razorpay redeliver into a second grant. What is lost is the
+        # DISCLOSURE columns -- the trial end date and the next debit date the billing page
+        # shows -- so the customer may not see when they will be charged. Everything needed to
+        # repair the row is in this line.
+        logger.critical(
+            "[TRIAL] Plan %s granted to %s from subscription %s, but the subscription columns "
+            "could not be recorded (%s: %s). status=%s autopay=%s next_billing=%s trial_end=%s. "
+            "The customer may not be shown their next debit date. Apply migration 083 if these "
+            "columns are absent.",
+            plan_key, user_id, subscription_id, type(exc).__name__, exc, status, autopay_state,
+            period_end.isoformat() if period_end else None,
+            trial_end.isoformat() if trial_end else None,
+        )
+
+    await invalidate_profile_cache(user_id)
+    try:
+        from backend_app.core.subscription_dependencies import invalidate_plan_cache
+
+        await invalidate_plan_cache(user_id)
+        await redis_manager.delete(f"billing:entitlements:{user_id}")
+    except Exception as cache_err:  # noqa: BLE001
+        logger.debug("[TRIAL] cache invalidation error: %s", cache_err)
+
+
+def rzp_subs_map_state(gateway_status: Any) -> Optional[str]:
+    """Razorpay's subscription status -> this platform's state. Thin re-export.
+
+    Named rather than imported inline so the webhook handler reads as one flow. The mapping and
+    the reasoning behind it live in ``core.razorpay_subscriptions._STATE_MAP``; duplicating the
+    table here is exactly the kind of second catalogue this codebase keeps refusing to create.
+    """
+    from backend_app.core.razorpay_subscriptions import map_state
+
+    return map_state(gateway_status)
+
+
+def _format_minor(amount_minor: Any, currency: Any) -> str:
+    """``(99900, "INR")`` -> ``"₹999.00"``, for a sentence a customer reads.
+
+    Used in the trial notification, which must state the exact figure that will be debited.
+    Falls back to ``"<code> <major>"`` when no symbol is known, and to a plain description when
+    the amount cannot be read at all -- "your plan price" is honest, while a fabricated figure in
+    a pre-debit notice would be worse than no figure.
+
+    Every chargeable currency is two-decimal (``fx_service.DEFAULT_RAZORPAY_CHECKOUT_CURRENCIES``
+    excludes the others precisely so arithmetic like this is safe), so the divisor is 100 rather
+    than a per-currency exponent lookup.
+    """
+    try:
+        minor = int(amount_minor)
+    except (TypeError, ValueError):
+        return "your plan price"
+    if minor <= 0:
+        return "your plan price"
+    code = str(currency or PRICE_BASE_CURRENCY).strip().upper()
+    major = Decimal(minor) / Decimal(100)
+    try:
+        from backend_app.core.fx_service import FXService
+
+        symbol = FXService.get_currency_symbol(code)
+    except Exception:  # noqa: BLE001 - a missing symbol must not break a notification
+        symbol = ""
+    return f"{symbol}{major:.2f}" if symbol else f"{code} {major:.2f}"
+
+
+async def _record_subscription_invoice(
+    user_id: str,
+    subscription_id: str,
+    plan_key: str,
+    payment_id: Optional[str],
+    amount_minor: Any,
+    currency: str,
+    kind: str,
+) -> None:
+    """File a ``billing_invoices`` row for a subscription charge.
+
+    SAME FAILURE POLICY AS THE ONE-TIME INVOICE WRITE, and for the same reasons (BILL-07):
+
+    * A unique violation is SUCCESS. ``uq_billing_invoices_provider_payment`` means a previous
+      delivery of this event already filed the row; the desired end state is reached.
+    * Any other failure is CRITICAL and is NOT raised. Raising would return non-2xx, Razorpay
+      would redeliver, and ``_apply_subscription_entitlement`` would run again -- which on the
+      charge path extends the paid period a second time for one payment. A lost ledger row is
+      recoverable from this log line; a doubled entitlement is not.
+
+    ``provider_payment_id`` is NULL rather than ``""`` when the event carries no payment id, for
+    the reason migration 070 records: the empty string is a real value that identifies nothing,
+    satisfies the unique index, and so would let the first id-less charge block every later one.
+    """
+    code = str(currency or PRICE_BASE_CURRENCY).strip().upper()
+    amount = _amount_in_declared_currency(amount_minor, code)
+    try:
+        sb_inv = _background_sb()
+        sb_inv.table("billing_invoices").insert(
+            {
+                "user_id": user_id,
+                "provider": "razorpay",
+                "provider_payment_id": payment_id or None,
+                "gateway_subscription_id": subscription_id,
+                "kind": kind,
+                "amount": str(amount) if amount is not None else None,
+                # MC-04's rule, unchanged: the per-currency columns are set only when they
+                # describe this charge. Zero USD is a true statement about a non-USD capture.
+                "amount_usd": str(amount) if code == "USD" and amount is not None else 0,
+                "amount_inr": str(amount) if code == "INR" and amount is not None else None,
+                "currency": code,
+                "status": "paid",
+                "plan": plan_key,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        ).execute()
+    except Exception as inv_err:  # noqa: BLE001
+        if _is_duplicate_invoice(inv_err):
+            logger.info(
+                "[TRIAL] BILL-07: invoice for razorpay payment %s (subscription %s) already on "
+                "file; redelivery de-duplicated.", payment_id, subscription_id,
+            )
+            return
+        logger.critical(
+            "[TRIAL] BILL-07: invoice NOT recorded for razorpay subscription %s "
+            "(user=%s plan=%s kind=%s payment=%s amount=%s currency=%s status=paid): %s: %s. "
+            "The charge and the entitlement both stand. Reconcile by inserting this row "
+            "manually; every field needed is in this line. If the failure names `kind` or "
+            "`gateway_subscription_id`, apply migration 083.",
+            subscription_id, user_id, plan_key, kind, payment_id,
+            amount if amount is not None else "unreadable", code,
+            type(inv_err).__name__, inv_err,
+        )
+
+
 # ── Pricing table ────────────────────────────────────────────────────────
 # Pricing now managed by SubscriptionEngine
 # Deprecated PRICES dict removed - all pricing now comes from SubscriptionEngine.get_plan_config().pricing
@@ -1775,7 +2136,19 @@ async def get_entitlements(
         # — so asking for it against an un-migrated database would lose the subscription status,
         # the renewal date and the cancellation flag along with it, and this page would report
         # defaults for all three. Degrading by column keeps the three real fields readable.
+        # BILL-TRIAL-01 adds the trial/mandate columns to the WIDEST set only. They arrive with
+        # migration 083, and the existing degrade-by-column ladder is exactly the mechanism that
+        # keeps this endpoint working against a database that has not run it: the widest select
+        # fails on the undefined column, the next one down omits them, and the page renders
+        # without a trial panel instead of 500ing. That is why they go at the top of the ladder
+        # rather than being appended to every row.
+        trial_end_date = None
+        autopay_state = None
+        gateway_subscription_id = None
+        trial_consumed = False
         for _columns in (
+            "subscription_status,next_billing_date,cancel_at_period_end,billing_interval,"
+            "trial_end_date,autopay_state,gateway_subscription_id,trial_consumed",
             "subscription_status,next_billing_date,cancel_at_period_end,billing_interval",
             "subscription_status,next_billing_date,cancel_at_period_end",
         ):
@@ -1792,6 +2165,10 @@ async def get_entitlements(
                     renewal_date = row.get("next_billing_date")
                     cancel_at_period_end = bool(row.get("cancel_at_period_end", False))
                     billing_interval = row.get("billing_interval")
+                    trial_end_date = row.get("trial_end_date")
+                    autopay_state = row.get("autopay_state")
+                    gateway_subscription_id = row.get("gateway_subscription_id")
+                    trial_consumed = bool(row.get("trial_consumed", False))
                 break
             except Exception as _profile_err:
                 logger.debug(
@@ -1846,6 +2223,75 @@ async def get_entitlements(
                     _resource, entitlements.plan, _used, _limit
                 ).as_detail()
 
+        # ── BILL-TRIAL-01: what the mandate will actually debit, and when ──
+        #
+        # Read from `billing_subscriptions.renewal_amount_minor`, recorded when the subscription
+        # was created, rather than recomputed from the catalogue. Three reasons, the third
+        # being the one that matters:
+        #
+        #   * The catalogue price can CHANGE after a customer subscribes. Their mandate still
+        #     debits the figure their gateway plan was created with (a Razorpay Plan amount is
+        #     immutable), so quoting today's catalogue price would show an amount they will not
+        #     be charged.
+        #   * For a currency the catalogue does not publish, the figure is an FX conversion made
+        #     at checkout time. Re-converting now would produce a different number.
+        #   * It is the number the customer is about to be debited, and the one place it is
+        #     authoritative is the row the charge will be taken against.
+        #
+        # Only read when there IS a gateway subscription, so this costs nothing for the
+        # one-time-order and free populations. Failure is null, not a guess: `resolveTrialState`
+        # renders no trial panel at all without an amount, which is the correct refusal -- a
+        # trial must never be described without the charge that follows it.
+        next_charge_amount_minor = None
+        next_charge_currency = None
+        if gateway_subscription_id and supabase:
+            try:
+                sub_res = (
+                    supabase.table("billing_subscriptions")
+                    .select("renewal_amount_minor,currency")
+                    .eq("gateway_subscription_id", gateway_subscription_id)
+                    .limit(1)
+                    .execute()
+                )
+                sub_resp = await sub_res if inspect.isawaitable(sub_res) else sub_res
+                if sub_resp and sub_resp.data:
+                    next_charge_amount_minor = sub_resp.data[0].get("renewal_amount_minor")
+                    next_charge_currency = sub_resp.data[0].get("currency")
+            except Exception as sub_err:  # noqa: BLE001
+                logger.warning(
+                    "[TRIAL] Could not read the renewal amount for %s (subscription %s): %s. "
+                    "The billing page will not show a trial panel, which is correct: it must "
+                    "not describe a trial without the charge that follows it.",
+                    user["id"], gateway_subscription_id, sub_err,
+                )
+
+        # ── BILL-TRIAL-01: the trial countdown, computed on the SERVER's clock ──
+        #
+        # `trial_days_remaining` IS COMPUTED HERE AND NOT IN THE BROWSER. A countdown derived in
+        # the client is derived against the client's clock, which a trader can set -- and the
+        # number it produces is the one telling them how long they have to cancel before being
+        # charged. It also has to agree with the date the gateway will actually debit on. One
+        # clock, the server's, so the two cannot disagree.
+        from backend_app.core.billing_lifecycle import BillingLifecycle as _BL
+
+        is_trialing = _BL.is_in_trial(subscription_status, trial_end_date)
+        trial_days_remaining = None
+        if trial_end_date:
+            try:
+                _end = datetime.fromisoformat(str(trial_end_date).replace("Z", "+00:00"))
+                if _end.tzinfo is None:
+                    _end = _end.replace(tzinfo=timezone.utc)
+                _seconds = int((_end - datetime.now(timezone.utc)).total_seconds())
+                # CEILING, not floor: with 18 hours left a trader has "1 day", not "0 days".
+                # Rounding down would tell someone their last day is already over while they
+                # can still cancel -- the one direction this number must never err in, because
+                # the number is what they decide against. `-(-a // b)` is integer ceiling.
+                trial_days_remaining = max(0, -(-_seconds // 86400))
+            except ValueError:
+                # Null rather than a guess. The UI renders the absence; a fabricated countdown
+                # on a page about an imminent charge would be worse than no countdown.
+                trial_days_remaining = None
+
         res_data = {
             "plan": entitlements.plan,
             "features": entitlements.features,
@@ -1854,6 +2300,30 @@ async def get_entitlements(
             "subscription_status": subscription_status,
             "renewal_date": renewal_date,
             "cancel_at_period_end": cancel_at_period_end,
+            # ── The trial and the mandate (BILL-TRIAL-01) ──
+            #
+            # `is_trialing` and `next_charge_amount_minor` travel together on purpose: a surface
+            # that renders the trial badge without the amount is the dark pattern this feature
+            # is shaped against. See `SubscriptionEngine.trial_terms` and `lib/trialState.js`.
+            "is_trialing": is_trialing,
+            "trial_end_date": trial_end_date,
+            "trial_days_remaining": trial_days_remaining,
+            "trial_consumed": trial_consumed,
+            "next_charge_amount_minor": next_charge_amount_minor,
+            "next_charge_currency": next_charge_currency,
+            # Whether a standing debit instruction exists at the gateway. Distinct from
+            # `subscription_status`: a subscription can be `active` with a `halted` mandate
+            # after repeated debit failures, and the customer has to be told which.
+            "autopay_state": autopay_state,
+            "autopay_active": bool(gateway_subscription_id) and autopay_state not in (
+                "cancelled", "completed", None,
+            ),
+            # Lets the UI tell a gateway subscriber (whose period Razorpay owns, and whose
+            # cancellation is terminal) from a one-time-order subscriber. Deliberately a
+            # BOOLEAN, not the id: the id is a gateway handle with no use in the browser, and
+            # shipping it would put a payment-system identifier in a page the customer can
+            # screenshot into a support ticket.
+            "has_gateway_subscription": bool(gateway_subscription_id),
             # ── The ladder, so no client has to hold a plan table of its own ──
             "tier": entitlements.tier,
             "display_name": entitlements.display_name,
@@ -1984,6 +2454,78 @@ async def get_entitlements(
                 "request_id": request_id,
             },
         )
+
+
+# ── GET /api/billing/trial-eligibility ──────────────────────────────────
+@router.get("/trial-eligibility")
+@limiter.limit("30/minute")
+async def get_trial_eligibility(
+    request: Request,
+    user: dict = Depends(get_current_user),
+    supabase: Any = Depends(get_request_supabase),
+):
+    """Whether this account may still take the trial, and the terms if so.
+
+    WHY A SEPARATE ENDPOINT WHEN `/entitlements` ALREADY CARRIES `trial_consumed`
+    ----------------------------------------------------------------------------
+    `/entitlements` is cached (deliberately -- it is read on every page) and answers "what can
+    this account do". This answers "what is this account offered", which changes at a different
+    moment: the instant a trial is authenticated. A stale cached `trial_consumed` would leave a
+    trial CTA on screen for a customer who just used it, and pressing it would produce an
+    ordinary charge where they expected the trial price.
+
+    So this read is uncached and narrow. The pricing page uses `/plans` (which carries the
+    per-plan `trial` terms, for an anonymous visitor who has no eligibility yet); the billing
+    page and the upgrade prompts use this.
+
+    `eligible_plans` is the CATALOGUE's answer, not a per-account one: it lists which plans can
+    be trialled at all. Intersecting it with eligibility would conflate two different facts and
+    leave a client unable to say "you have used your trial" about a plan that does offer one.
+    """
+    eligibility = await _trial_eligibility(supabase, user["id"])
+    currency = (
+        await _resolve_checkout_currency(supabase, user, request)
+    ) or PRICE_BASE_CURRENCY
+    return {
+        **eligibility,
+        "trial_days": TRIAL_DAYS,
+        "eligible_plans": SubscriptionEngine.trial_eligible_plans(),
+        # The floor charge in the currency this caller would be CHARGED in, so a CTA can quote
+        # the figure the gateway will actually take. Resolved through the same path a checkout
+        # takes, so the two cannot disagree.
+        "trial_amount_minor": trial_price_minor(currency),
+        "trial_currency": currency,
+    }
+
+
+async def _resolve_checkout_currency(
+    supabase: Any, user: dict, request: Optional[Request] = None
+) -> Optional[str]:
+    """The currency this caller would be CHARGED in, or ``None`` when it cannot be resolved.
+
+    Delegates to the same two services a checkout uses -- ``PricingService`` for the caller's
+    display currency and ``FXService`` for which currency the gateway can actually take it in --
+    so the figure quoted in a trial CTA is resolved by the same path that will charge it. A
+    second, simpler rule here (such as "always INR") is how a customer gets quoted one rupee and
+    debited one dollar.
+
+    ``None`` on any failure rather than a default, so the caller substitutes the base currency
+    explicitly and visibly instead of inheriting a guess from this function.
+    """
+    try:
+        from backend_app.core.fx_service import FXService
+        from backend_app.core.pricing_service import PricingService
+
+        context = await PricingService.determine_pricing_context(
+            user_id=user.get("id"), supabase=supabase, request=request
+        )
+        _, checkout_currency = FXService.resolve_checkout_provider_and_currency(
+            context.get("currency") or PRICE_BASE_CURRENCY
+        )
+        return checkout_currency
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("[TRIAL] Could not resolve the checkout currency: %s", exc)
+        return None
 
 
 # ── GET /api/billing/plan ────────────────────────────────────────────────
@@ -2339,6 +2881,147 @@ async def create_checkout_session(
     if amount <= 0:
         raise HTTPException(400, "Calculated checkout amount must be greater than zero.")
 
+    # ══════════════════════════════════════════════════════════════════════════════════
+    # STEP 4b: THE TRIAL PATH (BILL-TRIAL-01)
+    # ══════════════════════════════════════════════════════════════════════════════════
+    #
+    # A Razorpay SUBSCRIPTION rather than a one-time order: the gateway's minimum charge now,
+    # the mandate armed now, and `amount` above debited every period from day TRIAL_DAYS.
+    #
+    # WHY INELIGIBILITY FALLS THROUGH TO THE ORDINARY CHECKOUT INSTEAD OF REFUSING
+    # ----------------------------------------------------------------------------
+    # The client asks for a trial; the server decides whether one is available. A customer who
+    # has used their trial and presses a stale "Start trial" button wants the plan -- refusing
+    # would make them hunt for a second button to buy the thing they just asked for. So the
+    # request degrades to the one-time purchase it is a variant of, and the response says which
+    # happened (`is_trial`) and why (`trial_unavailable_reason`) so the UI can explain the
+    # charge it is about to show. The one thing that must never happen is the reverse: a
+    # checkout that silently becomes a trial, or a mandate registered for a caller that did not
+    # ask for one -- which is why `CheckoutRequest.start_trial` defaults to False.
+    trial_requested = bool(getattr(body, "start_trial", False)) and not body.is_addon
+    trial_unavailable_reason: Optional[str] = None
+    trial_unavailable_message: Optional[str] = None
+
+    if trial_requested:
+        _trial_plan = SubscriptionEngine.get_plan_config(item_key)
+        if not _trial_plan or not _trial_plan.trial_eligible:
+            # Free and the sales-led tier. Both are already refused above ("Cannot checkout for
+            # free tier" / PLAN_REQUIRES_SALES_CONTACT), so this is unreachable today. It is
+            # kept because this path registers a STANDING DEBIT INSTRUCTION, and the cost of
+            # those two earlier refusals being reordered or relaxed is a mandate against a plan
+            # with no published price.
+            trial_requested = False
+            trial_unavailable_reason = TRIAL_INELIGIBLE_PLAN
+            trial_unavailable_message = (
+                f"{_trial_plan.name if _trial_plan else item_key} is not available as a trial."
+            )
+        else:
+            eligibility = await _trial_eligibility(supabase, user["id"])
+            if not eligibility["eligible"]:
+                trial_requested = False
+                trial_unavailable_reason = eligibility["reason"]
+                trial_unavailable_message = eligibility["message"]
+
+    if trial_requested:
+        # THE DISCOUNT IS NOT APPLIED TO A TRIAL. `discount_applied` above reduced `amount` by
+        # 10%, and on this path `amount` is what the mandate debits EVERY PERIOD FOREVER -- so
+        # leaving it discounted would turn a one-time discount into a permanent price cut.
+        # Burning the discount against a floor-priced authentication charge would also save the
+        # customer about ten paise and consume it, which is worse for them than not using it. So
+        # it is restored to the undiscounted figure and the flag cleared before `amount` is used.
+        if discount_applied:
+            logger.info(
+                "[TRIAL] User %s has an available discount; it is NOT consumed by the trial "
+                "authentication charge and remains available for a later purchase.", user["id"],
+            )
+            amount = localized.checkout_amount_minor
+            discount_applied = False
+
+        if amount < RAZORPAY_MIN_AMOUNT_MINOR:
+            raise HTTPException(
+                400,
+                f"Razorpay requires at least {RAZORPAY_MIN_AMOUNT_MINOR} minor units of "
+                f"{checkout_currency}; the recurring amount for this plan computed {amount}.",
+            )
+
+        _validate_keys("razorpay")
+        from backend_app.core import razorpay_subscriptions as rzp_subs
+
+        try:
+            subscription = await rzp_subs.create_trial_subscription(
+                sb=_background_sb(),
+                user_id=user["id"],
+                user_email=user.get("email"),
+                plan_key=item_key,
+                billing_interval=interval,
+                currency=checkout_currency,
+                renewal_amount_minor=amount,
+                notes={
+                    "fx_rate": str(localized.fx_rate),
+                    "price_source": localized.price_source,
+                },
+            )
+        except rzp_subs.SubscriptionsNotEnabled as exc:
+            # An operator fault with a dashboard fix, and its own status for that reason: the
+            # customer did nothing wrong and retrying cannot help, but the platform is not
+            # broken either -- one product is not switched on. 503 rather than 500 so it reads
+            # as "temporarily unavailable" to anything watching, and the message tells the
+            # customer the plan is still buyable the ordinary way.
+            logger.critical("[TRIAL] %s", exc)
+            raise HTTPException(
+                503,
+                {
+                    "error": "TRIAL_UNAVAILABLE_GATEWAY_NOT_CONFIGURED",
+                    "message": (
+                        "The trial option is temporarily unavailable. You can still subscribe "
+                        "to this plan directly."
+                    ),
+                },
+            ) from exc
+        except rzp_subs.RazorpaySubscriptionError as exc:
+            logger.error("[TRIAL] Subscription creation failed for %s: %s", user["id"], exc)
+            raise HTTPException(
+                502,
+                {
+                    "error": "TRIAL_SETUP_FAILED",
+                    "message": (
+                        "Your trial could not be set up and you have not been charged. "
+                        "Please try again, or subscribe directly."
+                    ),
+                },
+            ) from exc
+
+        trial_amount = subscription.trial_amount_minor or trial_price_minor(checkout_currency)
+        return {
+            # Razorpay's hosted authentication page for the mandate. Unlike the order path
+            # there is no Standard Checkout fallback assembled from an id alone: a subscription
+            # authentication needs `subscription_id` in `options`, which the client has below,
+            # so the modal remains available when this is null.
+            "checkoutUrl": subscription.short_url,
+            "checkout_url": subscription.short_url,
+            "subscription_id": subscription.subscription_id,
+            "key_id": os.environ["RAZORPAY_KEY_ID"],
+            "razorpay_key": os.environ["RAZORPAY_KEY_ID"],
+            "provider": "razorpay",
+            "currency": checkout_currency,
+            # WHAT IS CHARGED NOW. Named `amount` to match the order path's response, because
+            # the client renders "you will be charged <amount> <currency>" from this field and a
+            # trial that reported the RECURRING figure here would tell the customer they are
+            # about to be debited the full plan price.
+            "amount": trial_amount,
+            "interval": interval,
+            "price_source": localized.price_source,
+            # ── The trial disclosure. These travel together; see `trial_terms`. ──
+            "is_trial": True,
+            "trial_days": TRIAL_DAYS,
+            "trial_amount": trial_amount,
+            "trial_price_source": "gateway_minimum",
+            "renewal_amount": amount,
+            "renewal_currency": checkout_currency,
+            "trial_end": subscription.trial_end.isoformat() if subscription.trial_end else None,
+            "autopay": True,
+        }
+
     try:
         if provider == "razorpay":
             if amount < RAZORPAY_MIN_AMOUNT_MINOR:
@@ -2437,6 +3120,16 @@ async def create_checkout_session(
                 "amount": amount,
                 "interval": interval,
                 "price_source": localized.price_source,
+                # BILL-TRIAL-01. Always present and always false on this path, so a client
+                # reads one field rather than inferring from the absence of `subscription_id`.
+                # One period, no mandate, nothing recurs.
+                "is_trial": False,
+                "autopay": False,
+                # Populated only when a trial WAS asked for and was not available, so the UI
+                # can say why the customer is being shown a full charge after pressing a trial
+                # button. Null on an ordinary purchase that never asked.
+                "trial_unavailable_reason": trial_unavailable_reason,
+                "trial_unavailable_message": trial_unavailable_message,
             }
         else:
             raise HTTPException(500, f"Unsupported payment provider for currency: {checkout_currency}")
@@ -2546,6 +3239,87 @@ async def verify_razorpay_payment(
         "detail": (
             "Payment verified. Your plan will activate once the payment is confirmed by the "
             "gateway, usually within a few seconds."
+        ),
+    }
+
+
+# ── POST /api/billing/verify-subscription ─────────────────────────────────────
+@router.post("/verify-subscription")
+@limiter.limit("20/minute")
+async def verify_razorpay_subscription(
+    request: Request,
+    body: RazorpaySubscriptionVerificationRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Confirm that a Razorpay SUBSCRIPTION authentication callback is authentic.
+
+    BILL-TRIAL-01. The recurring counterpart of :func:`verify_razorpay_payment`, and separate
+    from it for one concrete reason: Razorpay signs a subscription callback over
+    ``"<payment_id>|<subscription_id>"`` -- the opposite field order from an order's
+    ``"<order_id>|<payment_id>"``. Reusing the order verifier would compute a mismatch on every
+    genuine mandate authorisation and log each one as a possible forgery.
+
+    THIS ENDPOINT GRANTS NO ENTITLEMENT, FOR THE REASONS THE ORDER VERIFIER GIVES AT LENGTH.
+    A valid signature proves the callback came from Razorpay and was not edited in the browser.
+    It does not prove the mandate was registered, that the upfront amount was captured, or that
+    the subscription is in a state that entitles anything. The trial is granted by
+    ``subscription.authenticated`` in :func:`razorpay_webhook`, which is the only path holding
+    the pieces that must move together -- the ``billing_subscriptions`` state transition, the
+    ``billing_invoices`` row, the ``profiles`` write and the two-phase idempotency lock that
+    makes a redelivery safe. Granting here as well would be two writers with no shared lock.
+
+    So this answers one question -- *is this callback genuine?* -- and the UI uses the answer to
+    choose between "mandate authorised, activating shortly" and "that did not verify".
+    """
+    secret = os.environ.get("RAZORPAY_KEY_SECRET")
+    if not secret or secret == "dummy_secret":
+        logger.error(
+            "[BILLING] Razorpay subscription verification requested but RAZORPAY_KEY_SECRET is "
+            "not configured."
+        )
+        raise HTTPException(500, "Payment verification is not configured.")
+
+    # Razorpay's documented subscription payload: HMAC-SHA256 over
+    # "<payment_id>|<subscription_id>", keyed with the API key SECRET. Note the order --
+    # payment first -- which is NOT the order-callback order. Deliberately not
+    # RAZORPAY_WEBHOOK_SECRET; that one signs the raw webhook body and is a different
+    # credential.
+    expected_signature = hmac.new(
+        secret.encode(),
+        f"{body.razorpay_payment_id}|{body.razorpay_subscription_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(expected_signature.encode(), body.razorpay_signature.encode()):
+        logger.warning(
+            "[BILLING] Razorpay subscription signature mismatch for subscription %s payment %s "
+            "(user %s). Nothing recorded as paid.",
+            body.razorpay_subscription_id,
+            body.razorpay_payment_id,
+            user["id"],
+        )
+        raise HTTPException(
+            400,
+            "Subscription signature verification failed. Nothing has been recorded -- do not "
+            "retry; contact support if you were charged.",
+        )
+
+    logger.info(
+        "[BILLING] Razorpay subscription signature verified for %s payment %s (user %s). "
+        "Entitlement awaits the subscription.authenticated webhook.",
+        body.razorpay_subscription_id,
+        body.razorpay_payment_id,
+        user["id"],
+    )
+    return {
+        "status": "ok",
+        "verified": True,
+        "subscription_id": body.razorpay_subscription_id,
+        "payment_id": body.razorpay_payment_id,
+        "entitlement_pending": True,
+        "detail": (
+            f"Mandate authorised. Your {TRIAL_DAYS}-day trial activates once the gateway "
+            f"confirms it, usually within a few seconds."
         ),
     }
 
@@ -2913,6 +3687,391 @@ async def razorpay_webhook(
                     detail=f"Entitlement update failed: {e}"
                 )
 
+        elif str(payload.get("event") or "").startswith("subscription."):
+            # ══════════════════════════════════════════════════════════════════════════
+            # BILL-TRIAL-01: THE RECURRING LIFECYCLE
+            # ══════════════════════════════════════════════════════════════════════════
+            #
+            # Six events matter. They are handled in ONE branch rather than six because they
+            # share the thing that must not be duplicated: the authorisation lookup. Every one
+            # of them identifies itself by subscription id alone, and every one must resolve
+            # that id through `billing_subscriptions` -- the row this server wrote -- before it
+            # is allowed to change anything. Six branches would be six chances to omit it.
+            #
+            #   subscription.authenticated  the mandate is registered and the floor charge
+            #                               collected. GRANTS THE PLAN -- a trial begins here.
+            #   subscription.charged        a full period was debited. Extends the period.
+            #   subscription.pending        a debit failed; Razorpay is retrying.
+            #   subscription.halted         Razorpay has given up. Customer action needed.
+            #   subscription.cancelled      the mandate is withdrawn.
+            #   subscription.completed      total_count reached. See `_TOTAL_COUNT`.
+            #
+            # WHY `authenticated` GRANTS AND `activated` IS NOT HANDLED
+            # ---------------------------------------------------------
+            # `authenticated` is the event that means the customer completed the authentication
+            # transaction: the trial amount was taken and the mandate exists. `activated` fires
+            # later, when the first real cycle begins, and by then the customer has already had
+            # their ten days -- granting there would mean the trial bought nothing until the
+            # moment it ended. The first real cycle's charge arrives as `subscription.charged`,
+            # which is where the period extension belongs.
+            event_name = str(payload.get("event"))
+            entity = (payload.get("payload", {}).get("subscription", {}) or {}).get("entity", {}) or {}
+            subscription_id = str(entity.get("id") or "").strip()
+
+            if not subscription_id:
+                logger.error(
+                    "[TRIAL] Razorpay %s carries no subscription id. Nothing can be resolved "
+                    "from it, so nothing is applied.", event_name,
+                )
+                raise HTTPException(400, "Subscription event carries no subscription id")
+
+            sb_sub = _background_sb()
+            sub_row = _subscription_row(sb_sub, subscription_id)
+            if not sub_row:
+                # REFUSED, NOT SILENTLY IGNORED. A subscription id with no local row was not
+                # created by this platform, so there is no user to grant to and no plan to
+                # grant. Marked completed so Razorpay stops redelivering an event this server
+                # can never act on -- redelivering forever would bury the real events in the
+                # log without ever resolving.
+                logger.critical(
+                    "[TRIAL] Razorpay %s for subscription %s has NO row in "
+                    "billing_subscriptions. This platform did not create it, so no entitlement "
+                    "is granted and no money is recorded. If this subscription is genuine, the "
+                    "ledger row was lost -- see the CRITICAL from create_trial_subscription.",
+                    event_name, subscription_id,
+                )
+                if idempotency_key:
+                    await redis_manager.set(idempotency_key, "completed", ex=86400)
+                if event_id:
+                    await mark_webhook_completed("razorpay", event_id)
+                return {"status": "ignored", "reason": "unknown_subscription"}
+
+            user_id = str(sub_row["user_id"])
+            gateway_status = entity.get("status")
+            mapped = rzp_subs_map_state(gateway_status)
+
+            from backend_app.core.billing_lifecycle import BillingLifecycle, SubscriptionStatus
+
+            if event_name == "subscription.authenticated":
+                # The trial begins. `trial_end` is the date STORED AT CREATION, not recomputed
+                # from now: the customer was told that date, the gateway holds it as `start_at`,
+                # and recomputing here would produce a third value drifting from both by however
+                # long authentication took.
+                trial_end = None
+                raw_trial_end = sub_row.get("trial_end")
+                if raw_trial_end:
+                    try:
+                        trial_end = datetime.fromisoformat(
+                            str(raw_trial_end).replace("Z", "+00:00")
+                        )
+                        if trial_end.tzinfo is None:
+                            trial_end = trial_end.replace(tzinfo=timezone.utc)
+                    except ValueError:
+                        # The stored date is unreadable. Fall back to the calendar answer rather
+                        # than granting with no end date at all -- a trial with no recorded end
+                        # is a mandate whose debit date the customer cannot be shown.
+                        trial_end = BillingLifecycle.trial_end()
+                        logger.error(
+                            "[TRIAL] trial_end %r on subscription %s is unparseable; using %s. "
+                            "The gateway's own start_at remains authoritative for the DEBIT; "
+                            "this date is what the customer is shown.",
+                            raw_trial_end, subscription_id, trial_end.isoformat(),
+                        )
+                elif sub_row.get("is_trial"):
+                    trial_end = BillingLifecycle.trial_end()
+
+                is_trial = bool(sub_row.get("is_trial"))
+                await _apply_subscription_entitlement(
+                    sb_sub,
+                    sub_row,
+                    subscription_id,
+                    status=(
+                        SubscriptionStatus.TRIALING if is_trial else SubscriptionStatus.ACTIVE
+                    ),
+                    # The next debit IS the trial end for a trial. For a non-trial subscription
+                    # authenticated without one the gateway starts charging immediately, and
+                    # `subscription.charged` carries the real period.
+                    period_end=trial_end if is_trial else None,
+                    autopay_state="authenticated",
+                    trial_end=trial_end if is_trial else None,
+                )
+                _update_subscription_row(
+                    sb_sub,
+                    subscription_id,
+                    {
+                        "state": "trialing" if is_trial else "active",
+                        "gateway_state": gateway_status,
+                        "authenticated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+
+                # The floor authentication charge, filed as its own KIND of invoice so a
+                # customer looking at a one-rupee line in their history can see what it was for.
+                await _record_subscription_invoice(
+                    user_id=user_id,
+                    subscription_id=subscription_id,
+                    plan_key=str(sub_row["plan_key"]),
+                    payment_id=entity.get("payment_id") or None,
+                    amount_minor=sub_row.get("trial_amount_minor"),
+                    currency=str(sub_row.get("currency") or PRICE_BASE_CURRENCY),
+                    kind="trial_authentication",
+                )
+
+                try:
+                    from backend_app.core.notification_dispatcher import dispatch_user_notification
+
+                    plan_name = _plan_display_name(str(sub_row["plan_key"]))
+                    await dispatch_user_notification(
+                        user_id=user_id,
+                        event_type="trial_started",
+                        category="billing",
+                        severity="info",
+                        title=f"Your {TRIAL_DAYS}-day {plan_name} trial has started",
+                        # The debit amount and date, in the notification itself. A trial notice
+                        # that omits them is the dark pattern this feature is shaped to avoid:
+                        # the customer must be able to find the date without going looking.
+                        message=(
+                            f"{plan_name} is active. On "
+                            f"{trial_end.strftime('%d %b %Y') if trial_end else 'the trial end date'}"
+                            f" your payment method will be charged automatically: "
+                            f"{_format_minor(sub_row.get('renewal_amount_minor'), sub_row.get('currency'))}"
+                            f". Cancel any time before then and you will not be charged."
+                        ),
+                        metadata={
+                            "action_url": "/app/billing",
+                            "subscription_id": subscription_id,
+                            "trial_end": trial_end.isoformat() if trial_end else None,
+                            "idempotency_key": f"trial_started:{subscription_id}",
+                        },
+                    )
+                except Exception as notif_err:  # noqa: BLE001
+                    logger.debug("[TRIAL] trial_started notification error: %s", notif_err)
+
+            elif event_name == "subscription.charged":
+                # A full period was debited. This is the conversion event on the first cycle and
+                # the renewal event on every one after; they are the same operation, so there is
+                # no branch between them.
+                payment = (
+                    (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
+                )
+                charge_currency = str(
+                    payment.get("currency") or sub_row.get("currency") or PRICE_BASE_CURRENCY
+                ).strip().upper()
+
+                # The gateway's own next-due date, authoritative for a subscription. Falls back
+                # to the calendar calculation only when the payload omits it, because an absent
+                # next-charge date would otherwise be written as "no period" and the expiry
+                # sweep would read the account as lapsed.
+                period_end = _epoch_instant(entity.get("current_end")) or (
+                    BillingLifecycle.add_billing_period(
+                        datetime.now(timezone.utc), sub_row.get("billing_interval")
+                    )
+                )
+
+                await _apply_subscription_entitlement(
+                    sb_sub,
+                    sub_row,
+                    subscription_id,
+                    status=SubscriptionStatus.ACTIVE,
+                    period_end=period_end,
+                    autopay_state="active",
+                )
+                _update_subscription_row(
+                    sb_sub,
+                    subscription_id,
+                    {
+                        "state": "active",
+                        "gateway_state": gateway_status,
+                        "activated_at": datetime.now(timezone.utc).isoformat(),
+                        "last_payment_id": payment.get("id") or None,
+                        "last_charged_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+
+                payment_amount = _amount_in_declared_currency(
+                    payment.get("amount"), charge_currency
+                )
+                await _record_subscription_invoice(
+                    user_id=user_id,
+                    subscription_id=subscription_id,
+                    plan_key=str(sub_row["plan_key"]),
+                    payment_id=payment.get("id") or None,
+                    amount_minor=payment.get("amount"),
+                    currency=charge_currency,
+                    kind="subscription_cycle",
+                )
+
+                # REF-CCY-01: a recurring charge earns a referral commission exactly as a
+                # one-time one does. It is the same money arriving on a different schedule, and
+                # omitting it here is how a referrer would earn on a customer's first month and
+                # nothing after. The floor authentication charge deliberately earns nothing -- a
+                # commission on a gateway-minimum charge is noise, and the obligation ledger
+                # would fill with sub-rupee rows.
+                if payment_amount is not None and payment_amount > 0:
+                    await _record_referral_obligation(
+                        provider="razorpay",
+                        payment_id=str(payment.get("id") or f"sub:{subscription_id}"),
+                        user_id=user_id,
+                        amount=payment_amount,
+                        currency=charge_currency,
+                        subscription_tier=str(sub_row["plan_key"]),
+                        reason_code="SUBSCRIPTION_CHARGED",
+                        detail={
+                            "handler": "razorpay_webhook",
+                            "event": event_name,
+                            "subscription_id": subscription_id,
+                        },
+                    )
+
+                try:
+                    from backend_app.core.notification_dispatcher import dispatch_user_notification
+
+                    await dispatch_user_notification(
+                        user_id=user_id,
+                        event_type="payment_succeeded",
+                        category="billing",
+                        severity="info",
+                        title="Subscription payment received",
+                        message=(
+                            f"{_plan_display_name(str(sub_row['plan_key']))} renewed. "
+                            f"Next charge: {period_end.strftime('%d %b %Y')}."
+                        ),
+                        metadata={
+                            "subscription_id": subscription_id,
+                            "payment_id": payment.get("id"),
+                            "idempotency_key": f"sub_charged:{payment.get('id') or subscription_id}",
+                        },
+                    )
+                except Exception as notif_err:  # noqa: BLE001
+                    logger.debug("[TRIAL] renewal notification error: %s", notif_err)
+
+            elif event_name in ("subscription.pending", "subscription.halted"):
+                # A debit failed. NO ENTITLEMENT IS REVOKED HERE, deliberately: Razorpay retries
+                # on its own schedule (T+1/T+2/T+3) and the customer may simply have a card that
+                # needs re-authorising. `_REVOKING_STATUSES` in subscription_dependencies holds
+                # only `expired`, so the plan keeps working while collection is attempted --
+                # which is the existing dunning behaviour for `past_due`, applied unchanged to
+                # its recurring equivalent.
+                halted = event_name == "subscription.halted"
+                state = "halted" if halted else "past_due"
+                try:
+                    sb_sub.table("profiles").update(
+                        {
+                            "subscription_status": (
+                                SubscriptionStatus.HALTED if halted
+                                else SubscriptionStatus.PAST_DUE
+                            ),
+                            "autopay_state": state,
+                        }
+                    ).eq("id", user_id).execute()
+                except Exception as exc:  # noqa: BLE001
+                    logger.error(
+                        "[TRIAL] Could not record %s for user %s on subscription %s: %s",
+                        state, user_id, subscription_id, exc,
+                    )
+                _update_subscription_row(
+                    sb_sub,
+                    subscription_id,
+                    {"state": state, "gateway_state": gateway_status},
+                )
+                await invalidate_profile_cache(user_id)
+
+                try:
+                    from backend_app.core.notification_dispatcher import dispatch_user_notification
+
+                    await dispatch_user_notification(
+                        user_id=user_id,
+                        event_type="payment_failed",
+                        category="billing",
+                        severity="critical" if halted else "warning",
+                        title=(
+                            "Subscription payment failed - action needed" if halted
+                            else "Subscription payment failed"
+                        ),
+                        message=(
+                            "We could not collect your subscription payment and have stopped "
+                            "retrying. Your plan will lapse unless you subscribe again."
+                            if halted else
+                            "We could not collect your subscription payment. We will retry "
+                            "automatically over the next few days; your plan stays active."
+                        ),
+                        metadata={
+                            "action_url": "/app/billing",
+                            "subscription_id": subscription_id,
+                            "idempotency_key": f"sub_{state}:{subscription_id}",
+                        },
+                    )
+                except Exception as notif_err:  # noqa: BLE001
+                    logger.debug("[TRIAL] dunning notification error: %s", notif_err)
+
+            elif event_name in ("subscription.cancelled", "subscription.completed"):
+                # The mandate is gone. The plan is NOT revoked here: the customer has paid for
+                # the period they are in, and `cancel_at_period_end` plus `next_billing_date` is
+                # what sees them out. `core.plan_expiry` lapses them when that date passes -- and
+                # now can, because clearing `gateway_subscription_id` removes the exemption that
+                # kept the sweep off gateway-owned rows.
+                #
+                # A CANCELLATION INSIDE THE TRIAL keeps the tier to the trial end on purpose:
+                # the customer paid for exactly those ten days and asked only not to be charged
+                # again. What must NOT happen is `cancel_at_period_end: false`, which would read
+                # as a live subscription.
+                terminal = "cancelled" if event_name == "subscription.cancelled" else "completed"
+                try:
+                    sb_sub.table("profiles").update(
+                        {
+                            "subscription_status": SubscriptionStatus.CANCELLED,
+                            "cancel_at_period_end": True,
+                            "gateway_subscription_id": None,
+                            "autopay_state": terminal,
+                        }
+                    ).eq("id", user_id).execute()
+                except Exception as exc:  # noqa: BLE001
+                    logger.critical(
+                        "[TRIAL] Subscription %s is %s at the gateway but user %s's profile "
+                        "could not be updated (%s). The mandate is GONE, so no further charge "
+                        "will arrive, but this profile still claims an active gateway "
+                        "subscription and so is exempt from the expiry sweep. Clear "
+                        "gateway_subscription_id by hand.",
+                        subscription_id, terminal, user_id, exc,
+                    )
+                _update_subscription_row(
+                    sb_sub,
+                    subscription_id,
+                    {
+                        "state": terminal,
+                        "gateway_state": gateway_status,
+                        "cancelled_at": (
+                            datetime.now(timezone.utc).isoformat()
+                            if terminal == "cancelled" else None
+                        ),
+                        "ended_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+                await invalidate_profile_cache(user_id)
+                try:
+                    from backend_app.core.subscription_dependencies import invalidate_plan_cache
+
+                    await invalidate_plan_cache(user_id)
+                except Exception:  # noqa: BLE001
+                    pass
+
+            else:
+                # A subscription event this build does not act on (`activated`, `paused`,
+                # `resumed`, `updated`). The gateway's state word is still RECORDED, because an
+                # unhandled event is not an uninteresting one -- it is how an operator sees that
+                # a subscription was paused from the Dashboard. `mapped` is None for a status
+                # outside `_STATE_MAP`, and then `state` is left alone rather than written to
+                # something guessed.
+                _patch: Dict[str, Any] = {"gateway_state": gateway_status}
+                if mapped:
+                    _patch["state"] = mapped
+                _update_subscription_row(sb_sub, subscription_id, _patch)
+                logger.info(
+                    "[TRIAL] Razorpay %s for subscription %s recorded (gateway_state=%r) "
+                    "without an entitlement change.",
+                    event_name, subscription_id, gateway_status,
+                )
+
         elif payload.get("event") in ("refund.processed", "refund.failed"):
             # Handle Razorpay refunds - reverse referral commission
             refund = payload.get("payload", {}).get("refund", {}).get("entity", {})
@@ -3237,6 +4396,116 @@ async def cancel_subscription(
     try:
         from backend_app.core.billing_lifecycle import BillingLifecycle
         sb = _background_sb()
+
+        # ══════════════════════════════════════════════════════════════════════════════
+        # BILL-05 / BILL-TRIAL-01: THE PROVIDER IS CALLED FIRST AGAIN, BECAUSE THE
+        # GATEWAY NOW RECURS.
+        # ══════════════════════════════════════════════════════════════════════════════
+        #
+        # The block below was removed when Stripe was, and the comment that replaced it stated
+        # the exact condition for its return: "If a recurring gateway is ever added back, the
+        # provider-first ordering has to come back WITH it. Do not treat this as licence to
+        # cancel locally on a provider that recurs." BILL-TRIAL-01 added that gateway.
+        #
+        # THE DEFECT THIS ORDERING PREVENTS, concretely: a Razorpay Subscription holds a
+        # standing debit instruction. Writing `cancel_at_period_end` locally without
+        # withdrawing it means the billing page says "cancelled" while the card keeps being
+        # charged every period -- the precise failure the Stripe-era code carried, and the
+        # worst outcome available on this route, because the customer believes they have
+        # stopped paying and has no reason to look again.
+        #
+        # So: withdraw at the gateway, and only on success move local state. A gateway failure
+        # is a 502 saying nothing was cancelled, which is true and actionable, rather than a
+        # 200 that is false.
+        #
+        # A profile with no `gateway_subscription_id` is a one-time-order subscriber. For those
+        # there is genuinely no standing instruction to withdraw -- `core.plan_expiry` lapses
+        # them when `next_billing_date` passes -- so cancellation remains a local state change,
+        # exactly as it was. Both paths exist because both kinds of subscriber exist.
+        gateway_subscription_id = None
+        profile_status = None
+        profile_trial_end = None
+        try:
+            _cancel_rows = (
+                sb.table("profiles")
+                .select("gateway_subscription_id,subscription_status,trial_end_date")
+                .eq("id", user_id)
+                .limit(1)
+                .execute()
+            ).data or []
+            if _cancel_rows:
+                gateway_subscription_id = _cancel_rows[0].get("gateway_subscription_id") or None
+                profile_status = _cancel_rows[0].get("subscription_status")
+                profile_trial_end = _cancel_rows[0].get("trial_end_date")
+        except Exception as read_err:  # noqa: BLE001
+            # REFUSE. An unreadable profile means this route cannot tell whether a mandate
+            # exists, and the two branches are not interchangeable: taking the local-only path
+            # on a subscriber who HAS a mandate is the charge-after-cancellation defect above.
+            # A 503 asks the customer to retry; a wrong branch bills them silently.
+            logger.error(
+                "[BILLING] Cancel refused for %s: could not read the subscription state (%s). "
+                "Proceeding would risk a local-only cancellation on a live mandate.",
+                user_id, read_err,
+            )
+            raise HTTPException(
+                503,
+                {
+                    "error": "CANCEL_STATE_UNREADABLE",
+                    "message": (
+                        "Your subscription state could not be read just now, so nothing was "
+                        "changed. Please try again in a moment."
+                    ),
+                },
+            ) from read_err
+
+        in_trial = BillingLifecycle.is_in_trial(profile_status, profile_trial_end)
+
+        if gateway_subscription_id:
+            from backend_app.core import razorpay_subscriptions as rzp_subs
+
+            # `at_cycle_end=False` DURING THE TRIAL, AND THAT IS NOT A STYLE CHOICE.
+            # Inside the trial the "cycle end" IS the moment of the first full debit, so
+            # cancelling at cycle end would let that debit happen -- the customer asked not to
+            # be charged and would be charged anyway, which is the single thing this feature
+            # promises will not occur. After conversion, at-cycle-end is correct: there is a
+            # paid period to see out and no further debit is wanted.
+            try:
+                await rzp_subs.cancel_subscription(
+                    gateway_subscription_id, at_cycle_end=not in_trial
+                )
+            except rzp_subs.RazorpaySubscriptionError as exc:
+                logger.error(
+                    "[BILLING] Razorpay refused cancellation of subscription %s for user %s: "
+                    "%s. NO local state was changed, so the page keeps showing the "
+                    "subscription as active -- which is the truth.",
+                    gateway_subscription_id, user_id, exc,
+                )
+                raise HTTPException(
+                    502,
+                    {
+                        "error": "PROVIDER_CANCEL_FAILED",
+                        "message": (
+                            "We could not cancel your subscription with the payment provider, "
+                            "so nothing has changed and your mandate is still active. Please "
+                            "try again. If this keeps happening, contact support before your "
+                            "next billing date."
+                        ),
+                    },
+                ) from exc
+
+            _update_subscription_row(
+                sb,
+                gateway_subscription_id,
+                {
+                    "state": "cancelled",
+                    "cancelled_at": datetime.now(timezone.utc).isoformat(),
+                    # `ended_at` is left unset on a cancel-at-cycle-end: the subscription has
+                    # not ended, it has stopped renewing. The gateway's
+                    # `subscription.cancelled` webhook sets it when it actually ends.
+                    **({"ended_at": datetime.now(timezone.utc).isoformat()} if in_trial else {}),
+                },
+            )
+
         # BILL-05 USED TO CALL THE PROVIDER HERE, AND NO LONGER NEEDS TO.
         #
         # The provider-first ordering existed because Stripe subscriptions RECUR: writing
@@ -3259,12 +4528,21 @@ async def cancel_subscription(
             user_id=user_id,
             cancel_at_period_end=True,
             supabase=sb,
+            # Only once the mandate is actually gone. On the local-only path there was never a
+            # gateway subscription to clear.
+            clear_gateway_subscription=bool(gateway_subscription_id),
         )
         await invalidate_profile_cache(user_id)
+        try:
+            from backend_app.core.subscription_dependencies import invalidate_plan_cache
+
+            await invalidate_plan_cache(user_id)
+        except Exception:  # noqa: BLE001
+            pass
         # Broadcast via WebSocket
         await RealtimeSync.sync_subscription_change(
             user_id, "subscription_cancelled",
-            {"cancel_at_period_end": True, "status": "cancelled"}
+            {"cancel_at_period_end": True, "status": "cancelled", "was_in_trial": in_trial}
         )
         # Dispatch cancellation notification
         try:
@@ -3274,13 +4552,36 @@ async def cancel_subscription(
                 event_type="subscription_cancelled",
                 category="billing",
                 severity="warning",
-                title="Subscription Cancellation Scheduled",
-                message="Your subscription will be cancelled at the end of the current billing period. You can resume anytime.",
+                title=(
+                    "Trial cancelled - you will not be charged" if in_trial
+                    else "Subscription Cancellation Scheduled"
+                ),
+                message=(
+                    # The thing a trial canceller most needs confirmed, said first.
+                    "Your trial is cancelled and the scheduled automatic payment has been "
+                    "stopped. You will not be charged. Your access continues until the end "
+                    "of the trial period."
+                    if in_trial else
+                    "Your subscription will be cancelled at the end of the current billing "
+                    "period and will not renew. You can resume anytime before then."
+                ),
                 metadata={"action_url": "/app/billing"},
             )
         except Exception as notif_err:
             logger.debug(f"[BILLING] cancellation notification error: {notif_err}")
-        return {"status": "ok", "detail": result.get("message", "Cancellation scheduled"), "cancel_at_period_end": True}
+        return {
+            "status": "ok",
+            "detail": (
+                "Trial cancelled. The scheduled automatic payment has been stopped and you "
+                "will not be charged."
+                if in_trial else result.get("message", "Cancellation scheduled")
+            ),
+            "cancel_at_period_end": True,
+            "was_in_trial": in_trial,
+            # Positively confirms the mandate is gone, so the UI can state it rather than
+            # implying it. False on the one-time path, where there was never one.
+            "autopay_stopped": bool(gateway_subscription_id),
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -3322,9 +4623,70 @@ async def resume_subscription(
     user_id = user["id"]
     try:
         sb = _background_sb()
-        # No provider call on resume, for the reason given in `cancel_subscription`: a
-        # Razorpay order carries no standing instruction to reinstate. Clearing
-        # `cancel_at_period_end` locally is the whole operation.
+        # BILL-TRIAL-01: A WITHDRAWN RAZORPAY MANDATE CANNOT BE REINSTATED, AND THIS ROUTE
+        # MUST NOT PRETEND OTHERWISE.
+        # ------------------------------------------------------------------------------
+        # Cancelling a Razorpay Subscription is TERMINAL -- there is no un-cancel API, and the
+        # subscription id is dead once the gateway has processed it. So for a subscriber whose
+        # mandate `cancel_subscription` withdrew, clearing `cancel_at_period_end` here would
+        # produce a profile that says "active, renewing" with nothing at the gateway to renew
+        # it. The customer would then simply stop having a plan on their next billing date,
+        # having been told their subscription was resumed.
+        #
+        # That is the mirror image of the defect the provider-first cancel ordering prevents,
+        # and just as expensive: a false statement about billing state that the customer has no
+        # reason to re-check. So this route refuses and names re-subscribing as the path --
+        # which is honest, and is one checkout away.
+        #
+        # The local-only path (a one-time-order subscriber) is unchanged and still resumes
+        # exactly as before: there was no standing instruction to withdraw, so there is none to
+        # reinstate, and `cancel_at_period_end` was the whole of the cancellation.
+        try:
+            _resume_rows = (
+                sb.table("profiles")
+                .select("gateway_subscription_id")
+                .eq("id", user_id)
+                .limit(1)
+                .execute()
+            ).data or []
+            had_gateway_subscription = bool(
+                _resume_rows and _resume_rows[0].get("gateway_subscription_id")
+            )
+        except Exception as read_err:  # noqa: BLE001
+            logger.error(
+                "[BILLING] Resume refused for %s: subscription state unreadable (%s).",
+                user_id, read_err,
+            )
+            raise HTTPException(
+                503,
+                {
+                    "error": "RESUME_STATE_UNREADABLE",
+                    "message": (
+                        "Your subscription state could not be read just now, so nothing was "
+                        "changed. Please try again in a moment."
+                    ),
+                },
+            ) from read_err
+
+        if had_gateway_subscription:
+            # The column is still populated, which means the mandate was NOT withdrawn -- this
+            # is a cancel-at-period-end on a converted subscription that Razorpay has not yet
+            # processed, so there is nothing local to reverse either. Refused with the reason,
+            # rather than writing a status the gateway will contradict.
+            raise HTTPException(
+                409,
+                {
+                    "error": "SUBSCRIPTION_CANNOT_BE_RESUMED",
+                    "message": (
+                        "This subscription is scheduled to stop at the payment provider and "
+                        "cannot be reinstated. Your plan stays active until the end of the "
+                        "period you have paid for; to continue after that, subscribe again."
+                    ),
+                },
+            )
+
+        # No provider call on this path: a Razorpay ORDER carries no standing instruction to
+        # reinstate. Clearing `cancel_at_period_end` locally is the whole operation.
         sb.table("profiles").update({
             "cancel_at_period_end": False,
             "subscription_status": "active",

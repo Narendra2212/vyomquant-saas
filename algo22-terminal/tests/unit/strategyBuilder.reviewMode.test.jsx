@@ -233,13 +233,31 @@ describe('below the route minimum the page is in review mode', () => {
     expect(trigger.getAttribute('aria-label')).toContain(`${REVIEW_MODE_MIN_WIDTH_PX}px`);
 
     // Requirement 15.3: disabled, each with the width as its stated reason.
-    for (const name of [/^Save$/, /Backtest this version/, /^Deploy$/]) {
-      expect(isDisabled(button(name))).toBe(true);
+    //
+    // Read through `aria-describedby` rather than off the cluster's `textContent`. LAYOUT-02
+    // moved the sentences out of the toolbar row and into the strip below it — three sentences
+    // beside three buttons grew that row to 241px at 1280x720 — so "the reason is beside the
+    // control" is no longer the shape of the guarantee. What the requirement actually asks is
+    // that the reason be displayed AND belong to the control, and that is what this now
+    // checks: the control names an element, the element exists, and it carries the sentence.
+    // It would also have caught the dangling reference this move could have introduced, which
+    // `textContent` of a shared ancestor could not.
+    for (const [name, gerund] of [
+      [/^Save$/, 'saving'],
+      [/Backtest this version/, 'backtesting'],
+      [/^Deploy$/, 'deploying'],
+    ]) {
+      const control = button(name);
+      expect(isDisabled(control)).toBe(true);
+      const reason = document.getElementById(control.getAttribute('aria-describedby'));
+      expect(reason, `${gerund}: aria-describedby resolves to nothing`).not.toBeNull();
+      expect(reason.textContent).toBe(
+        `Open this strategy on a screen at least ${REVIEW_MODE_MIN_WIDTH_PX}px wide before ${gerund}`,
+      );
+      // And the sentence is on screen in the strip, not only reachable through the id.
+      expect(screen.getByTestId('builder-action-refusals').contains(reason)).toBe(true);
     }
-    const actions = screen.getByTestId('builder-header-actions').textContent;
-    expect(actions).toContain(`${REVIEW_MODE_MIN_WIDTH_PX}px wide before saving`);
-    expect(actions).toContain(`${REVIEW_MODE_MIN_WIDTH_PX}px wide before backtesting`);
-    expect(actions).toContain(`${REVIEW_MODE_MIN_WIDTH_PX}px wide before deploying`);
+    expect(screen.getByTestId('builder-action-refusals').dataset.refusalCount).toBe('3');
   });
 
   it('keeps the zoom control cluster and pan, because those ARE the mode', async () => {

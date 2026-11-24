@@ -587,9 +587,37 @@ const capabilityLine = (venue) =>
     venue?.spot_support ? 'Spot' : null,
     venue?.futures_support ? 'Futures' : null,
     venue?.sandbox_support ? 'Sandbox' : null,
+    certificationLabel(venue),
   ]
     .filter(Boolean)
     .join(' \u2022 ');
+
+/**
+ * CERT-01: the venue's MEASURED certification, said on the row where it is chosen.
+ *
+ * `FAQ.jsx` sells this as the safeguard — "Any exchange can be connected and tested in the
+ * Exchange Manager, where the real certification level is shown before you route anything" — and
+ * it was not true: `GET /api/exchanges/` has always carried `certification_level`,
+ * `is_certified` and `certification_status`, and nothing under `src/` read any of them. The page
+ * showed Spot / Futures / Sandbox, which is what a venue OFFERS, and never what this platform has
+ * actually verified against it.
+ *
+ * `core/exchange_certification.py` grades all eight venues `LEVEL_1_MARKET_METADATA_VERIFIED` and
+ * states that none has reached LEVEL_2, which needs one authenticated account call. So the honest
+ * label for every venue today is "uncertified", and a trader about to paste real API keys is
+ * entitled to read that in the same line as the venue's name.
+ *
+ * The word carries the warning rather than the number: "Level 1/5" alone is a figure a reader has
+ * to look up, and this one decides whether real funds are routed. Returns `null` when the
+ * response carried no level, so an older payload adds nothing rather than asserting "uncertified"
+ * about a venue it said nothing about — the marker vocabulary this page uses everywhere else.
+ */
+const certificationLabel = (venue) => {
+  const level = Number(venue?.certification_level);
+  if (!Number.isFinite(level)) return null;
+  if (venue?.is_certified === true && level >= 5) return 'Certified for live';
+  return `Uncertified (level ${level}/5)`;
+};
 
 /** A venue's display label, falling back to its ccxt id so no row is unreadable. */
 const venueLabel = (venue) =>

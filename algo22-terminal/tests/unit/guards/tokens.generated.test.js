@@ -17,7 +17,7 @@
  *
  * How it asserts, and why it does not reimplement the comparison
  * -------------------------------------------------------------
- * The generator is executed **in-process** with `--check`, exactly the argv the
+ * The generator is run as a SUBPROCESS with `--check`, exactly the command the
  * `prebuild` hook uses, and the assertion is on its exit code. Nothing about
  * parsing, grouping, alias resolution, serialisation or comparison is restated
  * here. That is deliberate: a guard that re-derived the expected output would be
@@ -26,17 +26,36 @@
  * opposite verdicts on the same tree. There is one implementation, and this file
  * runs it.
  *
- * Running a `process.exit`-calling script inside the test worker needs two
- * stubs, both restored in `finally`:
+ * A SUBPROCESS, NOT `await import()` — read before "simplifying" this back
+ * ----------------------------------------------------------------------
+ * This file used to import the generator into the test worker and stub
+ * `process.argv` and `process.exit` around it. That worked on Linux and FAILED
+ * ON EVERY WINDOWS CHECKOUT with `SyntaxError: Invalid or unexpected token`,
+ * which aborted `beforeAll` and reported all five tests as SKIPPED — a guard
+ * that silently stopped guarding on one platform.
  *
- *   * `process.argv`, so the script's own `--check` branch is selected.
- *   * `process.exit`, which is thrown through instead of taken — an unstubbed
- *     `process.exit(1)` would kill the vitest worker rather than fail a test,
- *     and stubbing it to a no-op would let execution fall through to the
- *     "up to date" line after a failure.
+ * Cause: `scripts/gen-tokens.mjs` opens with a `#!/usr/bin/env node` shebang.
+ * Node strips that itself, but an `import()` of a path inside the project goes
+ * through Vite's transform pipeline instead, and the `#!` reached the JS parser.
+ * CI never saw it because `01-pr-check.yml` runs on Linux, where Vite resolved
+ * the same specifier as external and let Node load it.
  *
- * The module is imported once (ESM evaluates a specifier once per worker), so
- * every assertion below reads the same captured run.
+ * Running it as a process removes the whole class of problem rather than the one
+ * symptom: no transform, no shebang handling, and no stubs. The two stubs were
+ * never the goal — they were the cost of being in-process. `process.exit` is now
+ * just an exit status, and `--check` is just an argument, so the thing under test
+ * is literally what `npm run prebuild` executes.
+ *
+ * `cwd` is pinned to the terminal root to match the hook, though the generator
+ * resolves `tokens.css` and `tokens.js` from `import.meta.url` and does not read
+ * `process.cwd()` — so this is belt and braces, not a dependency.
+ *
+ * Captured output is newline-normalised for the same reason the comparison is:
+ * the child writes CRLF on Windows, and the `$`-anchored stdout assertion below
+ * would otherwise fail on a trailing `\r` while the check itself was fine.
+ *
+ * The generator runs ONCE in `beforeAll`, so every assertion below reads the same
+ * captured run.
  *
  * NEWLINE NORMALISATION — read before "fixing" this to a byte compare
  * ------------------------------------------------------------------
@@ -60,11 +79,11 @@
  * committed mirror makes this file fail with the generator's own "is stale
  * relative to src/styles/tokens.css" message; restoring it makes it pass again.
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 
 /**
  * Resolved from `__dirname`, not from `new URL(…, import.meta.url)`.
@@ -82,55 +101,39 @@ const GENERATOR = path.join(TERMINAL_ROOT, 'scripts', 'gen-tokens.mjs');
 const TOKENS_CSS = path.join(TERMINAL_ROOT, 'src', 'styles', 'tokens.css');
 const MIRROR = path.join(TERMINAL_ROOT, 'src', 'design', 'tokens.js');
 
-/** Thrown in place of a real `process.exit`, so the script stops where it meant to. */
-const exitSignal = (code) =>
-  Object.assign(new Error(`gen-tokens called process.exit(${code})`), {
-    isExitSignal: true,
-    code: code ?? 0,
-  });
-
 /**
- * Run `scripts/gen-tokens.mjs` in this process with the given argv.
+ * Run `scripts/gen-tokens.mjs` as a child process with the given argv.
+ *
+ * `process.execPath` rather than the string `'node'`, so the child is the same
+ * interpreter running this suite instead of whatever `node` resolves to on PATH.
  *
  * @returns {{exitCode: number, stdout: string, stderr: string}}
  */
-const runGenerator = async (...argv) => {
-  const stdout = [];
-  const stderr = [];
-  const realArgv = process.argv;
-
-  const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
-    throw exitSignal(code);
-  });
-  const log = vi.spyOn(console, 'log').mockImplementation((...parts) => {
-    stdout.push(parts.join(' '));
-  });
-  const error = vi.spyOn(console, 'error').mockImplementation((...parts) => {
-    stderr.push(parts.join(' '));
+const runGenerator = (...argv) => {
+  const res = spawnSync(process.execPath, [GENERATOR, ...argv], {
+    cwd: TERMINAL_ROOT,
+    encoding: 'utf8',
   });
 
-  let exitCode = 0;
-  process.argv = [realArgv[0], GENERATOR, ...argv];
-  try {
-    await import(pathToFileURL(GENERATOR).href);
-  } catch (thrown) {
-    if (!thrown?.isExitSignal) throw thrown;
-    exitCode = thrown.code;
-  } finally {
-    process.argv = realArgv;
-    exit.mockRestore();
-    log.mockRestore();
-    error.mockRestore();
-  }
+  // A failure to SPAWN is not a failed check, and must not be reported as one —
+  // it would otherwise surface as a confusing "mirror is stale" message.
+  if (res.error) throw res.error;
 
-  return { exitCode, stdout: stdout.join('\n'), stderr: stderr.join('\n') };
+  // `status` is null when the child was killed by a signal; that is a failure,
+  // not a pass, so it must not coerce to 0.
+  const normalise = (s) => (s ?? '').replace(/\r\n/g, '\n');
+  return {
+    exitCode: res.status ?? 1,
+    stdout: normalise(res.stdout).trimEnd(),
+    stderr: normalise(res.stderr).trimEnd(),
+  };
 };
 
 /** The one `--check` run every assertion reads. */
 let check;
 
-beforeAll(async () => {
-  check = await runGenerator('--check');
+beforeAll(() => {
+  check = runGenerator('--check');
 });
 
 describe('the generated token mirror', () => {

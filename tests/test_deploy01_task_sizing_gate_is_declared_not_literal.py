@@ -147,7 +147,11 @@ def test_the_sizing_expectation_is_a_named_constant(deploy) -> None:
     """
     # 2048 since CAP-01 (terraform/ecs.tf, measured 106% of 1024 at peak).
     assert deploy.EXPECTED_TASK_CPU == "2048"
-    assert deploy.EXPECTED_TASK_MEMORY == "4096"
+    # 8192 since MEM-01 (2026-11-22). Was 4096, whose justification cited a 55% peak; the
+    # 30-minute maximum stepped to 83% at 11-21 14:55 UTC and then to 96.5%, i.e. ~146 MB
+    # of headroom. This assertion exists to make that kind of change deliberate, so it is
+    # updated in the same commit as the constant rather than widened to accept either.
+    assert deploy.EXPECTED_TASK_MEMORY == "8192"
     # Strings, because that is what the ECS API returns and a silent int/str mismatch would
     # make the comparison always fail.
     assert isinstance(deploy.EXPECTED_TASK_MEMORY, str)
@@ -166,6 +170,10 @@ def test_the_comparison_reads_the_constant_rather_than_a_literal() -> None:
     assert "EXPECTED_TASK_CPU" in body
     assert '!= "2048"' not in body, "the stale literal is back in the comparison"
     assert '!= "4096"' not in body, (
+        "a superseded size is inlined; it belongs in EXPECTED_TASK_MEMORY where its "
+        "justification is"
+    )
+    assert '!= "8192"' not in body, (
         "the new value is inlined; it belongs in EXPECTED_TASK_MEMORY where its "
         "justification is"
     )
@@ -181,9 +189,13 @@ def test_the_declared_sizing_is_accepted(deploy) -> None:
     assert ok is True, message
 
 
-@pytest.mark.parametrize("memory", ["2048", "8192", "1024", "", None])
+@pytest.mark.parametrize("memory", ["2048", "4096", "16384", "1024", "", None])
 def test_any_other_memory_is_refused(deploy, memory) -> None:
-    """Including 2048 — the value that used to be the expectation.
+    """Including 2048 and 4096 — both values that used to be the expectation.
+
+    4096 moved into this list when MEM-01 raised the expectation to 8192, and that is the
+    direction that matters: a console edit back DOWN to 4096 is now exactly the kind of
+    out-of-band change the gate exists to refuse.
 
     The point of the gate is that it refuses whatever the running revision happens to say, in
     both directions. A one-way check would let a console edit downward through.
@@ -241,7 +253,13 @@ def test_the_refusal_explains_why_the_gate_exists(deploy) -> None:
 def test_the_cpu_expectation_matches_the_terraform_api_task(deploy) -> None:
     """CAP-01: the gate and terraform must agree, or an apply blocks every deploy (run 602)."""
     import re
-    tf = (pathlib.Path(__file__).resolve().parents[1] / "terraform" / "ecs.tf").read_text()
+    # encoding is explicit because `ecs.tf` holds em dashes and box-drawing characters, and
+    # bare `read_text()` decodes with the platform default -- cp1252 on Windows, where this
+    # raised UnicodeDecodeError and the agreement between gate and terraform went unchecked.
+    # Line 167 already reads the deploy script as utf-8; this is the same file, same reason.
+    tf = (pathlib.Path(__file__).resolve().parents[1] / "terraform" / "ecs.tf").read_text(
+        encoding="utf-8"
+    )
     block = tf[tf.index('resource "aws_ecs_task_definition" "api"'):]
     block = block[:block.index("\n}\n")]
     cpu = re.search(r"^\s*cpu\s*=\s*(\d+)", block, re.M).group(1)

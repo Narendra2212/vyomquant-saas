@@ -100,10 +100,10 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginTop: 12 }}>
             {Object.entries(report.best_parameters || {}).map(([key, value]) => (
               <div key={key} style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-                <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+                <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                   {key}
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: token.content.primary }}>
+                <div style={{ fontSize: token.text.title /* was 14: value */, fontWeight: 600, color: token.content.primary }}>
                   {typeof value === "number" ? value.toFixed(4) : value}
                 </div>
               </div>
@@ -176,26 +176,26 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
           <PanelTitle title="Monte Carlo Simulation" sub={`${mcResult.n_simulations} simulations`} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 12 }}>
             <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-              <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+              <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                 Mean Return
               </div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: token.content.primary }}>
+              <div style={{ fontSize: token.text.section /* was 18: headline figure */, fontWeight: 700, color: token.content.primary }}>
                 {(mcResult.metrics.total_return_pct || 0).toFixed(2)}%
               </div>
             </div>
             <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-              <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+              <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                 95% CI Lower
               </div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: token.status.warning.fg }}>
+              <div style={{ fontSize: token.text.section /* was 18: headline figure */, fontWeight: 700, color: token.status.warning.fg }}>
                 {(mcResult.confidence_intervals.total_return_pct?.[0] || 0).toFixed(2)}%
               </div>
             </div>
             <div style={{ background: token.surface.inset, padding: 12, borderRadius: 8 }}>
-              <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
+              <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase", marginBottom: 4 }}>
                 95% CI Upper
               </div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: token.status.profit.fg }}>
+              <div style={{ fontSize: token.text.section /* was 18: headline figure */, fontWeight: 700, color: token.status.profit.fg }}>
                 {(mcResult.confidence_intervals.total_return_pct?.[1] || 0).toFixed(2)}%
               </div>
             </div>
@@ -265,14 +265,14 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  fontSize: 18,
+                  fontSize: token.text.section /* was 18: glyph in a 60px medallion */,
                   fontWeight: 700,
                   color: token.content.primary
                 }}>
                   {(value * 100).toFixed(0)}
                 </div>
               </div>
-              <div style={{ fontSize: 9, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase" }}>
+              <div style={{ fontSize: token.text.micro /* was 9: label */, color: token.content.muted, fontFamily: "monospace", textTransform: "uppercase" }}>
                 {key.replace("_", " ")}
               </div>
             </div>
@@ -284,10 +284,10 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
           <div style={{ marginTop: 16, padding: 12, background: `${alpha(token.status.loss.fg, 13)}`, border: `1px solid ${token.status.loss.fg}`, borderRadius: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <AlertTriangle size={16} style={{ color: token.status.loss.fg }} />
-              <span style={{ fontSize: 11, fontWeight: 600, color: token.status.loss.fg }}>Warnings</span>
+              <span style={{ fontSize: token.text.small /* was 11: group label */, fontWeight: 600, color: token.status.loss.fg }}>Warnings</span>
             </div>
             {report.warnings.map((warning, i) => (
-              <div key={i} style={{ fontSize: 10, color: token.content.primary, marginLeft: 24 }}>
+              <div key={i} style={{ fontSize: token.text.body /* was 10: warning sentence */, color: token.content.primary, marginLeft: 24 }}>
                 • {warning}
               </div>
             ))}
@@ -302,10 +302,10 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
             <AlertTriangle size={20} style={{ color: token.status.loss.fg }} />
           )}
           <div>
-            <div style={{ fontSize: 11, fontWeight: 600, color: report.deployment_approved ? token.status.profit.fg : token.status.loss.fg }}>
+            <div style={{ fontSize: token.text.small /* was 11: verdict label */, fontWeight: 600, color: report.deployment_approved ? token.status.profit.fg : token.status.loss.fg }}>
               {report.deployment_approved ? "Deployment Approved" : "Deployment Gate Failed"}
             </div>
-            <div style={{ fontSize: 9, color: token.content.secondary }}>
+            <div style={{ fontSize: token.text.body /* was 9: sentence */, color: token.content.secondary }}>
               {report.deployment_gate_reason}
             </div>
           </div>
@@ -320,7 +320,7 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Activity size={24} style={{ color: token.brand.base }} />
-          <span style={{ fontSize: 18, fontWeight: 700, color: token.content.primary }}>Research Console</span>
+          <span style={{ fontSize: token.text.section /* was 18: region heading */, fontWeight: 700, color: token.content.primary }}>Research Console</span>
         </div>
         <Button variant="primary" size="sm" Icon={Play} onClick={runOptimization} disabled={isRunning}>
           {isRunning ? "Running..." : "Run Optimization"}
@@ -338,7 +338,7 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
               background: activeTab === tab ? token.surface.inset : "transparent",
               border: activeTab === tab ? `1px solid ${token.line.default}` : "none",
               borderRadius: 6,
-              fontSize: 11,
+              fontSize: token.text.body /* was 11: control */,
               fontFamily: "monospace",
               fontWeight: 600,
               color: activeTab === tab ? token.content.primary : token.content.muted,
@@ -362,7 +362,7 @@ const ResearchConsole = ({ strategyId, versionId, executionGraph }) => {
         {!report && !isRunning && (
           <div style={{ textAlign: "center", padding: 40, color: token.content.muted }}>
             <Activity size={48} style={{ margin: "0 auto 16", opacity: 0.5 }} />
-            <div style={{ fontSize: 14 }}>Run optimization to see results</div>
+            <div style={{ fontSize: token.text.title /* was 14: empty marker */ }}>Run optimization to see results</div>
           </div>
         )}
       </div>

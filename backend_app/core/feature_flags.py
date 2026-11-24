@@ -49,6 +49,32 @@ class ExecutionFlags:
     #: safety_config.production_router_enabled().
     PRODUCTION_ROUTER_ENABLED: bool = production_router_enabled()
     TEST_MODE_ENABLED: bool = True
+    #: BEFORE YOU SET VYOMQUANT_MODE=live, READ THIS. THE RISK CONTROLS ARE PAPER-ONLY.
+    #:
+    #: Max-drawdown, consecutive-loss and capital-utilization are implemented, tested and
+    #: working — for PAPER accounts. For a LIVE account they do not fire, and the drawdown
+    #: one FAILS OPEN rather than failing closed:
+    #:
+    #:   * ``master_executor.py`` gates the real drawdown figure behind ``if
+    #:     self.paper_trading``. A LIVE bot falls through to telemetry's figure, which is
+    #:     effectively ``0.0``, so ``REJECT_DRAWDOWN`` never triggers no matter how far the
+    #:     account has fallen. That file says so in its own comment at the call site.
+    #:   * The reason is data, not wiring: there is NO persisted equity-history table for a
+    #:     live account anywhere in this codebase. ``paper_equity_snapshots`` is the only
+    #:     durable equity series that exists. Drawdown cannot be computed from nothing.
+    #:   * Consecutive-loss and capital-utilization are not wired for live accounts at all,
+    #:     for the same reason: no persisted live trade-history or position table exists.
+    #:
+    #: Building that write path — what writes it, at what cadence, from which balance read —
+    #: is NEW INFRASTRUCTURE, not a flag flip and not a wiring fix. It is tracked as RISK-04
+    #: and RISK-05 in ``docs/launch_readiness/REMEDIATION_LEDGER.json``, both
+    #: ``production_verified: false``.
+    #:
+    #: Flipping this flag without that work ships a trading platform whose advertised
+    #: drawdown stop silently does nothing. ``components/landing/TrustSection.jsx`` tells
+    #: visitors that "account drawdown stops ... are evaluated in the execution path, not
+    #: reported after the fact" — true today because every order is paper or sandbox, and
+    #: false the moment this is ``live``.
     LIVE_TRADING_ENABLED: bool = get_vyomquant_mode("") == "live"
     
     # Execution path controls

@@ -298,10 +298,15 @@ async def lifespan(app: FastAPI):
     # global tag. `"unknown"` rather than a plausible-looking default, because a process
     # that has not declared where it runs should be visibly unlabelled.
     # Regression: tests/test_api05_documentation_exposure_matrix.py
+    # OBS-02: the release is the deployed artifact, not a constant. This was `"2.4.0"`, so
+    # every event production has ever sent was filed against that one string and Sentry
+    # could not attribute a regression to the deploy that caused it. `SENTRY_RELEASE` is
+    # stamped with the image tag by `scripts/ecs_deploy_and_diagnose.py`; absent it the
+    # stream is left unlabelled rather than mislabelled, exactly as `environment` is.
     initialize_sentry(
         dsn=os.getenv("SENTRY_DSN"),
         environment=deployment_environment() or "unknown",
-        release="2.4.0",
+        release=os.getenv("SENTRY_RELEASE") or None,
         trading_mode=get_vyomquant_mode("safe"),
     )
     # LOOP-STALL-01: started first, so a freeze anywhere in the rest of startup -- or in a
@@ -1144,16 +1149,123 @@ if CorrelationIdMiddleware:
 # The migrations are the only source of truth for schema now; nothing here replaces
 # that, because nothing here should.
 
-#  CORS — origins are strictly env-var driven; no hardcoded fallbacks to prevent domain-hijack vulnerability.
+#  CORS — WEB origins are strictly env-var driven; no hardcoded fallbacks to prevent domain-hijack vulnerability.
 _cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:1420,http://localhost:3000,http://127.0.0.1:1420,http://127.0.0.1:3000")
-_allowed_origins = [
+
+# THE PACKAGED DESKTOP APP'S ORIGINS, WHICH ARE NOT DEPLOYMENT CONFIGURATION.
+#
+# THE MEASURED FAILURE. Every panel of the installed desktop app rendered "No connection to
+# VyomQuant" on Windows, macOS and Linux alike, while the user stayed signed in. The app was
+# reaching the right host: `algo22-terminal/src/runtime/desktop.js` declares
+# `https://app.vyomquant.in` and that host answers. What it could not do is READ the answer.
+# A packaged Tauri v2 app is served from its own protocol, so the webview sends that as the
+# `Origin` on every call, and this allow-list did not contain it:
+#
+#   Origin                      OPTIONS   Access-Control-Allow-Origin
+#   http://tauri.localhost        400       (none)      <- Windows
+#   tauri://localhost             400       (none)      <- macOS and Linux
+#   https://app.vyomquant.in      200       echoed      <- the web app, for contrast
+#
+# Starlette's CORSMiddleware answers a disallowed origin with 400 and no allow-origin
+# header, so the webview discarded every response, axios reported "Network Error" with no
+# response, and the UI rendered that as "No connection" on every panel. Sign-in kept working
+# throughout because Supabase auth goes straight to `*.supabase.co`, which has its own
+# permissive policy — so the app looked authenticated and completely disconnected at once.
+# That is the SAME SYMPTOM `algo22-terminal/src/config.js` documents for the earlier CSP
+# incident, at a different layer: that one was refused by the browser before leaving the
+# page, this one by the server after arriving.
+#
+# WHY THESE ARE CONSTANTS AND THE WEB ORIGINS ARE NOT, i.e. why this does not reintroduce
+# the vulnerability the comment above guards against. That rule exists so an UNSET env var
+# cannot silently re-enable a production DOMAIN the operator may no longer control — a
+# domain is registrable, transferable and hijackable. These two values are neither domains
+# nor deployment-specific: they are fixed identifiers of the Tauri runtime, byte-identical in
+# every environment, and nobody can register `tauri://localhost`. Putting them in
+# `CORS_ORIGINS` would make the desktop app's ability to function depend on a string in a
+# task definition that no test can see and no review can check — which is precisely the
+# failure mode `runtime/desktop.js` records for `VITE_API_BASE_URL`, where a name mismatch in
+# a workflow shipped a broken installer with nothing able to catch it.
+#
+# WHY WIDENING THE POLICY HERE LEAKS NOTHING. `tauri://localhost` is not unique to this
+# application; any Tauri app presents it. That is safe because this API authenticates with a
+# BEARER TOKEN (`apiClient.js` sets `Authorization: Bearer …`) and sets no cookies anywhere,
+# so an allow-listed origin grants no authority on its own — a caller still needs a valid
+# token, which CORS cannot supply. `allow_credentials` stays True for the web app's benefit;
+# with no cookies in play it changes nothing for these two.
+#
+# BOTH SPELLINGS ARE REQUIRED. Tauri v2 serves from `tauri://localhost` on macOS and Linux
+# but `http://tauri.localhost` on Windows, because Windows WebView2 cannot register a custom
+# scheme. Shipping one would fix one platform and leave the other reporting the same defect.
+_DESKTOP_APP_ORIGINS = (
+    "tauri://localhost",       # macOS, Linux
+    "http://tauri.localhost",  # Windows (WebView2 has no custom-scheme support)
+)
+
+_configured_origins = [
     origin.strip()
     for origin in _cors_origins.split(",")
     if origin.strip()
 ]
+# Order preserved, duplicates removed, so an operator who also lists a desktop origin in
+# `CORS_ORIGINS` does not produce a repeated entry.
+_allowed_origins = list(dict.fromkeys([*_configured_origins, *_DESKTOP_APP_ORIGINS]))
+
+# The emptiness test reads `_configured_origins`, NOT `_allowed_origins`, and that is a
+# deliberate preservation rather than a change of policy. The original guard disabled
+# credentials when the allow-list came out empty, meaning "nothing was configured". Now that
+# the two desktop constants are always appended, `_allowed_origins` can never be empty, so
+# that guard would have become unreachable and the "operator configured nothing" case would
+# have silently started allowing credentials. Asking the configured list keeps the original
+# meaning exactly.
 _allow_credentials = True
-if "*" in _allowed_origins or not _allowed_origins:
+if "*" in _allowed_origins or not _configured_origins:
     _allow_credentials = False
+
+# RESPONSE HEADERS THE CLIENT IS ALLOWED TO READ CROSS-ORIGIN.
+#
+# `allow_headers` governs the REQUEST headers a caller may send; it has nothing to do with
+# what JavaScript may read back. For a cross-origin response the browser exposes only the
+# six CORS-safelisted response headers -- Cache-Control, Content-Language, Content-Length,
+# Content-Type, Expires, Last-Modified, Pragma -- plus whatever is named here. Everything
+# else reads as `null`, with no error and no console warning.
+#
+# THE ASYMMETRY THIS FIXES. The web app is SAME-ORIGIN (CloudFront proxies `/api/*` to the
+# ALB), so it never consults CORS and reads every header. The packaged desktop app is
+# cross-origin from `tauri://localhost`, so until now it silently read `null` for all three
+# headers below. Measured in a real Chromium at that exact origin, under the CSP from
+# `src-tauri/tauri.conf.json`: the request completes with 200/401 as appropriate and
+# `response.headers.get('etag')` is `null`.
+#
+# WHAT EACH ONE COSTS WHEN UNREADABLE, so the list is justified rather than copied:
+#
+#   ETag                     `src/lib/registryClient.js` stores it and returns it as
+#                            `If-None-Match`, which is how an unchanged block registry
+#                            costs a 304 with no body instead of a ~250 KB payload. With
+#                            `null` the tag is never held, `If-None-Match` is never sent,
+#                            and the desktop app refetches the whole registry on every
+#                            visit to the Strategy Builder. Same for the timeframe set.
+#   X-Asset-Universe-Hash    `src/api/modules/assets.js` returns it from `discover()`.
+#   Retry-After              Also from `discover()`, and it is how the asset selector tells
+#                            the user how long to wait after a 503 or 429.
+#
+# NOT A HARD FAILURE, DELIBERATELY RECORDED AS SUCH. `registryClient.js` only sends
+# `If-None-Match` when it holds a tag, so a `null` tag degrades caching and cannot produce
+# the "304 for a copy this client does not hold" error. `assetUniverse.js` reads
+# `universe_hash` from the response BODY and takes `retry_after_seconds` from the body or
+# the header. So this is a performance and polish fix, and it is NOT the cause of any
+# "No connection" report -- that was the allow-list, fixed separately.
+#
+# `X-Registry-Version` is sent by `_registry_response` but is deliberately NOT exposed:
+# nothing in `src/` reads it, and this list should name what the client actually uses.
+#
+# Safe by construction: these are headers the server already chose to send, on responses it
+# already chose to allow. Exposure controls only whether the caller's JavaScript may read
+# them, and none carries anything the response body does not already reveal.
+_EXPOSED_RESPONSE_HEADERS = [
+    "ETag",
+    "X-Asset-Universe-Hash",
+    "Retry-After",
+]
 
 app.add_middleware(
     CORSMiddleware,
@@ -1161,6 +1273,7 @@ app.add_middleware(
     allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=_EXPOSED_RESPONSE_HEADERS,
 )
 
 #  Mount REST routers 

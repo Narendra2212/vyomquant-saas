@@ -15,6 +15,18 @@ import {
 import { token } from "../design/tokens";
 import { alpha } from "../design/alpha";
 
+/**
+ * The not-available marker, as everywhere else in `ds/` (design.md §3.2): a count the server
+ * did not report renders as this, **never as `0`** (Requirement 14.5).
+ *
+ * Declared locally rather than imported, which is the pattern `ds/Chart.jsx`,
+ * `ds/DataTable.jsx` and `ds/Metric.jsx` already each follow. The alternative is importing it
+ * from one of those three, and the cheapest of them still drags its module in — `ds/Chart.jsx`
+ * brings recharts. `App.jsx` mounts this page WITHOUT a `Suspense` boundary, so anything this
+ * file imports lands in the entry chunk. One em dash is not worth that.
+ */
+const NOT_AVAILABLE = '—';
+
 /*
  * ── Ticket status and priority, on the one palette ────────────────────────
  *
@@ -257,10 +269,10 @@ export default function SupportCenter() {
             <HelpCircle size={22} color={token.brand.base} />
           </div>
           <div>
-            <h1 style={{ color: token.content.primary, fontSize: 20, fontWeight: 700, margin: 0 }}>
+            <h1 style={{ color: token.content.primary, fontSize: token.text.page /* was 20: h1 page title */, fontWeight: 700, margin: 0 }}>
               Support & Help Center
             </h1>
-            <div style={{ color: token.content.secondary, fontSize: 13, marginTop: 2 }}>
+            <div style={{ color: token.content.secondary, fontSize: token.text.body /* was 13: sentence */, marginTop: 2 }}>
               Get help from our team, track your requests and browse the knowledge base
             </div>
           </div>
@@ -274,7 +286,7 @@ export default function SupportCenter() {
               background: activeTab === 'faqs' ? token.brand.wash : token.surface.inset,
               color: activeTab === 'faqs' ? token.brand.base : token.content.secondary,
               border: `1px solid ${activeTab === 'faqs' ? token.brand.base : token.line.default}`,
-              padding: "8px 14px", borderRadius: 8, fontSize: 11, fontWeight: 700,
+              padding: "8px 14px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 700,
               fontFamily: "monospace", cursor: "pointer", display: "flex", alignItems: "center", gap: 6
             }}
           >
@@ -288,12 +300,16 @@ export default function SupportCenter() {
               background: activeTab === 'tickets' ? token.brand.wash : token.surface.inset,
               color: activeTab === 'tickets' ? token.brand.base : token.content.secondary,
               border: `1px solid ${activeTab === 'tickets' ? token.brand.base : token.line.default}`,
-              padding: "8px 14px", borderRadius: 8, fontSize: 11, fontWeight: 700,
+              padding: "8px 14px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 700,
               fontFamily: "monospace", cursor: "pointer", display: "flex", alignItems: "center", gap: 6
             }}
           >
             <MessageSquare size={13} />
-            My Tickets ({tickets.length})
+            {/* `tickets` is `[]` both before the read and after a FAILED one, so printing its
+                length unconditionally told a user they have zero tickets whenever the read
+                broke. That is the absent-vs-zero defect, on the one page a user reaches when
+                something is already wrong. A count nobody knows renders as the marker. */}
+            My Tickets ({error ? NOT_AVAILABLE : tickets.length})
           </button>
 
           <button
@@ -301,7 +317,7 @@ export default function SupportCenter() {
             style={{
               background: activeTab === 'create' ? token.status.profit.fg : token.brand.base,
               color: token.content.inverse, border: "none",
-              padding: "8px 16px", borderRadius: 8, fontSize: 11, fontWeight: 900,
+              padding: "8px 16px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 900,
               fontFamily: "monospace", cursor: "pointer", display: "flex", alignItems: "center", gap: 6
             }}
           >
@@ -313,17 +329,46 @@ export default function SupportCenter() {
 
       {/* Global Alerts */}
       {successMessage && (
-        <div style={{ background: token.status.profit.wash, border: `1px solid ${alpha(token.status.profit.fg, 25)}`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, color: token.status.profit.fg, fontSize: 12, fontFamily: "monospace" }}>
+        <div style={{ background: token.status.profit.wash, border: `1px solid ${alpha(token.status.profit.fg, 25)}`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, color: token.status.profit.fg, fontSize: token.text.body /* was 12: sentence */, fontFamily: "monospace" }}>
           <CheckCircle size={16} />
           {successMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: token.status.loss.wash, border: `1px solid ${alpha(token.status.loss.fg, 25)}`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, color: token.status.loss.fg, fontSize: 12, fontFamily: "monospace" }}>
+        <div style={{ background: token.status.loss.wash, border: `1px solid ${alpha(token.status.loss.fg, 25)}`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, color: token.status.loss.fg, fontSize: token.text.body /* was 12: sentence */, fontFamily: "monospace" }}>
           <AlertCircle size={16} />
           <span style={{ flex: 1 }}>{error}</span>
-          <button onClick={() => setError(null)} style={{ background: "transparent", border: "none", color: token.status.loss.fg, cursor: "pointer" }}><X size={14} /></button>
+          {/*
+            A11Y-01. This was an icon with no accessible name, so it announced as "button" and
+            a screen reader user could not tell it from any other — axe reported it as the
+            `button-name` critical violation on this route. The 14px glyph was also the whole
+            hit area at 14x14, against the 24x24 minimum (WCAG 2.5.8), which makes it the
+            hardest control on the page to hit while being the one that clears an error.
+
+            `type="button"`: it sits inside a view that also submits a ticket form, and a
+            `<button>` with no type defaults to `submit`.
+          */}
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss this error"
+            style={{
+              background: "transparent",
+              border: "none",
+              color: token.status.loss.fg,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: 24,
+              minHeight: 24,
+              padding: 0,
+              flexShrink: 0,
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -338,7 +383,7 @@ export default function SupportCenter() {
                 value={faqSearch}
                 onChange={e => setFaqSearch(e.target.value)}
                 placeholder="Search diagnostic topics, risk rules, CCXT endpoints..."
-                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "9px 12px 9px 36px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none" }}
+                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "9px 12px 9px 36px", borderRadius: 6, fontSize: token.text.body /* was 11: input */, fontFamily: "monospace", outline: "none" }}
               />
             </div>
 
@@ -351,7 +396,7 @@ export default function SupportCenter() {
                     background: faqCategory === cat ? token.brand.wash : token.surface.inset,
                     color: faqCategory === cat ? token.brand.base : token.content.secondary,
                     border: `1px solid ${faqCategory === cat ? token.brand.base : token.line.default}`,
-                    padding: "6px 10px", borderRadius: 6, fontSize: 10, fontFamily: "monospace", fontWeight: 700,
+                    padding: "6px 10px", borderRadius: 6, fontSize: token.text.micro /* was 10: filter chip */, fontFamily: "monospace", fontWeight: 700,
                     textTransform: "uppercase", cursor: "pointer"
                   }}
                 >
@@ -393,10 +438,10 @@ export default function SupportCenter() {
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span style={{ background: token.brand.wash, color: token.brand.base, fontSize: 9, fontFamily: "monospace", fontWeight: 900, padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
+                        <span style={{ background: token.brand.wash, color: token.brand.base, fontSize: token.text.micro /* was 9: chip */, fontFamily: "monospace", fontWeight: 900, padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
                           {item.category}
                         </span>
-                        <span style={{ color: token.content.primary, fontSize: 13, fontWeight: 700, fontFamily: "monospace" }}>
+                        <span style={{ color: token.content.primary, fontSize: token.text.body /* was 13: sentence */, fontWeight: 700, fontFamily: "monospace" }}>
                           {item.question}
                         </span>
                       </div>
@@ -404,7 +449,7 @@ export default function SupportCenter() {
                     </div>
 
                     {isExpanded && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${token.line.default}`, color: token.content.secondary, fontSize: 12, lineHeight: 1.6, fontFamily: "monospace" }}>
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${token.line.default}`, color: token.content.secondary, fontSize: token.text.body /* was 12: sentence */, lineHeight: 1.6, fontFamily: "monospace" }}>
                         {item.answer}
                       </div>
                     )}
@@ -427,15 +472,29 @@ export default function SupportCenter() {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search ticket subject, error codes, ID..."
-                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 10px 8px 32px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none" }}
+                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 10px 8px 32px", borderRadius: 6, fontSize: token.text.body /* was 11: input */, fontFamily: "monospace", outline: "none" }}
               />
             </div>
 
+            {/*
+              A11Y-01. These three filters had no accessible name — axe reported `select-name`
+              x3, critical, on this route. Each one's first option reads "Status: All",
+              "Category: All", "Priority: All", which is what a sighted user reads as the
+              label; but an option is not a name, and the moment a filter is changed that text
+              is replaced by the chosen value, so a screen reader user hears "Open" with
+              nothing saying open WHAT.
+
+              `aria-label` rather than a visible `<label>`: the ticket form below already uses
+              `<label htmlFor>` for its own category and priority selects, and adding visible
+              labels to a one-line filter bar would either wrap it or repeat the word already
+              inside each control. The name is the thing that was missing, not the text.
+            */}
             {/* Status Filter */}
             <select
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
-              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+              aria-label="Filter tickets by status"
+              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Status: All</option>
               <option value="open">Open</option>
@@ -449,7 +508,8 @@ export default function SupportCenter() {
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
-              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+              aria-label="Filter tickets by category"
+              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Category: All</option>
               <option value="trading">Trading / Execution</option>
@@ -463,7 +523,8 @@ export default function SupportCenter() {
             <select
               value={priorityFilter}
               onChange={e => setPriorityFilter(e.target.value)}
-              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+              aria-label="Filter tickets by priority"
+              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
             >
               <option value="all">Priority: All</option>
               <option value="urgent">Urgent</option>
@@ -474,7 +535,7 @@ export default function SupportCenter() {
 
             <button
               onClick={loadTickets}
-              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.secondary, padding: "8px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
+              style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.secondary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: control */, fontFamily: "monospace", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
             >
               <RefreshCw size={12} />
               Refresh
@@ -484,14 +545,32 @@ export default function SupportCenter() {
           {/* Ticket Listing */}
           {loading ? (
             <div style={{ textAlign: "center", padding: 60 }}><Loader2 size={24} className="animate-spin" color={token.brand.base} /></div>
+          ) : error ? (
+            /* A failed read is not an empty list. Before this branch existed, a rejected
+               `getTickets` fell through to "No Support Tickets Found", which states a fact
+               about the account that nobody measured — while the banner above simultaneously
+               said the read had failed. The two contradicted each other on the same screen.
+               The region now says only what is true: the list is not known. The banner above
+               keeps the reason and the recovery, so this does not restate them. */
+            <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 12, padding: 60, textAlign: "center" }}>
+              <AlertCircle size={32} color={token.content.muted} style={{ margin: "0 auto 12px" }} />
+              {/* Sized from the type scale, not from the sibling empty state's raw `14` and
+                  `11`. Copying those would have RAISED this file's `absolute-font-sizes` entry
+                  from 69 to 71, and that budget only ever falls. Resolved by §2.4's procedure
+                  instead: the first line names a region, so Q8 → `title`; the second is a
+                  sentence, so Q1 → `body` (13px, a step up from the 11 its sibling uses — Q1
+                  overrides the current number by design). */}
+              <div style={{ color: token.content.primary, fontSize: token.text.title, fontWeight: 700, fontFamily: "monospace", marginBottom: 6 }}>Tickets Unavailable {NOT_AVAILABLE}</div>
+              <div style={{ color: token.content.secondary, fontSize: token.text.body, fontFamily: "monospace" }}>Your ticket list could not be read, so it is not shown. This is not a statement that you have none.</div>
+            </div>
           ) : tickets.length === 0 ? (
             <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 12, padding: 60, textAlign: "center" }}>
               <MessageSquare size={32} color={token.content.muted} style={{ margin: "0 auto 12px" }} />
-              <div style={{ color: token.content.primary, fontSize: 14, fontWeight: 700, fontFamily: "monospace", marginBottom: 6 }}>No Support Tickets Found</div>
-              <div style={{ color: token.content.secondary, fontSize: 11, fontFamily: "monospace", marginBottom: 16 }}>Need assistance with exchange keys, order routing, or risk rules? Submit a ticket.</div>
+              <div style={{ color: token.content.primary, fontSize: token.text.title /* was 14: heading */, fontWeight: 700, fontFamily: "monospace", marginBottom: 6 }}>No Support Tickets Found</div>
+              <div style={{ color: token.content.secondary, fontSize: token.text.body /* was 11: sentence */, fontFamily: "monospace", marginBottom: 16 }}>Need assistance with exchange keys, order routing, or risk rules? Submit a ticket.</div>
               <button
                 onClick={() => setActiveTab('create')}
-                style={{ background: token.brand.base, color: token.content.inverse, border: "none", padding: "8px 16px", borderRadius: 8, fontSize: 11, fontWeight: 900, fontFamily: "monospace", cursor: "pointer" }}
+                style={{ background: token.brand.base, color: token.content.inverse, border: "none", padding: "8px 16px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 900, fontFamily: "monospace", cursor: "pointer" }}
               >
                 Create New Ticket
               </button>
@@ -535,34 +614,34 @@ export default function SupportCenter() {
 
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                        <span style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace", fontWeight: 700 }}>#{t.id}</span>
-                        <span style={{ color: token.content.primary, fontSize: 13, fontWeight: 700, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700 }}>#{t.id}</span>
+                        <span style={{ color: token.content.primary, fontSize: token.text.body /* was 13: value */, fontWeight: 700, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {t.subject}
                         </span>
                         {t.has_unread && (
-                          <span style={{ background: token.brand.base, color: token.content.inverse, fontSize: 9, fontWeight: 900, padding: "1px 5px", borderRadius: 10, fontFamily: "monospace" }}>
+                          <span style={{ background: token.brand.base, color: token.content.inverse, fontSize: token.text.micro /* was 9: chip */, fontWeight: 900, padding: "1px 5px", borderRadius: 10, fontFamily: "monospace" }}>
                             NEW REPLY
                           </span>
                         )}
                       </div>
 
                       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                        <span style={{ background: status.bg, color: status.text, fontSize: 9, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4 }}>
+                        <span style={{ background: status.bg, color: status.text, fontSize: token.text.micro /* was 9: chip */, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4 }}>
                           {status.label}
                         </span>
-                        <span style={{ background: priority.bg, color: priority.text, fontSize: 9, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
+                        <span style={{ background: priority.bg, color: priority.text, fontSize: token.text.micro /* was 9: chip */, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
                           {t.priority}
                         </span>
-                        <span style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace" }}>
+                        <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace" }}>
                           Category: {CATEGORIES[t.category]?.label || t.category}
                         </span>
-                        <span style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace" }}>
+                        <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace" }}>
                           Updated: {new Date(t.updated_at || t.created_at).toLocaleString()}
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, color: token.content.secondary, fontSize: 11, fontFamily: "monospace" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, color: token.content.secondary, fontSize: token.text.small /* was 11: cell */, fontFamily: "monospace" }}>
                       <MessageSquare size={13} />
                       <span>{t.comment_count || 0}</span>
                       <ChevronRight size={16} color={token.content.muted} style={{ marginLeft: 4 }} />
@@ -584,15 +663,15 @@ export default function SupportCenter() {
               style={{ background: "transparent", border: "none", color: token.content.secondary, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
             >
               <ArrowLeft size={16} />
-              <span style={{ fontSize: 11, fontFamily: "monospace" }}>Back to Tickets</span>
+              <span style={{ fontSize: token.text.body /* was 11: control */, fontFamily: "monospace" }}>Back to Tickets</span>
             </button>
-            <h2 style={{ color: token.content.primary, fontSize: 16, fontWeight: 900, fontFamily: "monospace", margin: 0 }}>Create Support Request</h2>
+            <h2 style={{ color: token.content.primary, fontSize: token.text.section /* was 16: h2 heading */, fontWeight: 900, fontFamily: "monospace", margin: 0 }}>Create Support Request</h2>
           </div>
 
           <form onSubmit={handleCreateTicket} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {/* Subject */}
             <div>
-              <label htmlFor="support-ticket-subject" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+              <label htmlFor="support-ticket-subject" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                 Issue Subject *
               </label>
               <input
@@ -602,21 +681,21 @@ export default function SupportCenter() {
                 placeholder="E.g., Bybit Testnet WebSocket Disconnect on BTCUSDT Linear"
                 maxLength={200}
                 required
-                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 12, fontFamily: "monospace", outline: "none" }}
+                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 12: input */, fontFamily: "monospace", outline: "none" }}
               />
             </div>
 
             {/* Category & Priority */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
-                <label htmlFor="support-ticket-category" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+                <label htmlFor="support-ticket-category" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                   Category *
                 </label>
                 <select
                   id="support-ticket-category"
                   value={formData.category}
                   onChange={e => setFormData({ ...formData, category: e.target.value })}
-                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
                 >
                   <option value="trading">Trading / Live Execution</option>
                   <option value="technical">Technical / DAG Compiler</option>
@@ -628,14 +707,14 @@ export default function SupportCenter() {
               </div>
 
               <div>
-                <label htmlFor="support-ticket-priority" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+                <label htmlFor="support-ticket-priority" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                   Priority Level *
                 </label>
                 <select
                   id="support-ticket-priority"
                   value={formData.priority}
                   onChange={e => setFormData({ ...formData, priority: e.target.value })}
-                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: select */, fontFamily: "monospace", outline: "none", cursor: "pointer" }}
                 >
                   <option value="low">Low (General question)</option>
                   <option value="medium">Medium (Standard issue)</option>
@@ -648,7 +727,7 @@ export default function SupportCenter() {
             {/* Optional References */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
-                <label htmlFor="support-ticket-strategy-id" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+                <label htmlFor="support-ticket-strategy-id" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                   Strategy ID (Optional)
                 </label>
                 <input
@@ -656,12 +735,12 @@ export default function SupportCenter() {
                   value={formData.strategy_id}
                   onChange={e => setFormData({ ...formData, strategy_id: e.target.value })}
                   placeholder="strat_..."
-                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none" }}
+                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: input */, fontFamily: "monospace", outline: "none" }}
                 />
               </div>
 
               <div>
-                <label htmlFor="support-ticket-order-id" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+                <label htmlFor="support-ticket-order-id" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                   Order / Execution ID (Optional)
                 </label>
                 <input
@@ -669,14 +748,14 @@ export default function SupportCenter() {
                   value={formData.order_id}
                   onChange={e => setFormData({ ...formData, order_id: e.target.value })}
                   placeholder="ord_..."
-                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none" }}
+                  style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: input */, fontFamily: "monospace", outline: "none" }}
                 />
               </div>
             </div>
 
             {/* Description */}
             <div>
-              <label htmlFor="support-ticket-description" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+              <label htmlFor="support-ticket-description" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                 Description & Reproduction Steps *
               </label>
               <textarea
@@ -687,16 +766,16 @@ export default function SupportCenter() {
                 minLength={10}
                 maxLength={5000}
                 required
-                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "12px", borderRadius: 6, fontSize: 12, fontFamily: "monospace", outline: "none", minHeight: 140, resize: "vertical" }}
+                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "12px", borderRadius: 6, fontSize: token.text.body /* was 12: textarea */, fontFamily: "monospace", outline: "none", minHeight: 140, resize: "vertical" }}
               />
-              <div style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace", textAlign: "right", marginTop: 4 }}>
+              <div style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", textAlign: "right", marginTop: 4 }}>
                 {formData.description.length} / 5000 chars
               </div>
             </div>
 
             {/* Safe Attachment Simulation */}
             <div>
-              <label htmlFor="support-ticket-attachment-name" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
+              <label htmlFor="support-ticket-attachment-name" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 6 }}>
                 Attachment Filename / Log Trace (Optional)
               </label>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -706,7 +785,7 @@ export default function SupportCenter() {
                   value={formData.attachment_name}
                   onChange={e => setFormData({ ...formData, attachment_name: e.target.value })}
                   placeholder="e.g. execution_trace_bybit.log or signal_screenshot.png"
-                  style={{ flex: 1, background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none" }}
+                  style={{ flex: 1, background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "8px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: input */, fontFamily: "monospace", outline: "none" }}
                 />
               </div>
             </div>
@@ -716,7 +795,7 @@ export default function SupportCenter() {
               <button
                 type="button"
                 onClick={() => setActiveTab('tickets')}
-                style={{ background: "transparent", border: `1px solid ${token.line.default}`, color: token.content.secondary, padding: "10px 18px", borderRadius: 8, fontSize: 11, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
+                style={{ background: "transparent", border: `1px solid ${token.line.default}`, color: token.content.secondary, padding: "10px 18px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
               >
                 Cancel
               </button>
@@ -724,7 +803,7 @@ export default function SupportCenter() {
               <button
                 type="submit"
                 disabled={submitting}
-                style={{ background: submitting ? token.content.muted : token.brand.base, color: token.content.inverse, border: "none", padding: "10px 22px", borderRadius: 8, fontSize: 11, fontWeight: 900, fontFamily: "monospace", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: 6 }}
+                style={{ background: submitting ? token.content.muted : token.brand.base, color: token.content.inverse, border: "none", padding: "10px 22px", borderRadius: 8, fontSize: token.text.body /* was 11: control */, fontWeight: 900, fontFamily: "monospace", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: 6 }}
               >
                 {submitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                 Submit Request
@@ -746,9 +825,9 @@ export default function SupportCenter() {
                   style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.secondary, padding: "6px 10px", borderRadius: 6, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
                 >
                   <ArrowLeft size={14} />
-                  <span style={{ fontSize: 10, fontFamily: "monospace" }}>Back</span>
+                  <span style={{ fontSize: token.text.body /* was 10: control */, fontFamily: "monospace" }}>Back</span>
                 </button>
-                <span style={{ color: token.content.muted, fontSize: 11, fontFamily: "monospace", fontWeight: 700 }}>#{selectedTicket.id}</span>
+                <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 11: label harmonised with the list view */, fontFamily: "monospace", fontWeight: 700 }}>#{selectedTicket.id}</span>
               </div>
 
               {/* Status Actions */}
@@ -756,14 +835,14 @@ export default function SupportCenter() {
                 {selectedTicket.status !== 'closed' ? (
                   <button
                     onClick={() => handleStatusTransition('closed')}
-                    style={{ background: token.status.loss.wash, border: `1px solid ${alpha(token.status.loss.fg, 25)}`, color: token.status.loss.fg, padding: "6px 12px", borderRadius: 6, fontSize: 11, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
+                    style={{ background: token.status.loss.wash, border: `1px solid ${alpha(token.status.loss.fg, 25)}`, color: token.status.loss.fg, padding: "6px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: control */, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
                   >
                     Close Ticket
                   </button>
                 ) : (
                   <button
                     onClick={() => handleStatusTransition('reopen')}
-                    style={{ background: token.status.profit.wash, border: `1px solid ${alpha(token.status.profit.fg, 25)}`, color: token.status.profit.fg, padding: "6px 12px", borderRadius: 6, fontSize: 11, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
+                    style={{ background: token.status.profit.wash, border: `1px solid ${alpha(token.status.profit.fg, 25)}`, color: token.status.profit.fg, padding: "6px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: control */, fontWeight: 700, fontFamily: "monospace", cursor: "pointer" }}
                   >
                     Reopen Ticket
                   </button>
@@ -771,32 +850,32 @@ export default function SupportCenter() {
               </div>
             </div>
 
-            <h2 style={{ color: token.content.primary, fontSize: 16, fontWeight: 900, fontFamily: "monospace", marginBottom: 8 }}>
+            <h2 style={{ color: token.content.primary, fontSize: token.text.section /* was 16: h2 heading */, fontWeight: 900, fontFamily: "monospace", marginBottom: 8 }}>
               {selectedTicket.subject}
             </h2>
 
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-              <span style={{ background: STATUS_CONFIG[selectedTicket.status]?.bg || STATUS_CONFIG.open.bg, color: STATUS_CONFIG[selectedTicket.status]?.text || STATUS_CONFIG.open.text, fontSize: 9, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4 }}>
+              <span style={{ background: STATUS_CONFIG[selectedTicket.status]?.bg || STATUS_CONFIG.open.bg, color: STATUS_CONFIG[selectedTicket.status]?.text || STATUS_CONFIG.open.text, fontSize: token.text.micro /* was 9: chip */, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4 }}>
                 {STATUS_CONFIG[selectedTicket.status]?.label || selectedTicket.status.toUpperCase()}
               </span>
-              <span style={{ background: PRIORITY_CONFIG[selectedTicket.priority]?.bg || PRIORITY_CONFIG.medium.bg, color: PRIORITY_CONFIG[selectedTicket.priority]?.text || PRIORITY_CONFIG.medium.text, fontSize: 9, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
+              <span style={{ background: PRIORITY_CONFIG[selectedTicket.priority]?.bg || PRIORITY_CONFIG.medium.bg, color: PRIORITY_CONFIG[selectedTicket.priority]?.text || PRIORITY_CONFIG.medium.text, fontSize: token.text.micro /* was 9: chip */, fontWeight: 900, fontFamily: "monospace", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
                 {selectedTicket.priority}
               </span>
-              <span style={{ color: token.content.secondary, fontSize: 11, fontFamily: "monospace" }}>
+              <span style={{ color: token.content.secondary, fontSize: token.text.small /* was 11: cell */, fontFamily: "monospace" }}>
                 Category: {CATEGORIES[selectedTicket.category]?.label || selectedTicket.category}
               </span>
-              <span style={{ color: token.content.muted, fontSize: 11, fontFamily: "monospace" }}>
+              <span style={{ color: token.content.muted, fontSize: token.text.small /* was 11: cell */, fontFamily: "monospace" }}>
                 Created: {new Date(selectedTicket.created_at).toLocaleString()}
               </span>
             </div>
 
-            <div style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, borderRadius: 8, padding: 14, color: token.content.primary, fontSize: 12, fontFamily: "monospace", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+            <div style={{ background: token.surface.inset, border: `1px solid ${token.line.default}`, borderRadius: 8, padding: 14, color: token.content.primary, fontSize: token.text.body /* was 12: sentence */, fontFamily: "monospace", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
               {selectedTicket.description}
             </div>
 
             {/* Optional Metadata display */}
             {(selectedTicket.strategy_id || selectedTicket.order_id || selectedTicket.related_feature) && (
-              <div style={{ display: "flex", gap: 16, marginTop: 12, color: token.content.muted, fontSize: 10, fontFamily: "monospace" }}>
+              <div style={{ display: "flex", gap: 16, marginTop: 12, color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace" }}>
                 {selectedTicket.strategy_id && <span>Strategy ID: <code style={{ color: token.brand.base }}>{selectedTicket.strategy_id}</code></span>}
                 {selectedTicket.order_id && <span>Order ID: <code style={{ color: token.brand.base }}>{selectedTicket.order_id}</code></span>}
                 {selectedTicket.related_feature && <span>Feature: <code style={{ color: token.brand.base }}>{selectedTicket.related_feature}</code></span>}
@@ -806,12 +885,12 @@ export default function SupportCenter() {
 
           {/* Conversation Thread */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h3 style={{ color: token.content.primary, fontSize: 13, fontWeight: 900, fontFamily: "monospace", margin: "4px 0" }}>
+            <h3 style={{ color: token.content.primary, fontSize: token.text.title /* was 13: h3 heading */, fontWeight: 900, fontFamily: "monospace", margin: "4px 0" }}>
               CONVERSATION THREAD ({selectedTicket.comments?.length || 0})
             </h3>
 
             {(!selectedTicket.comments || selectedTicket.comments.length === 0) ? (
-              <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 8, padding: 24, textAlign: "center", color: token.content.muted, fontSize: 11, fontFamily: "monospace" }}>
+              <div style={{ background: token.surface.raised, border: `1px dashed ${token.line.default}`, borderRadius: 8, padding: 24, textAlign: "center", color: token.content.muted, fontSize: token.text.body /* was 11: sentence */, fontFamily: "monospace" }}>
                 No replies yet. Our engineering & support team will respond shortly.
               </div>
             ) : (
@@ -828,21 +907,21 @@ export default function SupportCenter() {
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ color: c.is_staff ? token.brand.base : token.content.primary, fontSize: 11, fontWeight: 900, fontFamily: "monospace" }}>
+                      <span style={{ color: c.is_staff ? token.brand.base : token.content.primary, fontSize: token.text.small /* was 11: cell */, fontWeight: 900, fontFamily: "monospace" }}>
                         {c.is_staff ? "⚡ VyomQuant Support Team" : "You"}
                       </span>
                       {c.is_staff && (
-                        <span style={{ background: token.brand.wash, color: token.brand.base, fontSize: 8, fontWeight: 900, padding: "1px 5px", borderRadius: 3, fontFamily: "monospace" }}>
+                        <span style={{ background: token.brand.wash, color: token.brand.base, fontSize: token.text.micro /* was 8: chip */, fontWeight: 900, padding: "1px 5px", borderRadius: 3, fontFamily: "monospace" }}>
                           STAFF
                         </span>
                       )}
                     </div>
-                    <span style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace" }}>
+                    <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace" }}>
                       {new Date(c.created_at).toLocaleString()}
                     </span>
                   </div>
 
-                  <div style={{ color: token.content.primary, fontSize: 12, lineHeight: 1.6, fontFamily: "monospace", whiteSpace: "pre-wrap" }}>
+                  <div style={{ color: token.content.primary, fontSize: token.text.body /* was 12: sentence */, lineHeight: 1.6, fontFamily: "monospace", whiteSpace: "pre-wrap" }}>
                     {c.message}
                   </div>
                 </div>
@@ -853,7 +932,7 @@ export default function SupportCenter() {
           {/* Reply Form */}
           {selectedTicket.status !== 'closed' ? (
             <form onSubmit={handleAddComment} style={{ background: token.surface.raised, border: `1px solid ${token.line.default}`, borderRadius: 10, padding: 16 }}>
-              <label htmlFor="support-ticket-reply" style={{ color: token.content.secondary, fontSize: 10, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 8 }}>
+              <label htmlFor="support-ticket-reply" style={{ color: token.content.secondary, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace", fontWeight: 700, textTransform: "uppercase", display: "block", marginBottom: 8 }}>
                 Post Reply
               </label>
               <textarea
@@ -863,17 +942,17 @@ export default function SupportCenter() {
                 placeholder="Type your reply or additional diagnostic information..."
                 maxLength={2000}
                 required
-                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", outline: "none", minHeight: 90, resize: "vertical", marginBottom: 8 }}
+                style={{ width: "100%", background: token.surface.inset, border: `1px solid ${token.line.default}`, color: token.content.primary, padding: "10px 12px", borderRadius: 6, fontSize: token.text.body /* was 11: textarea */, fontFamily: "monospace", outline: "none", minHeight: 90, resize: "vertical", marginBottom: 8 }}
               />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ color: token.content.muted, fontSize: 10, fontFamily: "monospace" }}>{commentText.length} / 2000 chars</span>
+                <span style={{ color: token.content.muted, fontSize: token.text.micro /* was 10: label */, fontFamily: "monospace" }}>{commentText.length} / 2000 chars</span>
                 <button
                   type="submit"
                   disabled={submittingComment || !commentText.trim()}
                   style={{
                     background: submittingComment || !commentText.trim() ? token.content.muted : token.brand.base,
                     color: token.content.inverse, border: "none", padding: "8px 18px", borderRadius: 6,
-                    fontSize: 11, fontWeight: 900, fontFamily: "monospace",
+                    fontSize: token.text.body /* was 11: control */, fontWeight: 900, fontFamily: "monospace",
                     cursor: submittingComment || !commentText.trim() ? "not-allowed" : "pointer",
                     display: "flex", alignItems: "center", gap: 6
                   }}
@@ -884,7 +963,7 @@ export default function SupportCenter() {
               </div>
             </form>
           ) : (
-            <div style={{ background: token.surface.raised, border: `1px solid ${token.line.default}`, borderRadius: 8, padding: 12, textAlign: "center", color: token.content.muted, fontSize: 11, fontFamily: "monospace" }}>
+            <div style={{ background: token.surface.raised, border: `1px solid ${token.line.default}`, borderRadius: 8, padding: 12, textAlign: "center", color: token.content.muted, fontSize: token.text.body /* was 11: sentence */, fontFamily: "monospace" }}>
               This ticket is closed. Click "Reopen Ticket" above to continue the conversation.
             </div>
           )}

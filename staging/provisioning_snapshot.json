@@ -17,6 +17,105 @@
       "NEVER"
     ],
     [
+      "billing_gateway_plans",
+      "amount_minor",
+      "bigint",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "billing_interval",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "currency",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "gateway",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "gateway_plan_id",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "plan_key",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_gateway_plans",
+      "retired_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "billing_invoices",
       "amount",
       "numeric",
@@ -73,6 +172,17 @@
     ],
     [
       "billing_invoices",
+      "gateway_subscription_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_invoices",
       "id",
       "text",
       "",
@@ -96,6 +206,17 @@
     [
       "billing_invoices",
       "invoice_url",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_invoices",
+      "kind",
       "text",
       "",
       "YES",
@@ -183,6 +304,259 @@
     ],
     [
       "billing_invoices",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "activated_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "authenticated_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "billing_interval",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "cancelled_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "currency",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "ended_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "gateway",
+      "text",
+      "",
+      "NO",
+      "'razorpay'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "gateway_plan_id",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "gateway_state",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "gateway_subscription_id",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "is_trial",
+      "boolean",
+      "",
+      "NO",
+      "false",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "last_charged_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "last_payment_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "notes",
+      "jsonb",
+      "",
+      "NO",
+      "'{}'::jsonb",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "plan_key",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "renewal_amount_minor",
+      "bigint",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "state",
+      "text",
+      "",
+      "NO",
+      "'created'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "trial_amount_minor",
+      "bigint",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "trial_end",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "billing_subscriptions",
       "user_id",
       "uuid",
       "",
@@ -8444,6 +8818,17 @@
     ],
     [
       "profiles",
+      "autopay_state",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "profiles",
       "available_discounts",
       "integer",
       "",
@@ -8566,6 +8951,17 @@
     [
       "profiles",
       "full_name",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "profiles",
+      "gateway_subscription_id",
       "text",
       "",
       "YES",
@@ -8730,7 +9126,29 @@
     ],
     [
       "profiles",
+      "trial_consumed",
+      "boolean",
+      "",
+      "NO",
+      "false",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "profiles",
       "trial_end_date",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "profiles",
+      "trial_started_at",
       "timestamp with time zone",
       "",
       "YES",
@@ -14993,6 +15411,11 @@
       "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE RESTRICT"
     ],
     [
+      "billing_subscriptions",
+      "fk_billing_subscriptions_user_id",
+      "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE RESTRICT"
+    ],
+    [
       "copilot_messages",
       "copilot_messages_session_id_fkey",
       "FOREIGN KEY (session_id) REFERENCES copilot_sessions(id) ON DELETE CASCADE"
@@ -16162,9 +16585,29 @@
       "CREATE UNIQUE INDEX alembic_version_pkc ON public.alembic_version USING btree (version_num)"
     ],
     [
+      "billing_gateway_plans",
+      "pk_billing_gateway_plans",
+      "CREATE UNIQUE INDEX pk_billing_gateway_plans ON public.billing_gateway_plans USING btree (id)"
+    ],
+    [
+      "billing_gateway_plans",
+      "uq_billing_gateway_plans_gateway_plan_id",
+      "CREATE UNIQUE INDEX uq_billing_gateway_plans_gateway_plan_id ON public.billing_gateway_plans USING btree (gateway, gateway_plan_id)"
+    ],
+    [
+      "billing_gateway_plans",
+      "uq_billing_gateway_plans_live",
+      "CREATE UNIQUE INDEX uq_billing_gateway_plans_live ON public.billing_gateway_plans USING btree (gateway, plan_key, billing_interval, currency) WHERE (retired_at IS NULL)"
+    ],
+    [
       "billing_invoices",
       "billing_invoices_pkey",
       "CREATE UNIQUE INDEX billing_invoices_pkey ON public.billing_invoices USING btree (id)"
+    ],
+    [
+      "billing_invoices",
+      "idx_billing_invoices_subscription",
+      "CREATE INDEX idx_billing_invoices_subscription ON public.billing_invoices USING btree (gateway_subscription_id, created_at DESC) WHERE (gateway_subscription_id IS NOT NULL)"
     ],
     [
       "billing_invoices",
@@ -16180,6 +16623,36 @@
       "billing_invoices",
       "uq_billing_invoices_provider_payment",
       "CREATE UNIQUE INDEX uq_billing_invoices_provider_payment ON public.billing_invoices USING btree (provider, provider_payment_id) WHERE ((provider IS NOT NULL) AND (provider_payment_id IS NOT NULL))"
+    ],
+    [
+      "billing_subscriptions",
+      "idx_billing_subscriptions_trial_end",
+      "CREATE INDEX idx_billing_subscriptions_trial_end ON public.billing_subscriptions USING btree (trial_end) WHERE (is_trial AND (state = 'trialing'::text))"
+    ],
+    [
+      "billing_subscriptions",
+      "idx_billing_subscriptions_user_created",
+      "CREATE INDEX idx_billing_subscriptions_user_created ON public.billing_subscriptions USING btree (user_id, created_at DESC)"
+    ],
+    [
+      "billing_subscriptions",
+      "pk_billing_subscriptions",
+      "CREATE UNIQUE INDEX pk_billing_subscriptions ON public.billing_subscriptions USING btree (id)"
+    ],
+    [
+      "billing_subscriptions",
+      "uq_billing_subscriptions_gateway_id",
+      "CREATE UNIQUE INDEX uq_billing_subscriptions_gateway_id ON public.billing_subscriptions USING btree (gateway, gateway_subscription_id)"
+    ],
+    [
+      "billing_subscriptions",
+      "uq_billing_subscriptions_one_live_per_user",
+      "CREATE UNIQUE INDEX uq_billing_subscriptions_one_live_per_user ON public.billing_subscriptions USING btree (user_id) WHERE (state = ANY (ARRAY['created'::text, 'trialing'::text, 'active'::text, 'past_due'::text, 'halted'::text, 'paused'::text]))"
+    ],
+    [
+      "billing_subscriptions",
+      "uq_billing_subscriptions_one_trial_per_user",
+      "CREATE UNIQUE INDEX uq_billing_subscriptions_one_trial_per_user ON public.billing_subscriptions USING btree (user_id) WHERE is_trial"
     ],
     [
       "block_registry_snapshots",
@@ -17433,6 +17906,11 @@
     ],
     [
       "profiles",
+      "idx_profiles_one_time_period_end",
+      "CREATE INDEX idx_profiles_one_time_period_end ON public.profiles USING btree (next_billing_date) WHERE ((payment_provider = 'razorpay'::text) AND (subscription_tier <> 'free'::text) AND (gateway_subscription_id IS NULL))"
+    ],
+    [
+      "profiles",
       "idx_profiles_plan_period_end",
       "CREATE INDEX idx_profiles_plan_period_end ON public.profiles USING btree (next_billing_date) WHERE ((payment_provider = 'razorpay'::text) AND (subscription_tier <> 'free'::text))"
     ],
@@ -17440,6 +17918,11 @@
       "profiles",
       "idx_profiles_preferred_currency",
       "CREATE INDEX idx_profiles_preferred_currency ON public.profiles USING btree (preferred_currency)"
+    ],
+    [
+      "profiles",
+      "idx_profiles_trial_end",
+      "CREATE INDEX idx_profiles_trial_end ON public.profiles USING btree (trial_end_date) WHERE (subscription_status = 'trialing'::text)"
     ],
     [
       "profiles",
@@ -18539,6 +19022,15 @@
   ],
   "policies": [
     [
+      "billing_gateway_plans",
+      "billing_gateway_plans_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "billing_invoices",
       "billing_invoices_owner_access",
       "PERMISSIVE",
@@ -18550,6 +19042,24 @@
     [
       "billing_invoices",
       "billing_invoices_service",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
+      "billing_subscriptions",
+      "billing_subscriptions_owner_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(user_id = auth.uid())",
+      ""
+    ],
+    [
+      "billing_subscriptions",
+      "billing_subscriptions_service_all",
       "PERMISSIVE",
       "service_role",
       "ALL",
@@ -20400,8 +20910,18 @@
       "version_num"
     ],
     [
+      "billing_gateway_plans",
+      "pk_billing_gateway_plans",
+      "id"
+    ],
+    [
       "billing_invoices",
       "billing_invoices_pkey",
+      "id"
+    ],
+    [
+      "billing_subscriptions",
+      "pk_billing_subscriptions",
       "id"
     ],
     [
@@ -20947,6 +21467,21 @@
       "UPDATE"
     ],
     [
+      "billing_gateway_plans",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "billing_gateway_plans",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "billing_gateway_plans",
+      "service_role",
+      "UPDATE"
+    ],
+    [
       "billing_invoices",
       "authenticated",
       "SELECT"
@@ -20983,6 +21518,26 @@
     ],
     [
       "billing_invoices",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "billing_subscriptions",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "billing_subscriptions",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "billing_subscriptions",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "billing_subscriptions",
       "service_role",
       "UPDATE"
     ],
@@ -26684,6 +27239,11 @@
       "step1"
     ],
     [
+      "migrations/083_bill_trial01_trial_autopay_subscriptions.sql",
+      "a2ac1638f5f502d468b4fe0b69895327bc0f82b2227b0198ac35502a5f71d8ae",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -26771,7 +27331,17 @@
       false
     ],
     [
+      "billing_gateway_plans",
+      true,
+      false
+    ],
+    [
       "billing_invoices",
+      true,
+      false
+    ],
+    [
+      "billing_subscriptions",
       true,
       false
     ],
@@ -27295,7 +27865,15 @@
       "postgres"
     ],
     [
+      "billing_gateway_plans",
+      "postgres"
+    ],
+    [
       "billing_invoices",
+      "postgres"
+    ],
+    [
+      "billing_subscriptions",
       "postgres"
     ],
     [
@@ -28107,10 +28685,40 @@
   ],
   "unique_and_check_constraints": [
     [
+      "billing_gateway_plans",
+      "chk_billing_gateway_plans_amount_positive",
+      "c",
+      "CHECK ((amount_minor > 0))"
+    ],
+    [
+      "billing_gateway_plans",
+      "chk_billing_gateway_plans_currency",
+      "c",
+      "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
+    ],
+    [
+      "billing_gateway_plans",
+      "chk_billing_gateway_plans_ids_not_blank",
+      "c",
+      "CHECK (((btrim(gateway) <> ''::text) AND (btrim(plan_key) <> ''::text) AND (btrim(gateway_plan_id) <> ''::text)))"
+    ],
+    [
+      "billing_gateway_plans",
+      "chk_billing_gateway_plans_interval",
+      "c",
+      "CHECK ((billing_interval = ANY (ARRAY['month'::text, 'year'::text])))"
+    ],
+    [
       "billing_invoices",
       "chk_billing_invoices_amounts_nonnegative",
       "c",
       "CHECK ((((amount_usd IS NULL) OR (amount_usd >= (0)::numeric)) AND ((amount_inr IS NULL) OR (amount_inr >= (0)::numeric))))"
+    ],
+    [
+      "billing_invoices",
+      "chk_billing_invoices_kind",
+      "c",
+      "CHECK (((kind IS NULL) OR (kind = ANY (ARRAY['one_time'::text, 'trial_authentication'::text, 'subscription_cycle'::text]))))"
     ],
     [
       "billing_invoices",
@@ -28129,6 +28737,42 @@
       "chk_billing_invoices_provider_not_blank",
       "c",
       "CHECK (((provider IS NULL) OR (btrim(provider) <> ''::text)))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_amounts",
+      "c",
+      "CHECK (((renewal_amount_minor > 0) AND ((trial_amount_minor IS NULL) OR (trial_amount_minor > 0))))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_currency",
+      "c",
+      "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_ids_not_blank",
+      "c",
+      "CHECK (((btrim(gateway) <> ''::text) AND (btrim(gateway_subscription_id) <> ''::text) AND (btrim(gateway_plan_id) <> ''::text) AND (btrim(plan_key) <> ''::text) AND ((last_payment_id IS NULL) OR (btrim(last_payment_id) <> ''::text))))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_interval",
+      "c",
+      "CHECK ((billing_interval = ANY (ARRAY['month'::text, 'year'::text])))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_state",
+      "c",
+      "CHECK ((state = ANY (ARRAY['created'::text, 'trialing'::text, 'active'::text, 'past_due'::text, 'halted'::text, 'cancelled'::text, 'expired'::text, 'completed'::text, 'paused'::text])))"
+    ],
+    [
+      "billing_subscriptions",
+      "chk_billing_subscriptions_trial_coherent",
+      "c",
+      "CHECK ((((is_trial IS TRUE) AND (trial_end IS NOT NULL) AND (trial_amount_minor IS NOT NULL)) OR ((is_trial IS FALSE) AND (trial_end IS NULL) AND (trial_amount_minor IS NULL))))"
     ],
     [
       "block_registry_snapshots",
@@ -28723,6 +29367,12 @@
       "chk_profiles_billing_interval",
       "c",
       "CHECK (((billing_interval IS NULL) OR (billing_interval = ANY (ARRAY['month'::text, 'year'::text]))))"
+    ],
+    [
+      "profiles",
+      "chk_profiles_gateway_subscription_id_not_blank",
+      "c",
+      "CHECK (((gateway_subscription_id IS NULL) OR (btrim(gateway_subscription_id) <> ''::text)))"
     ],
     [
       "profiles",

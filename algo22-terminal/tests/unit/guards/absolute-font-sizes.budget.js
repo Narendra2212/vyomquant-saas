@@ -930,28 +930,155 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   //    The ten that remain are a ratchet's resting position — budgeted so they
   //    cannot grow, with no promise in this spec that they shrink. ------------
 
-  // 11×31, 10×17, 12×7, 9×6, 13×3, 16×2, 8×1, 14×1, 18×1. The largest count
-  // under `components/` and the fourth largest in the tree. Trader-reachable,
-  // and one of the two page-local `C` objects the previous redesign recorded as
-  // G4. RESTING — no task in this spec lowers it.
-  'components/SupportCenter.jsx': 69,
-  // 9×6, 12×6, 11×3, 14×2, 10×1, 18×1. RESTING.
-  'components/DeploymentConsole.jsx': 19,
-  // 12×6, 11×5, 13×3, 10×1, 15×1, 22×1. The other G4 file. RESTING.
-  'components/NotificationCenter.jsx': 17,
-  // 9×6, 18×5, 11×3, 14×2, 10×1. RESTING.
-  'components/ResearchConsole.jsx': 17,
-  // 9×4, 10×4, 12×2, 13×1, 18×1. A shared primitive module, so each size here is
-  // rendered by every caller. RESTING.
-  'components/common/primitives.jsx': 12,
-  // 13×3, 11×2, 16×1, 18×1. The first-run surface a new retail account sees
-  // first, which is the reason §3.5 rejected narrowing the roots. RESTING.
-  'components/FirstTradeWizard.jsx': 7,
-  // 9×4, 10×1. Four of the five are at 9px, below Requirement 2.2's floor.
-  // RESTING.
-  'components/DeployPreflightPanel.jsx': 5,
-  // 10×5, all `text-[Npx]`. RESTING.
-  'components/waitlist/WaitlistForm.jsx': 5,
+  // `components/SupportCenter.jsx` stood here at 69 — 11×31, 10×17, 12×7, 9×6, 13×3, 16×2,
+  // 8×1, 14×1, 18×1 — the largest count under `components/` and the fourth largest in the
+  // tree. It was RESTING because no task in either spec reached it.
+  //
+  // Cleared by running §2.4's procedure over all 69 call sites (PR #401). Q9 fired first and
+  // had to be answered: the page's text is mostly BUTTON AND CONTROL LABELS, and §2.4 has no
+  // question for those — a tab reading "Knowledge Base & FAQs" names a region it reveals but
+  // is not a heading, and Q3 only covers text inside an editable field. Rather than guess a
+  // step, the role was taken from the design system's own answer:
+  //
+  //     ds/ActionControl.jsx:63   button / command label   `text-body`
+  //     ds/Field.jsx:138, :332    input text / `<label>`   `text-body` / `text-small`
+  //     ds/Panel.jsx:392, :195    panel heading / reason   `text-title` / `text-body`
+  //     ds/StatusBadge.jsx:91     state chip               `text-micro`
+  //     ds/DataTable.jsx:613,:220 column header / cell     `text-micro` / `text-small`
+  //
+  // So controls resolve to `body`, which made the pass overwhelmingly UPWARD: 44 of 69 grew,
+  // 24 unchanged, 1 shrank. §2.5 predicted that. Two below-floor sizes are gone — the `STAFF`
+  // chip at 8px (+25%) and six chips at 9px. The heading scale also stopped being arbitrary:
+  // `h1`/`h2`/`h3` were 20/16/13 and are now `page`/`section`/`title` = 24/18/14.
+  //
+  // THIS ENTRY WAS DELETED ONCE AND CAME BACK, which is worth recording because the cause was
+  // a merge and not a code change. PR #401 removed it and PR #402 — branched BEFORE #401 and
+  // merged AFTER it — carried the older copy of this file and silently restored both the entry
+  // and its old `RESTING` note. `main` was then red on `requires progress to be recorded, not
+  // banked`: the source file measured 0 while this map still claimed 69. Nothing was wrong
+  // with either diff in isolation.
+  //
+  // The lesson is specific to this file: two PRs clearing two different source files both edit
+  // THIS map, so the second one to merge must be rebased onto the first or it reverts it. A
+  // clean three-way merge is not enough, because the conflicting edits are adjacent lines
+  // rather than the same line.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION, and the
+  // file is held at zero from here by `accounts for every file that still carries an absolute
+  // size`.
+  // `components/DeploymentConsole.jsx` stood here at 19 — 9×6, 12×6, 11×3, 14×2, 10×1, 18×1.
+  // RESTING, like every other entry in this group, because no typography task reached it.
+  //
+  // Cleared with the same §2.4 reading the `SupportCenter.jsx` pass established, and it is
+  // the six label/value PAIRS that make this file worth a note: a 9px uppercase eyebrow over
+  // a 12px value, six times. Q4 sends the eyebrow to `micro` and Q7 sends the value to
+  // `body`, so the pair now reads 10/13 instead of 9/12 — the gap is preserved and both ends
+  // clear the floor. 16 of 19 grew, 3 are unchanged, none shrank.
+  //
+  // THREE OF THESE SITES STYLE PLACEHOLDER COPY, and resolving their type does not make them
+  // real: the `worker`, `health` and `logs` tabs render `Worker details for selected
+  // deployment`, `Health metrics for selected deployment` and `Logs will be displayed here`.
+  // They are unimplemented surfaces. `no-placeholders` does not catch them because its
+  // phrase list is `coming soon` / `under construction` / `not implemented` / `work in
+  // progress` / `stay tuned` / `lorem ipsum` / `TODO` / `FIXME`, and none of those three
+  // strings matches any of them — they read like real copy. That is a gap in that guard, not
+  // in this one, and it is raised rather than fixed here because widening the phrase list is
+  // a change to a different ratchet with its own allowlist.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION, and the
+  // file is held at zero from here by `accounts for every file that still carries an absolute
+  // size`.
+  // `components/NotificationCenter.jsx` stood here at 17 — 12×6, 11×5, 13×3, 10×1, 15×1,
+  // 22×1, the other G4 file. RESTING. Cleared at 19 sites rather than 17, because the
+  // absent-vs-zero fix in the same branch added two: 7 grew, 8 unchanged, 4 shrank.
+  //
+  // Worth recording what the first render test of that file found, since the typography was
+  // the lesser half. A failed `list()` left `notifications` at `[]`, so the empty state
+  // rendered beneath the failure banner — and its copy read "Your quantitative trading systems
+  // and risk engines are running normally." That is an affirmative claim about system health,
+  // made at the moment the platform had just failed to read its own feed. The two shrinks are
+  // the unread-count and connection-state chips, 11px → `micro`, both landing at the floor.
+  //
+  // `components/ResearchConsole.jsx` stood here at 17 — 9×6, 18×5, 11×3, 14×2, 10×1. RESTING.
+  // Live, not dead: `pages/StrategyDetail.jsx` renders it on the `research` tab. 8 grew, 9
+  // unchanged, none shrank. The six 9px uppercase labels over 14/18px values are the same
+  // label/value pair idiom `DeploymentConsole.jsx` had, and resolve the same way — Q4 to
+  // `micro`, Q7 to the value's step. The five 18px headline figures took `section` rather than
+  // `ds/Metric`'s `figure` (28) because this file's tier was never recorded in
+  // `design/pageHierarchy.js`, and inventing a tier to justify a +10px jump is a worse error
+  // than keeping the measured size on a declared step.
+  //
+  // `components/common/primitives.jsx` stood here at 12 — 9×4, 10×4, 12×2, 13×1, 18×1. A
+  // shared module, so each size renders for every caller, which is why this one was resolved
+  // conservatively: 7 grew, 5 unchanged, none shrank.
+  //
+  // THE CALL THAT MATTERED HERE WAS A Q1 REFUSAL. `SectionH`'s and `PanelTitle`'s `sub` props
+  // carry text like "Worker health and metrics" — no finite verb, no terminal stop, does not
+  // wrap as prose. Q1 therefore does NOT fire, and they stay at `micro` (10). Reading them as
+  // sentences would have sent every panel subtitle in the application from 10px to 13px in one
+  // commit, on a module with no page-level owner to review the result. Q4 is the right
+  // question for them: they name the panel beside them.
+  // `components/FirstTradeWizard.jsx` stood here at 7 — 13×3, 11×2, 16×1, 18×1. The first-run
+  // surface a new retail account sees first, which is the reason §3.5 rejected narrowing the
+  // roots. RESTING, because no task reached it.
+  //
+  // THIS FILE IS THE EXCEPTION TO §2.5's "growth is the normal case", and the reason is worth
+  // stating so the next reader does not take 0 growth as evidence of a renaming pass. Nothing
+  // here was below Requirement 2.2's floor: the seven sizes were 18, 16, 13×3 and 11×2, so
+  // there was no floor to clear. 5 resolved unchanged, 2 shrank, none grew. The win on this
+  // file is entirely the `px` → `rem` conversion, which is what makes the onboarding panel
+  // track the reader's font-size preference instead of ignoring it.
+  //
+  // Both shrinks are role-driven, not layout-driven, which §2.5 requires be declared:
+  //
+  //   * `Step N of 5` at 11px → `micro`. An uppercase, letter-spaced eyebrow naming the step
+  //     content below it — `ds/DataTable.jsx:613`'s `text-micro uppercase tracking-wider`
+  //     header idiom exactly. It lands at the floor, not under it.
+  //   * the `<h3>` at 16px → `title` (14). §2.5 names this case itself: "A 16px value
+  //     resolving to `title` (14px) is a legitimate shrink." The `<h2>` above it holds
+  //     `section` (18), so the two now differ by one declared step instead of by 2px.
+  //
+  // The tracker's five step names stayed at `small` (11) rather than taking Q4's `micro`. They
+  // are five siblings in one row, which is Q6's shape, and they are the only thing telling a
+  // new account what the whole path is — the budget's own precedent for preferring `small`
+  // over `micro` on labels in context is the `ds/Field` note further up this file.
+  //
+  // The entry is DELETED rather than set to 0 (Requirement 1.5), per THE INVERSION. Held at
+  // zero from here by `accounts for every file that still carries an absolute size`.
+  // `components/DeployPreflightPanel.jsx` stood here at 5 — 9×4, 10×1, four of the five below
+  // Requirement 2.2's floor. RESTING. **This was the only entry in the map that needed a
+  // DECOMPOSITION rather than a substitution**, and it is the reason it was taken last.
+  //
+  // The 10px was on `panelStyle`, a CONTAINER, and §2.4 runs on rendered text rather than on
+  // style objects. Eight text nodes inherited from it across four different roles: the
+  // `PRE-FLIGHT VALIDATION:` eyebrow, the condition name, the verdict glyph, the `message`,
+  // `reason` and `note` sentences, the `label: value` detail line, and the panel's own verdict
+  // sentence. A single declared step on the container is wrong for at least three of those
+  // whichever step it is, so the container LOST its `fontSize` and each child took its own —
+  // which is exactly how §2.4's worked example resolves this shape.
+  //
+  // The finding that came out of doing it: the panel's verdict line — the sentence that states
+  // whether a deploy is blocked and why — was rendering at the same 10px as a detail label,
+  // and the `message`/`reason` lines explaining a refusal were the smallest text in the panel.
+  // All of those are Q1 sentences and now read at `body`. The glyph needed an explicit `micro`
+  // despite being decorative, because with the container's size gone it would have fallen back
+  // to the browser default and broken its own `lineHeight: '14px'` row alignment.
+  // `components/waitlist/WaitlistForm.jsx` stood here at 5 — 10×5, all written as
+  // `text-[10px]`, one per validation message on the five waitlist fields (name, email,
+  // trader type, experience level, monthly volume). It was marked RESTING because no
+  // typography task in either spec reached the landing surface's form.
+  //
+  // Cleared by substitution, not by a rewrite: `--text-micro` is `0.625rem`, which is
+  // exactly the 10px these declared, so all five became `text-micro` with no visual
+  // change at the reader's default font size. What changes is that the size is now a
+  // `rem` and honours the reader's preference, which is Requirement 1.3's whole point —
+  // a px error message stays 10px no matter how large the reader has set their text, and
+  // these five are the error text on the first form a visitor meets.
+  //
+  // The entry is DELETED rather than lowered to 0 (Requirement 1.5), per THE INVERSION.
+  // The file stays held at zero by `accounts for every file that still carries an
+  // absolute size`: a px size returning here fails as UNBUDGETED, and re-adding this
+  // line is not the remedy.
   // `components/ds/Chart.jsx` was here at 2 — `:722`'s `TICK` and `:729`'s
   // `AXIS_LABEL_STYLE` (§3.5 calls the second one `AXIS_LABEL`; the file does
   // not), two declarations behind the axis labels of every chart on all eleven
@@ -961,8 +1088,20 @@ export const ABSOLUTE_FONT_SIZE_BUDGET = Object.freeze({
   // held at zero by `accounts for every file that still carries an absolute
   // size`: if a px size returns here, it fails as UNBUDGETED, and re-adding this
   // line is not the remedy.
-  // 10×1, `text-[Npx]`. RESTING.
-  'components/download/DownloadPage.jsx': 1,
+  // `components/download/DownloadPage.jsx` stood here at 1 — 10×1, `text-[10px]`, the
+  // "Recommended" pill on whichever platform tab matches the visitor's detected OS.
+  // RESTING for the same reason as the waitlist form: no typography task reached it.
+  //
+  // Cleared the same way, and for the same reason it was safe to: `--text-micro` is
+  // `0.625rem` = the 10px it declared, so the pill is unchanged at default text size and
+  // now scales with the reader's preference. This one is worth naming precisely because
+  // the pill is the only thing on the page telling a visitor which build is theirs, so
+  // it is the last label that should stop growing when a reader enlarges their text.
+  //
+  // The entry is DELETED rather than lowered to 0 (Requirement 1.5), per THE INVERSION.
+  // The file stays held at zero by `accounts for every file that still carries an
+  // absolute size`: a px size returning here fails as UNBUDGETED, and re-adding this
+  // line is not the remedy.
   // `components/admin/AdminDashboard.jsx: 1` stood here — 10×1, `text-[Npx]` — and
   // reached zero as a SIDE EFFECT rather than by a typography task: commit dba2be4b
   // (DEPLOY-05) removed the vestigial download-analytics block this page carried, and the

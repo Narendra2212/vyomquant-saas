@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, Globe, Minus } from 'lucide-react'
 
 import { api } from '../../api'
+import { planOffersTrial, trialOfferCopy } from '../../lib/trialState'
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -185,7 +186,13 @@ const PLANS = [
 const COMPARISON = [
   { label: 'Active strategies', values: [1, 3, 10, 25, 'Custom'] },
   { label: 'Paper strategies', values: [1, 3, 10, 25, 'Custom'] },
-  { label: 'Live strategies', values: [0, 3, 10, 25, 'Custom'] },
+  // LIVE-DISC-01: the count is enforced, but the WORD "live" promises something the platform
+  // does not currently do. `VYOMQUANT_LIVE_SANDBOX_ONLY=true` in production makes
+  // `core/live_execution_gate.assert_sandbox_only_policy` refuse every venue write that is not
+  // proven to address an exchange testnet, so a Trader subscriber who buys "3 live strategies"
+  // and connects real keys has every order refused. The qualifier is on the row because this
+  // table is the last thing read before a purchase.
+  { label: 'Live strategies', values: [0, 3, 10, 25, 'Custom'], note: 'sandbox venues today' },
   { label: 'Exchange connections', values: [1, 2, 5, 8, 'Custom'] },
   { label: 'Trading accounts', values: [1, 1, 3, 5, 'Custom'] },
   { label: 'Backtests', values: [10, 100, 500, 1500, 'Custom'], monthly: true },
@@ -482,6 +489,33 @@ export default function Pricing() {
     return { amount: monthly, annualTotal: null, savings: null, decimals: 2 }
   }
 
+  /**
+   * The trial offer line for a plan, or `null`.
+   *
+   * BILL-TRIAL-01. SERVER ONLY — there is deliberately no local fallback, unlike `priceFor`
+   * above. Two reasons, and the second is the one that decides it:
+   *
+   *   * The trial charge is the GATEWAY's minimum in the charge currency, not a conversion of
+   *     a rupee figure, so the local `PLANS` constants contain nothing that could stand in
+   *     for it. There is no honest fallback to write.
+   *   * `trialOfferCopy` refuses to produce a sentence unless it has BOTH the trial amount
+   *     and the renewal amount. A pricing card that said "₹1 for 10 days" without naming the
+   *     ₹999 that follows would be the dark pattern this feature is built to avoid, in its
+   *     most visible location. So when the server has not answered, the card shows its
+   *     ordinary price and no trial line — which is a true, if incomplete, price list.
+   *
+   * No eligibility argument is passed: this is the PUBLIC pricing page and the visitor has no
+   * account to check. `planOffersTrial` treats an absent eligibility as "show the catalogue
+   * offer", which is correct here — the card describes what the plan includes, not what this
+   * particular person still qualifies for.
+   */
+  const trialFor = (plan) => {
+    const server = serverPlans[plan.id]
+    if (!server) return null
+    if (!planOffersTrial(server, undefined, isAnnual ? 'year' : 'month')) return null
+    return trialOfferCopy(server, isAnnual ? 'year' : 'month')
+  }
+
   return (
     <section
       id="pricing"
@@ -585,6 +619,7 @@ export default function Pricing() {
           <div className="mx-auto grid max-w-7xl items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {PLANS.map((plan) => {
               const priced = priceFor(plan)
+              const trial = trialFor(plan)
               const isRecommended = plan.recommended
               const isQuoted = plan.inr === null
               // `priced === null` on a listed plan means the converted figure has not arrived yet.
@@ -655,6 +690,22 @@ export default function Pricing() {
                         Priced per agreement.
                       </p>
                     ) : null}
+                    {/* BILL-TRIAL-01 — the trial offer, and the charge that follows it, in one
+                        sentence from `trialOfferCopy`.
+
+                        THE TWO FIGURES ARE NOT SPLIT ACROSS TWO ELEMENTS, and that is the point.
+                        It would be easy to render the eye-catching "₹1 for 10 days" prominently
+                        and put "then ₹999/month" somewhere quieter; `trialOfferCopy` returns one
+                        `sentence` containing both so that styling cannot separate them. The
+                        renewal half is not fine print — it is the price. */}
+                    {trial ? (
+                      <p
+                        className="mt-2.5 text-xs font-semibold text-brand"
+                        data-testid={`trial-offer-${plan.id}`}
+                      >
+                        {trial.sentence}
+                      </p>
+                    ) : null}
                   </div>
 
                   <ul className="mb-7 flex-1 space-y-3">
@@ -698,13 +749,27 @@ export default function Pricing() {
                             : 'border border-line-default text-content-primary hover:border-brand/40 hover:bg-surface-raised'
                         }`}
                       >
-                        {plan.cta}
-                        {/* The CTA quotes the SAME figure the card does, in the same currency.
-                            It used to hardcode the rupee constant, which under a dollar heading
-                            would have read "Start Automating — ₹499" beside "$5.20". */}
-                        {priced && priced.amount > 0
-                          ? ` — ${symbol}${formatMoney(priced.amount, priced.decimals)}`
-                          : ''}
+                        {/* BILL-TRIAL-01: when a trial is on offer the CTA leads with it and
+                            quotes the TRIAL charge, because that is the amount pressing this
+                            button results in. Quoting the monthly price next to "Start your
+                            10-day trial" would name a figure the visitor is not about to pay.
+
+                            The renewal figure is not dropped — it is in the offer sentence
+                            directly above, which `trialOfferCopy` guarantees contains both. */}
+                        {trial
+                          ? `Start your ${trial.days}-day trial — ${trial.trialLabel}`
+                          : (
+                            <>
+                              {plan.cta}
+                              {/* The CTA quotes the SAME figure the card does, in the same
+                                  currency. It used to hardcode the rupee constant, which under
+                                  a dollar heading would have read "Start Automating — ₹499"
+                                  beside "$5.20". */}
+                              {priced && priced.amount > 0
+                                ? ` — ${symbol}${formatMoney(priced.amount, priced.decimals)}`
+                                : ''}
+                            </>
+                          )}
                       </Link>
                     )}
                     {plan.ctaSecondary ? (
@@ -767,6 +832,13 @@ export default function Pricing() {
                         {row.perStrategy ? (
                           <span className="ml-1.5 text-micro text-content-muted">per strategy</span>
                         ) : null}
+                        {/* A free-text qualifier for a row whose NUMBER is enforced but whose
+                            label would otherwise overstate what the figure buys. Kept as a
+                            sibling span so the row label remains its own text node and
+                            `getNodeText` still matches it exactly, as it does for `/ month`. */}
+                        {row.note ? (
+                          <span className="ml-1.5 text-micro text-content-muted">{row.note}</span>
+                        ) : null}
                       </th>
                       {row.values.map((value, index) => (
                         <td
@@ -805,6 +877,23 @@ export default function Pricing() {
                 Marketplace publishing is available to Pro Quant and Business. &ldquo;Custom&rdquo;
                 means capacity agreed per contract and recorded on the account, not an open-ended
                 allowance.
+              </p>
+              {/* LIVE-DISC-01. The capacity table above is accurate to the row — every figure
+                  matches `core/subscription_engine.PLAN_LIMITS`. What it could not say is that
+                  the live-strategy allowance currently buys sandbox execution: production runs
+                  `VYOMQUANT_LIVE_SANDBOX_ONLY=true`, and `live_execution_gate` refuses any order
+                  that is not proven to address a venue testnet.
+
+                  `FAQ.jsx` already states this honestly ("no venue has completed full production
+                  certification yet"), but it does so inside an accordion near the foot of the
+                  page, whereas the decision to pay is taken here. A disclosure a buyer has to go
+                  looking for is not a disclosure. */}
+              <p className="mt-3 text-body text-content-secondary">
+                Live execution reaches exchange sandbox endpoints today. No venue has completed
+                production certification yet, so promoting a strategy to live places its orders
+                against the venue&rsquo;s testnet rather than against real funds. Binance, Bybit
+                and OKX have measured sandbox routing, and each exchange&rsquo;s certification
+                level is shown in the Exchange Manager before you connect it.
               </p>
             </div>
           </div>

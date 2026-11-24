@@ -31,7 +31,7 @@
  * exactly the crashes of visitors who never answer it.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import {
@@ -46,10 +46,60 @@ export default function CookieConsent() {
   // "unknown" there. Reading in an effect also keeps the first render identical
   // for every visitor, so the banner cannot flash for someone who already chose.
   const [visible, setVisible] = useState(false)
+  const bannerRef = useRef(null)
 
   useEffect(() => {
     setVisible(needsConsentDecision())
   }, [])
+
+  /*
+   * UX-D3. THIS BANNER USED TO COVER THE BOTTOM OF EVERY PAGE.
+   *
+   * It is `fixed … bottom-0 z-[100]`, which takes it out of flow, and nothing reserved the
+   * space it occupies — `App.jsx` rendered it as a bare sibling of the shell. So it sat on
+   * top of page content: ~100px at 1440x900, on every authenticated route, measured.
+   *
+   * The people affected are exactly the people who cannot have dismissed it. A returning
+   * user decided long ago and never sees it; a first-time user has the bottom of every page
+   * hidden until they answer. On `/app/exchange` that band is where `Select an exchange` and
+   * `API credentials` begin, so the one page a new user MUST complete had its primary action
+   * partly behind a consent dialog.
+   *
+   * The fix is for the banner to publish its height and for the shell to reserve it. The
+   * banner is the only thing that knows whether it is open and how tall it is once its
+   * content has wrapped; `<main>` is the thing that owns the scrollable area. A CSS custom
+   * property is the narrowest channel between them — no context, no prop drilling through
+   * the shell, and `<main>` falls back to `0px` when this component is not mounted at all,
+   * which is every page outside the authenticated shell.
+   *
+   * A `resize` listener rather than a `ResizeObserver`: the height changes when the layout
+   * switches between `flex-col` and `md:flex-row`, which is a viewport-width change and
+   * nothing else. `ResizeObserver` would be the more general instrument, it is not provided
+   * by the jsdom this project pins, and there is no other use of it in `src/` — a new global
+   * for a variable that only moves with the viewport is not worth the asymmetry.
+   *
+   * Keyed on `visible`, so answering the banner runs the cleanup and releases the space in
+   * the same commit that unmounts it. An effect with `[]` would leave the property set for
+   * the rest of the session, reserving space for a banner that is gone.
+   */
+  useEffect(() => {
+    if (!visible) return undefined
+
+    const publish = () => {
+      const el = bannerRef.current
+      if (!el) return
+      // Rounded UP: a fractional height left a sub-pixel strip of content under the banner.
+      const height = Math.ceil(el.getBoundingClientRect().height)
+      document.documentElement.style.setProperty('--consent-banner-height', `${height}px`)
+    }
+
+    publish()
+    window.addEventListener('resize', publish)
+    return () => {
+      window.removeEventListener('resize', publish)
+      document.documentElement.style.removeProperty('--consent-banner-height')
+    }
+  }, [visible])
 
   if (!visible) return null
 
@@ -60,9 +110,11 @@ export default function CookieConsent() {
 
   return (
     <div
+      ref={bannerRef}
       role="dialog"
       aria-live="polite"
       aria-label="Cookie and analytics choice"
+      data-testid="cookie-consent"
       className="fixed inset-x-0 bottom-0 z-[100] border-t border-line-default bg-surface-raised/95 p-4 backdrop-blur"
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-4 md:flex-row md:items-center md:justify-between">

@@ -822,3 +822,167 @@ CHECK, +1 recorded migration, 2 defaults changed, −5 privileges`. Both verifie
 by the drift gate reporting `0 modified, 0 added` in every category. Local
 PostgreSQL is 16.2 and CI is 17.12, so a whole re-capture would import version
 skew — the surgical edit avoids it entirely.
+
+---
+
+## 11. Session five (2026-11-23) — a production console capture, and §2d happened again
+
+The session's input was a browser console capture from `app.vyomquant.in`, ~400 lines
+for a few minutes of ordinary use, handed over as "solve all this". The code it produced
+is **PR #420 / OBS-01**, merged. What follows is what outlives that PR, and the
+operational items come first because they cost the most time.
+
+### §2d RECURRED, AND THE CHEAPER MITIGATION IS A WORKTREE
+
+Another session was in `Downloads/vyomquant-saas-main/vyomquant-saas` at the same time.
+The reflog again:
+
+```
+14:31:34  commit: The docstring example was itself a hardcoded credential   <- session A
+14:58:07  checkout: moving from kiro/sec01-... to main                      <- session B
+14:58:10  reset:    moving to origin/main                                   <- session B
+15:33:06  commit: Ten days of a paid plan for one rupee                     <- session B
+```
+
+That `reset` destroyed **six files of finished, test-green work** — the whole of OBS-01,
+already verified across 420 tests. Uncommitted, so not in the reflog and not in a stash.
+Redone from scratch, exactly as §2d records happening on 2026-11-18.
+
+§2d's mitigation is a second full clone. **A worktree is strictly cheaper and works the
+same way:**
+
+```
+git worktree add -b kiro/my-branch ../vq-obs origin/main
+New-Item -ItemType Junction -Path ../vq-obs/algo22-terminal/node_modules `
+         -Target ../vyomquant-saas/algo22-terminal/node_modules
+```
+
+**70 MB** for the checkout versus ~500 MB for a clone, and the junction means no second
+`npm install` at all. Neither tree can reset the other because each has its own HEAD.
+The junction is safe because `node_modules` is not version-controlled and both trees
+pin the same `package-lock.json`.
+
+**Also: commit before you verify, not after.** The work was lost in the window between
+"tests green" and "committed". A branch commit survives any `reset --hard` someone else
+runs; nothing else does.
+
+### THE DISK WAS AT ZERO, AND IT LOOKS LIKE TOOLING BUGS
+
+`C:` hit **0 bytes free** (111 GB used). Symptoms, in the order they appeared and none of
+them self-describing:
+
+* `git worktree add` failing mid-checkout with `No space left on device`, leaving an
+  orphaned directory with no `.git` marker — `git worktree list` does not show it, so
+  clean it up with `Remove-Item` plus `git worktree prune`.
+* `node` dying with `[low_level_alloc.cc] RAW: Check new_pages != nullptr failed:
+  VirtualAlloc failed` — this is the page file unable to grow, **not** a Node defect.
+* `PSReadLine` throwing `ArgumentOutOfRangeException ... Actual value was -6` on long
+  command lines.
+* A `vitest run` of the full suite exceeding 30 minutes.
+
+This workspace is only ~1.5 GB of the 111 GB and the tooling caches another ~2.4 GB
+(`.cache` 0.96, `Temp` 0.67, `ms-playwright` 0.66), so **the bulk is elsewhere on the
+volume.** Verification for #420 had to move to CI entirely. If the host is in this state,
+check free space before debugging anything above.
+
+### main WENT RED THREE TIMES, ALL THREE FIXED THE SAME DAY
+
+**Corrected after the fact.** The first version of this section said "main IS RED" and
+named two causes as live. Both were fixed within hours, and a third arrived and was fixed
+after it was written. Recorded as history because the *causes* keep returning, not because
+anything here is still outstanding — if you are reading this to find work, there is none
+in this subsection.
+
+1. `test_no_new_api_mock_omits_isauthenticated` — **the exact defect §10 documents**, a
+   second time. The offender was `algo22-terminal/tests/unit/pages/paperTradingRetailLayout.test.jsx`,
+   which arrived in `63fd71f5` via #417. §10 closes with *"If you make a page read
+   entitlements, grep for every test that renders it before you push"*, and the pinned
+   list's own note said the clean files were clean *"today, not as a guarantee"*. The
+   guard did its job. **Fixed in #422 (`5149f507`).**
+2. `cargo-audit` — red on three consecutive `05-security.yml` runs. **Fixed in #424
+   (`adbafecf`)**: cookie 0.18.2 → 0.18.3 for RUSTSEC-2026-0594.
+3. Then the ten-day-trial billing feature (#421, `0c2e99ea`) landed **without its paired
+   artifacts**. Four baselines (`billing_cancel`, `billing_plan_checkout`,
+   `surface_billing`, `surface_sign_up`), the notification preference map and the
+   validation sweep all went red, and the provisioning snapshot did not know about
+   migration 083. That is the **next instance of the pattern §10 was already counting at
+   four**. **Fixed in #428**: `50ca9c11` re-recorded the four baselines, `f44cd657` taught
+   the provisioning baseline about 083.
+
+### A RED main LOOKS EXACTLY LIKE A BROKEN PR — CHECK main FIRST
+
+The most useful thing in this section, learned the expensive way.
+
+GitHub runs `pull_request` checks against **`refs/pull/N/merge` — your branch merged with
+the CURRENT target branch** — not against the base your branch was cut from. So the moment
+`main` goes red, **every open PR shows the same reds**, with nothing to indicate the cause
+is not yours.
+
+What that looked like from inside: a **markdown-only** PR (#426, +124 lines to this file)
+failed `Provisioning, Privilege Hardening & Tenant Isolation` plus six backend tests, all
+billing-related. A docs change cannot alter a provisioned schema. So I confirmed
+`migrations/`, `staging/` and `scripts/verify_provisioning.py` were byte-identical to
+#420's base (`git diff --stat` across the two bases showed only JSX, `Cargo.lock` and one
+docs file), re-ran the job to rule out flake — it failed identically — and checked #417,
+#418, #419 and #424, every one of which passed the same gate. All of those observations
+were correct and all of them were beside the point: the reds were #421's, arriving through
+the merge ref.
+
+**`gh run list --branch main`, or `gh pr checks` on a recently merged PR, answers in
+seconds what cost a dozen tool calls here.**
+
+One wrong turn worth recording. The drift report says *"a change was made outside the
+migration set — the Supabase dashboard is the usual route"*, and the two added rows were
+billing tables, so "someone hand-edited production" is the natural reading. **It was not
+that, and it could not have been.** That job provisions an ephemeral `postgres:17-alpine`
+service container with `PROVISION_DATABASE_URL` at `localhost:5432`; it never contacts
+Supabase. Read a job's `services:` block before believing its prose about production.
+
+### THREE CLAIMS FROM THE CONSOLE CAPTURE THAT DID NOT SURVIVE VERIFICATION
+
+Recorded because the capture is *persuasive* and three of its apparent defects are not
+defects. Anyone handed a console log will reach the same three conclusions.
+
+| Looked like | Actually |
+|---|---|
+| `/api/strategies` called in a tight loop | `apiClient.get` dedupes in-flight GETs by cache key (`apiClient.js:1044`); `useAutoRefresh` skips hidden-tab ticks and throttles focus to 2 s. It is the 15 s cadence spaced by slow responses. |
+| Unstable effect deps thrashing WS subscriptions | `useLiveChannel` keys its effect on `[channel]` alone, reads the selector through a ref, and ref-counts the registry. It cannot thrash. |
+| Dashboard live leaves leaking subscriptions | `zoneState()` returns `loading` on the commit where a payload has arrived but the projection effect has not run (`Dashboard.jsx:2061`), and `Panel` renders no children in `loading`. The unmount is **deliberate and documented**; cost is a live badge briefly showing the polled value. |
+
+**~60 of the capture's lines were a browser extension**, not the app: `200.js … reading
+'M_ID'`, `content.js … reading 'query'`, `chrome-extension://invalid/`. No `200.js`,
+`content.js` or `M_ID` exists in `src/`, `public/` or `index.html`, and the app's own
+chunks are content-hashed (`index-WE9NdKyc.js`). **Reproduce in a clean profile before
+reading a console capture.**
+
+### WHAT #420 LEAVES OPEN
+
+* **The Binance 502 is diagnosable, not diagnosed.** `GET /api/orders/open?exchange_id=binance`
+  answered 502 on *every* attempt. `orders.py` now logs at `error` with `exc_info` and
+  names the ccxt class; one CloudWatch line for
+  `Open orders could not be read from binance` now settles which of five different
+  problems it is. Note the deployment region is `ap-southeast-1` and Binance restricts
+  some jurisdictions, so `GEO_BLOCKED` on the egress IP is a live hypothesis — but it is
+  a hypothesis, and the log line is cheaper than guessing.
+* **The route still collapses five failures into one opaque 502.** The vocabulary to fix
+  it already exists — `exchange_capability_registry.FailureClass` has `AUTH_FAILED`,
+  `GEO_BLOCKED`, `VENUE_UNAVAILABLE`, `NOT_SUPPORTED`, `EGRESS_FILTERED` — and
+  `signal_service.classify_execution_failure` shows the technique for classifying a ccxt
+  exception by walking `type(exc).__mro__` **without importing ccxt**. What does not
+  exist is a ccxt→`FailureClass` mapper any route can call. That is the follow-up; it
+  needs frontend copy per code, which is why #420 did not attempt it.
+* **Backend latency, untouched and real.** ~25 `SLOW_API_REQUEST` events in one session:
+  `/api/library/my-strategies` **24.3 s**, `/api/strategies` **9–10 s to return one row
+  plus ten archived**, `/api/dashboard` 6.7 s. One row in ten seconds is query shape or
+  cold start, not volume. Needs server-side timing; a console cannot see it.
+
+### ONE MEASUREMENT WORTH KEEPING ABOUT THE DEV-LOG GATE
+
+`if (import.meta.env.DEV) console.log(…)` inline **is** eliminated from the production
+bundle, strings included — verified by grepping `dist/` for a known dev-only string and
+finding it absent. The same gate behind a helper in another module is **not**: the body
+folds to dead code, but the call and its string arguments survive, because the minifier
+does not inline across modules here. Behaviour is identical either way; bundle contents
+are not. `utils/devLog.js` records this, and #420 accepted ~1 KB of unreachable literals
+in exchange for one named helper across 24 call sites. **If something must genuinely
+leave the bundle, the gate has to be inline.**

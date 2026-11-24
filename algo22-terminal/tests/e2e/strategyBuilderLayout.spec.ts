@@ -45,9 +45,18 @@
  * MEASURED STRUCTURE, so the next reader does not have to rediscover it. At 1280x720 the
  * column's children are, in order:
  *
- *     toolbar        56 -> 297   flex: 0 1 auto
- *     builder-shell  297 -> 659  flex: 1 1 0%     (the palette/canvas/inspector grid)
+ *     toolbar        56 -> 187   flex: 0 1 auto
+ *     builder-shell  187 -> 659  flex: 1 1 0%     (the palette/canvas/inspector grid)
  *     status-strip   659 -> 720  flex: 0 1 auto
+ *
+ * The toolbar was 241px when this file was written (`56 -> 297`) and that was LAYOUT-02: the
+ * three header actions each rendered their refusal sentence beside themselves inside the
+ * toolbar row, capped at `46ch`, so the row wrapped to six lines and everything else in it
+ * floated in the middle of the band. These assertions passed throughout — a 241px toolbar
+ * tiles the column perfectly — which is why the fix came with a measurement rather than a new
+ * assertion here. What this file holds is the relationship between the column and its
+ * container; the toolbar's own height is a question about content, and the one assertion
+ * below that touches it is the canvas floor.
  *
  * `builder-shell` is NOT expected to reach the column's floor: `status-strip` is 61px of
  * legitimate chrome below it. An assertion that the shell fills the column is wrong, and
@@ -103,7 +112,7 @@ const VIEWPORTS = [
 const SUBPIXEL_PX = 1;
 
 type Geometry = {
-  main: { top: number; bottom: number; height: number; overflowY: string };
+  main: { top: number; bottom: number; height: number; overflowY: string; paddingBottom: number };
   column: { top: number; bottom: number; height: number };
   children: Array<{ testid: string | null; top: number; bottom: number; height: number; grow: number }>;
   canvas: { height: number } | null;
@@ -146,7 +155,21 @@ async function measureBuilder(page: Page, width: number, height: number): Promis
     const canvas = document.querySelector('[data-testid="canvas"]');
 
     return {
-      main: { ...rect(main), overflowY: getComputedStyle(main).overflowY },
+      main: {
+        ...rect(main),
+        overflowY: getComputedStyle(main).overflowY,
+        /*
+          UX-D3. `<main>` now carries `paddingBottom: var(--consent-banner-height, 0px)`,
+          because the consent banner is `position: fixed` and used to cover the bottom of
+          every page. `getBoundingClientRect()` reports the BORDER box, which includes that
+          padding, so the column legitimately stops short of `main.bottom` by exactly the
+          banner's height — and the assertions below compare against the CONTENT box instead.
+
+          Read rather than assumed to be zero: these specs run without answering the banner,
+          so it is present and the value is ~100px, not 0.
+        */
+        paddingBottom: parseFloat(getComputedStyle(main).paddingBottom) || 0,
+      },
       column: rect(column),
       children: Array.from(column.children).map((c) => ({
         testid: c.getAttribute('data-testid'),
@@ -180,12 +203,21 @@ test.describe('Strategy Builder fits the shell it renders in (@layout)', () => {
 
       // THE ASSERTION. With `height: 100vh` the column is taller than <main> by the height
       // of the chrome above it, which is what rendered as the empty band and the scroll.
+      //
+      // Against <main>'s CONTENT box, not its border box: UX-D3 gave <main> a
+      // `padding-bottom` equal to the consent banner's height, so the column is supposed to
+      // stop that far short of `main.bottom`. Comparing to the border box would fail by the
+      // banner's height and read exactly like "an empty band below it" — the symptom this
+      // spec exists to catch — while the layout was correct.
+      const mainFloor = g.main.bottom - g.main.paddingBottom;
       expect(
-        Math.abs(g.column.bottom - g.main.bottom),
+        Math.abs(g.column.bottom - mainFloor),
         `the builder column's bottom (${g.column.bottom.toFixed(1)}) does not match <main>'s `
-          + `(${g.main.bottom.toFixed(1)}) at ${vp.name}: off by `
-          + `${(g.column.bottom - g.main.bottom).toFixed(1)}px. Positive means it overflows `
-          + `its container, which is LAYOUT-01; negative means an empty band below it.`,
+          + `content floor (${mainFloor.toFixed(1)} = bottom ${g.main.bottom.toFixed(1)} less `
+          + `${g.main.paddingBottom.toFixed(1)}px of reserved consent-banner space) at `
+          + `${vp.name}: off by ${(g.column.bottom - mainFloor).toFixed(1)}px. Positive means `
+          + `it overflows its container, which is LAYOUT-01; negative means an empty band `
+          + `below it.`,
       ).toBeLessThanOrEqual(SUBPIXEL_PX);
     });
 
@@ -219,6 +251,8 @@ test.describe('Strategy Builder fits the shell it renders in (@layout)', () => {
       }
 
       // And the stack reaches the floor, so there is no band below the last child either.
+      // `column.bottom` already excludes <main>'s reserved banner space, because the column
+      // is sized inside <main>'s content box — so this one needs no adjustment.
       const last = g.children[g.children.length - 1];
       expect(
         Math.abs(last.bottom - g.column.bottom),

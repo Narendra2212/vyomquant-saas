@@ -1,0 +1,479 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# 13 — PUBLISH A DESKTOP RELEASE (installers -> S3 -> CloudFront)
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# WHY THIS FILE EXISTS
+# --------------------
+# Until now there was NO automation for publishing desktop installers, and that gap caused
+# a real incident rather than mere inconvenience.
+#
+# `07-desktop-build.yml` builds the bundles and deliberately publishes nothing (it has no
+# `contents: write` and creates no release). `06-frontend-deploy.yml` only EXCLUDES the
+# `downloads/*` prefix from its `--delete` sync and then VERIFIES, as a blocking step, that
+# whatever the download page advertises is actually fetchable. Nothing in between put bytes
+# into the bucket. That was done by hand, with a human holding credentials.
+#
+# The consequence, measured: desktop 0.1.3 was built green on all three platforms, the
+# download page was updated to point at it, and the page merged to `main` BEFORE anyone had
+# uploaded the files. The next frontend deploy would have published a page whose four
+# download buttons return 403 -- and because 06's verify step runs AFTER the S3 sync and the
+# CloudFront invalidation, it would have DETECTED that breakage rather than prevented it.
+# The deploy had to be cancelled by hand to keep the live page intact.
+#
+# A one-click publish is what closes that window. The page and the bytes can now land in
+# either order without a broken interval in between.
+#
+# WHAT THIS WORKFLOW GUARANTEES
+# -----------------------------
+#   * Only bytes a `07 Desktop Build` run actually produced are published. Nothing is built
+#     here, and no file is accepted from anywhere else.
+#   * Every file is checked against the digest in the COMMITTED release notes before it is
+#     uploaded, not after. A mismatch aborts with nothing written.
+#   * A version that is already published cannot be silently overwritten.
+#   * After the upload, every URL is re-fetched WITH NO CREDENTIALS and the served bytes are
+#     hashed again, so the run's verdict is about what a visitor gets.
+#
+# WHAT IT DOES NOT DO, and must not be reported as doing: it does not sign or notarize
+# anything. The bundles are unsigned and the DMG is unnotarized, exactly as
+# `desktopReleases.js` declares with `signed: false`.
+#
+# THE RELEASE NOTES ARE THE MANIFEST, AND THAT IS DELIBERATE
+# ----------------------------------------------------------
+# The expected filenames and digests are parsed out of
+# `docs/desktop-releases/desktop-v<version>/RELEASE-NOTES.txt` rather than typed into this
+# file or passed as inputs. One list, committed and reviewable, drives the verification, the
+# upload and the notes a user reads. A digest cannot be right in one place and wrong in
+# another, because there is only one place.
+#
+# For 0.1.2 the notes were written ad hoc at publish time and never version-controlled,
+# which is why nothing could check them.
+
+name: 13 Publish Desktop Release
+
+# MANUAL ONLY. There is no push trigger and there must not be one: publishing is a release
+# decision, and the artifacts come from a specific build run that a human has to name.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version to publish, e.g. 0.1.3 (no leading v)'
+        required: true
+        type: string
+      run_id:
+        description: 'Run ID of the "07 Desktop Build" run whose artifacts to publish'
+        required: true
+        type: string
+      allow_republish:
+        description: >-
+          Overwrite a version that is ALREADY published. Breaks the promise that a filename
+          and its advertised digest mean one fixed set of bytes. Only for repairing a
+          partial upload.
+        type: boolean
+        default: false
+
+# `id-token` for the OIDC role, `actions: read` so `gh run download` can reach another
+# run's artifacts. NO `contents: write` -- this workflow changes nothing in the repository.
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+# Two publishes of the same version at once would race on the same S3 keys.
+concurrency:
+  group: publish-desktop-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  S3_BUCKET: vyomquant-frontend
+  CLOUDFRONT_DISTRIBUTION_ID: EEOXECPHQ8SR0
+  NODE_VERSION: '20'
+
+jobs:
+  publish:
+    name: Publish desktop v${{ inputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # ── 1. The manifest ────────────────────────────────────────────────────────
+      # Rejecting a malformed version string before anything else, because it is
+      # interpolated into an S3 prefix and a CloudFront invalidation path below.
+      - name: Validate inputs and read the release manifest
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION='${{ inputs.version }}'
+
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "FAIL: version '$VERSION' is not three dot-separated numbers."
+            echo "      It becomes an S3 prefix and an invalidation path; it is not free text."
+            exit 1
+          fi
+          if ! printf '%s' '${{ inputs.run_id }}' | grep -Eq '^[0-9]+$'; then
+            echo "FAIL: run_id must be digits only."
+            exit 1
+          fi
+
+          NOTES="docs/desktop-releases/desktop-v$VERSION/RELEASE-NOTES.txt"
+          if [ ! -f "$NOTES" ]; then
+            echo "FAIL: no release notes committed at $NOTES"
+            echo "      The notes are the manifest: they carry the filenames and digests this"
+            echo "      workflow verifies against, and the page links them as a control. Commit"
+            echo "      them before publishing."
+            exit 1
+          fi
+
+          # `<64 hex>  <filename>` -- the shasum output shape the notes already use.
+          grep -Eo '^[0-9a-f]{64}[[:space:]]+[^[:space:]]+$' "$NOTES" > manifest.txt || true
+          COUNT=$(wc -l < manifest.txt | tr -d '[:space:]')
+          if [ "$COUNT" -eq 0 ]; then
+            echo "FAIL: no 'SHA-256  filename' lines found in $NOTES"
+            exit 1
+          fi
+
+          # The notes must be about the version being published, or a stale file could be
+          # served as this release's notes.
+          if ! grep -q "$VERSION" "$NOTES"; then
+            echo "FAIL: $NOTES never mentions $VERSION."
+            exit 1
+          fi
+
+          echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
+          echo "Manifest: $COUNT artifact(s) declared for $VERSION"
+          cat manifest.txt
+
+      # ── 2. The bytes ───────────────────────────────────────────────────────────
+      # `gh run download` rather than `actions/download-artifact`: `gh` is preinstalled on
+      # the runner, so this adds no third-party action to pin and review. The pattern pulls
+      # all three per-OS artifacts and flattens them into one directory.
+      - name: Download the artifacts from the named build run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p staged
+
+          # Confirm the run is the right WORKFLOW before trusting its artifacts. Any run id
+          # would otherwise do, including one from a workflow with different checks.
+          NAME=$(gh run view '${{ inputs.run_id }}' --repo '${{ github.repository }}' \
+                   --json workflowName --jq '.workflowName')
+          CONCLUSION=$(gh run view '${{ inputs.run_id }}' --repo '${{ github.repository }}' \
+                   --json conclusion --jq '.conclusion')
+          HEAD_SHA=$(gh run view '${{ inputs.run_id }}' --repo '${{ github.repository }}' \
+                   --json headSha --jq '.headSha')
+          echo "source run  : ${{ inputs.run_id }}"
+          echo "workflow    : $NAME"
+          echo "conclusion  : $CONCLUSION"
+          echo "built from  : $HEAD_SHA"
+
+          case "$NAME" in
+            *"Desktop Build"*) ;;
+            *)
+              echo "FAIL: run ${{ inputs.run_id }} is '$NAME', not a Desktop Build run."
+              exit 1
+              ;;
+          esac
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "FAIL: that run concluded '$CONCLUSION'. Only a green build may be published."
+            exit 1
+          fi
+
+          gh run download '${{ inputs.run_id }}' --repo '${{ github.repository }}' \
+            --pattern 'desktop-unsigned-*' --dir raw
+          echo "Downloaded. Tree:"
+          find raw -type f | sed 's/^/  /'
+
+          # Flatten: the per-OS artifacts carry bundler subdirectories (nsis/, msi/, dmg/,
+          # appimage/, deb/, rpm/) and the manifest names bare filenames.
+          find raw -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \
+            -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) \
+            -exec cp -n {} staged/ \;
+          echo "Staged:"
+          ls -la staged/
+
+      # ── 3. Verify BEFORE writing anything ──────────────────────────────────────
+      # The order is the point. Every previous failure on this surface was discovered after
+      # publication; nothing here touches S3 until each declared file is present, intact and
+      # hashes to its committed digest.
+      - name: Verify every artifact against the committed digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION='${{ inputs.version }}'
+          STATUS=0
+
+          while read -r WANT_SHA NAME; do
+            [ -n "$NAME" ] || continue
+            F="staged/$NAME"
+
+            if [ ! -f "$F" ]; then
+              echo "FAIL: $NAME is declared in the notes but was not produced by the run."
+              STATUS=1
+              continue
+            fi
+
+            SIZE=$(wc -c < "$F" | tr -d '[:space:]')
+            GOT_SHA=$(sha256sum "$F" | cut -d' ' -f1)
+
+            if [ "$SIZE" -lt 1048576 ]; then
+              echo "FAIL: $NAME is $SIZE bytes, below the 1 MiB floor -- a placeholder, not an installer."
+              STATUS=1
+              continue
+            fi
+            case "$NAME" in
+              *_"$VERSION"_*|*-"$VERSION"-*) ;;
+              *)
+                echo "FAIL: $NAME does not carry version $VERSION in its name (stale artifact)."
+                STATUS=1
+                continue
+                ;;
+            esac
+            if [ "$GOT_SHA" != "$WANT_SHA" ]; then
+              echo "FAIL: $NAME digest mismatch."
+              echo "      notes : $WANT_SHA"
+              echo "      actual: $GOT_SHA"
+              STATUS=1
+              continue
+            fi
+            echo "OK:   $NAME ($SIZE bytes, $GOT_SHA)"
+          done < manifest.txt
+
+          # Anything built but NOT declared is refused rather than quietly published: an
+          # undeclared file on the prefix has no digest a user could check it against.
+          for F in staged/*; do
+            B=$(basename "$F")
+            if ! grep -q "[[:space:]]$B\$" manifest.txt; then
+              echo "FAIL: $B was produced by the run but is not declared in the notes."
+              STATUS=1
+            fi
+          done
+
+          exit "$STATUS"
+
+      # Container identification, so an HTML error page or a text placeholder renamed to
+      # `.exe` cannot pass on size and digest alone. Same magic table as
+      # `verify-published-downloads.mjs`, including the UDIF `koly` TRAILER rule for .dmg.
+      - name: Identify every container by its magic bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATUS=0
+          for F in staged/*; do
+            B=$(basename "$F")
+            case "$B" in
+              *.exe)      EXPECT='4d5a' ; GOT=$(head -c 2 "$F" | xxd -p) ;;
+              *.msi)      EXPECT='d0cf11e0a1b11ae1' ; GOT=$(head -c 8 "$F" | xxd -p) ;;
+              *.deb)      EXPECT='213c617263683e0a' ; GOT=$(head -c 8 "$F" | xxd -p) ;;
+              *.rpm)      EXPECT='edabeedb' ; GOT=$(head -c 4 "$F" | xxd -p) ;;
+              *.AppImage) EXPECT='7f454c46' ; GOT=$(head -c 4 "$F" | xxd -p) ;;
+              *.dmg)
+                if tail -c 512 "$F" | grep -qa 'koly'; then
+                  echo "OK:   $B carries the UDIF koly trailer"
+                else
+                  echo "FAIL: $B has no UDIF koly trailer; not a disk image"
+                  STATUS=1
+                fi
+                continue
+                ;;
+              *) echo "FAIL: $B has no magic-byte rule"; STATUS=1; continue ;;
+            esac
+            if [ "$GOT" = "$EXPECT" ]; then
+              echo "OK:   $B magic $GOT"
+            else
+              echo "FAIL: $B magic $GOT, expected $EXPECT"
+              STATUS=1
+            fi
+          done
+          exit "$STATUS"
+
+      # ── 4. Credentials, as late as possible ────────────────────────────────────
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::273709947018:role/VyomQuantGithubActionsDeploy-production
+          role-session-name: GitHubActions-13-publish-desktop
+          aws-region: ${{ env.AWS_REGION }}
+
+      # A published version is IMMUTABLE. The digest printed beside a download button is a
+      # promise that the filename means one fixed set of bytes; overwriting the objects
+      # breaks it for everyone who already recorded the old digest, with no version change
+      # to signal it. This is also why `ASSET_BASE` in `desktopReleases.js` is version
+      # scoped in the first place.
+      - name: Refuse to overwrite an already-published version
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREFIX="downloads/desktop-v${{ inputs.version }}/"
+
+          # `s3api list-objects-v2`, NOT `s3 ls`, and the difference is a bug this already
+          # hit. `aws s3 ls` on a prefix that holds nothing prints nothing and exits 1, so
+          # `EXISTING=$(aws s3 ls ... | wc -l)` aborted the step under `set -euo pipefail`
+          # before it could print anything -- and the failure LOOKED like "this version is
+          # already published" when in fact the prefix was empty and the publish was correct
+          # to proceed. Measured on run 45007971563, which refused to publish 0.1.3 while
+          # all six URLs were returning 403.
+          #
+          # `list-objects-v2` exits 0 for an empty prefix and `length(Contents || [])`
+          # renders 0, so the count means what it says. The `|| \`[]\`` matters: without it
+          # the query returns `None` on an empty prefix and the `-gt` comparison below dies
+          # on a non-integer.
+          EXISTING=$(aws s3api list-objects-v2 \
+                       --bucket '${{ env.S3_BUCKET }}' \
+                       --prefix "$PREFIX" \
+                       --query 'length(Contents || `[]`)' \
+                       --output text)
+          echo "Objects already under $PREFIX: $EXISTING"
+
+          if [ "$EXISTING" -gt 0 ]; then
+            aws s3api list-objects-v2 --bucket '${{ env.S3_BUCKET }}' --prefix "$PREFIX" \
+              --query 'Contents[].{Key:Key,Size:Size}' --output table | sed 's/^/  /'
+            if [ '${{ inputs.allow_republish }}' != 'true' ]; then
+              echo ""
+              echo "FAIL: desktop-v${{ inputs.version }} is already published."
+              echo "      Publishing a NEW version is the correct response to changed bytes."
+              echo "      Re-run with allow_republish only to repair a partial upload."
+              exit 1
+            fi
+            echo "allow_republish=true: proceeding over the existing objects."
+          fi
+
+      # ── 5. Upload ──────────────────────────────────────────────────────────────
+      # `application/octet-stream` on every installer, deliberately. CloudFront does not
+      # compress that type, so `Content-Length` keeps meaning the file's real size -- which
+      # is exactly what the download page advertises and what the verifier compares. A
+      # compressible type here would make the byte count mean the ENCODED length and the
+      # check would start lying.
+      #
+      # Immutable, year-long caching is safe precisely because the prefix is version scoped
+      # and the step above refuses to overwrite it.
+      - name: Upload the installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREFIX="downloads/desktop-v${{ inputs.version }}/"
+          for F in staged/*; do
+            B=$(basename "$F")
+            echo "uploading $B"
+            aws s3 cp "$F" "s3://${{ env.S3_BUCKET }}/$PREFIX$B" \
+              --content-type application/octet-stream \
+              --cache-control 'public, max-age=31536000, immutable' \
+              --only-show-errors
+          done
+
+      # Plain text, and NOT immutable: a typo in prose should be fixable without cutting a
+      # new release, and the notes carry no digest of their own that anyone depends on.
+      - name: Upload the release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws s3 cp '${{ steps.manifest.outputs.notes }}' \
+            "s3://${{ env.S3_BUCKET }}/downloads/desktop-v${{ inputs.version }}/RELEASE-NOTES.txt" \
+            --content-type 'text/plain; charset=utf-8' \
+            --cache-control 'public, max-age=300' \
+            --only-show-errors
+          echo "notes uploaded"
+
+      # Scoped to this release's prefix. A whole-distribution invalidation would be slower,
+      # cost more and discard cache entries this publish cannot have affected.
+      - name: Invalidate the CloudFront cache for this prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          ID=$(aws cloudfront create-invalidation \
+                 --distribution-id '${{ env.CLOUDFRONT_DISTRIBUTION_ID }}' \
+                 --paths "/downloads/desktop-v${{ inputs.version }}/*" \
+                 --query 'Invalidation.Id' --output text)
+          echo "invalidation: $ID"
+          # Waiting matters: the anonymous verification below would otherwise be allowed to
+          # read a cached 403 from before the upload and call the publish broken.
+          aws cloudfront wait invalidation-completed \
+            --distribution-id '${{ env.CLOUDFRONT_DISTRIBUTION_ID }}' --id "$ID"
+          echo "invalidation complete"
+
+      # ── 6. Prove it from the outside ───────────────────────────────────────────
+      # The whole reason this surface has a history of being wrong is that the DECLARATION
+      # was checked and the SERVED BYTES were not. This fetches each URL with no credentials
+      # and hashes what comes back.
+      - name: Re-fetch every published URL anonymously and compare digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://www.vyomquant.in/downloads/desktop-v${{ inputs.version }}"
+          STATUS=0
+
+          while read -r WANT_SHA NAME; do
+            [ -n "$NAME" ] || continue
+            # `|| CODE=000` so a transport failure reports as a failed artifact instead of
+            # aborting the step under `set -e` with no indication of which URL was being
+            # fetched. `:` guarantees the file exists for the hash below even then.
+            : > fetched.bin
+            CODE=$(curl -sS -o fetched.bin -w '%{http_code}' -L "$BASE/$NAME") || CODE=000
+            GOT_SHA=$(sha256sum fetched.bin | cut -d' ' -f1)
+            SIZE=$(wc -c < fetched.bin | tr -d '[:space:]')
+            if [ "$CODE" = "200" ] && [ "$GOT_SHA" = "$WANT_SHA" ]; then
+              echo "OK:   $NAME  http $CODE  $SIZE bytes  digest matches"
+            else
+              echo "FAIL: $NAME  http $CODE  $SIZE bytes"
+              echo "      want $WANT_SHA"
+              echo "      got  $GOT_SHA"
+              STATUS=1
+            fi
+            rm -f fetched.bin
+          done < manifest.txt
+
+          : > notes.txt
+          CODE=$(curl -sS -o notes.txt -w '%{http_code}' -L "$BASE/RELEASE-NOTES.txt") || CODE=000
+          if [ "$CODE" = "200" ] && grep -q 'SHA-256' notes.txt \
+               && grep -q '${{ inputs.version }}' notes.txt; then
+            echo "OK:   RELEASE-NOTES.txt http $CODE and usable"
+          else
+            echo "FAIL: RELEASE-NOTES.txt http $CODE or missing its digest block"
+            STATUS=1
+          fi
+
+          exit "$STATUS"
+
+      # Runs only when the page already points at the version just published, which is the
+      # steady state after a release. It is the SAME script `06-frontend-deploy.yml` gates
+      # on, so a pass here means that gate will pass too -- the specific thing that was
+      # unknowable before the bytes existed.
+      - name: Run the deploy gate's own download verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          DECLARED=$(sed -n "s/^[[:space:]]*version:[[:space:]]*'\([^']*\)'.*/\1/p" \
+                       algo22-terminal/src/design/desktopReleases.js | head -n 1)
+          echo "download page advertises: $DECLARED"
+          if [ "$DECLARED" != '${{ inputs.version }}' ]; then
+            echo "SKIPPED: the page advertises $DECLARED, not ${{ inputs.version }}."
+            echo "         Nothing is wrong -- the page simply has not been pointed here yet."
+            exit 0
+          fi
+          cd algo22-terminal
+          node scripts/verify-published-downloads.mjs
+
+      - name: Summarise
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Desktop v${{ inputs.version }} publish — ${{ job.status }}"
+            echo
+            echo "- source build run: \`${{ inputs.run_id }}\`"
+            echo "- prefix: \`s3://${{ env.S3_BUCKET }}/downloads/desktop-v${{ inputs.version }}/\`"
+            echo "- every artifact verified against the committed release-notes digests"
+            echo "  *before* upload, then re-fetched anonymously afterwards."
+            echo
+            echo "These bundles are **unsigned**, and the macOS disk image is **unnotarized**."
+          } >> "$GITHUB_STEP_SUMMARY"

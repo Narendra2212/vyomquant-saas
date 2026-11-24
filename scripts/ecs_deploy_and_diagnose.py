@@ -178,8 +178,32 @@ PRE_DEPLOY_IDLE_WAIT_SECONDS = int(os.getenv("PRE_DEPLOY_IDLE_WAIT_SECONDS", "60
 # "CPU is not 1024, got 2048": the same out-of-band-sizing trap as memory on 2026-11-18.
 # The expectation follows the declared, measured size; 2048 CPU with 4096 MB is a valid
 # Fargate combination (2 vCPU admits 4-16 GB).
+#
+# MEMORY WAS RAISED 4096 -> 8192 ON 2026-11-22 (MEM-01), ALSO ON EVIDENCE, AND THE "PEAK WAS
+# 55%" ABOVE NO LONGER DESCRIBES THIS SERVICE.
+#
+# 30-minute maxima, AWS/ECS MemoryUtilization, vyomquant-api-service-cjema2sl:
+#
+#     11-20 15:00 .. 11-21 14:25    38 - 52 %      ~1.55 - 2.13 GB   steady
+#     11-21 14:55                   83.2 %         ~3.41 GB          step
+#     11-21 15:00 .. 11-22 04:25    82 - 87 %      ~3.39 - 3.59 GB   new plateau
+#     11-22 04:55 .. 06:25          96.1 - 96.5 %  ~3.94 - 3.95 GB   second step
+#
+# ~146 MB of headroom on a 4096 task, at near-zero traffic, the night before 1000 signups.
+# Fargate kills a task that crosses the task-level limit, so this is sized up rather than
+# watched. The step at 14:55 UTC falls in the same half hour as revision 397 (registered
+# 14:26 UTC, image 40c685c359a7 = PR #381 / c68a19d8, LOOP-STALL-05), which moved two
+# synchronous supabase-py calls into `asyncio.to_thread` inside a loop that runs in all six
+# gunicorn workers; `to_thread` uses the default executor, sized from `os.cpu_count()`,
+# which under Fargate reports the host's cpus rather than the task's two.
+#
+# Correlation with a mechanism, not a proven cause. The honest reading is that this buys
+# time: `vyomquant-api-memory-high` (>85%, 2x5min) now watches it, bounding the default
+# executor is the real fix and is deliberately NOT bundled into a launch-eve change (49
+# call sites use `to_thread`/`run_in_executor`), and if 8192 is reached too then the answer
+# is the leak rather than 16384.
 EXPECTED_TASK_CPU = os.getenv("EXPECTED_TASK_CPU", "2048")
-EXPECTED_TASK_MEMORY = os.getenv("EXPECTED_TASK_MEMORY", "4096")
+EXPECTED_TASK_MEMORY = os.getenv("EXPECTED_TASK_MEMORY", "8192")
 
 # Rollout outcome states returned by wait_for_rollout().
 ROLLOUT_COMPLETED = "COMPLETED"    # our deployment reached steady state
@@ -367,6 +391,36 @@ def ensure_observability_env(container: dict) -> list:
     return added
 
 
+def apply_release_env(container: dict, image_uri: str) -> list:
+    """OBS-02: stamp SENTRY_RELEASE with the image tag this deploy is shipping.
+
+    This OVERWRITES, which is the opposite of `ensure_observability_env`'s never-overwrite
+    rule, and deliberately so. A DSN and an environment name are operator choices that
+    should survive a deploy; a release marker names the artifact actually running, so a
+    value left over from the previous deploy is worse than no value at all -- Sentry would
+    file today's regressions against yesterday's commit, which is precisely the mistake
+    that left this project with one release ("2.4.0") for its entire history.
+
+    Skipped when SENTRY_RELEASE arrives from `secrets`, whose values this script must not
+    read, and when the tag is absent or the mutable `latest` (which names no commit).
+    """
+    tag = image_uri.rsplit(":", 1)[-1] if ":" in image_uri else ""
+    if not tag or tag == "latest":
+        return []
+    if "SENTRY_RELEASE" in {s.get("name") for s in container.get("secrets", [])}:
+        return []
+
+    env = container.setdefault("environment", [])
+    for entry in env:
+        if entry.get("name") == "SENTRY_RELEASE":
+            if entry.get("value") == tag:
+                return []
+            entry["value"] = tag
+            return ["SENTRY_RELEASE"]
+    env.append({"name": "SENTRY_RELEASE", "value": tag})
+    return ["SENTRY_RELEASE"]
+
+
 def ensure_model_store_env(container: dict) -> list:
     """ML-STORE-01: point a container at the shared model bucket unless it already is.
 
@@ -472,6 +526,9 @@ def register_task_definition(image_uri: str, base_task_def_arn: str = "") -> Tup
                 added = ensure_observability_env(container) + ensure_model_store_env(container)
                 if added:
                     print(f"[ecs_deploy] OBS-01: added {added} to the API container")
+                if apply_release_env(container, image_uri):
+                    print(f"[ecs_deploy] OBS-02: SENTRY_RELEASE -> "
+                          f"{image_uri.rsplit(':', 1)[-1]}")
                 for name, old, new in apply_live_trading_policy_env(container):
                     # Values are policy constants, not secrets; the old allowlist is a
                     # list of tenant ids, so it is reported by length rather than printed.
@@ -954,6 +1011,9 @@ def register_worker_task_definition(image_uri: str, current_task_def_arn: str) -
         added = ensure_observability_env(container) + ensure_model_store_env(container)
         if added:
             print(f"[ecs_deploy] OBS-01: added {added} to worker container {container.get('name')}")
+        if apply_release_env(container, image_uri):
+            print(f"[ecs_deploy] OBS-02: SENTRY_RELEASE -> "
+                  f"{image_uri.rsplit(':', 1)[-1]} on {container.get('name')}")
 
     for key in ['taskDefinitionArn', 'revision', 'status', 'requiresAttributes',
                 'compatibilities', 'registeredAt', 'registeredBy', 'deregisteredAt']:
