@@ -593,6 +593,24 @@ describe('LiveTrading tier 2 (task 20.1b)', () => {
     // The page's announcing instance is the strip, so this one does not announce again.
     expect(chip.getAttribute('role')).toBeNull();
   });
+
+  it('shows ONE environment badge per trading panel, beside the title', async () => {
+    bothRead();
+    mount();
+    await waitFor(() => expect(tierTwoContainer()).not.toBeNull());
+
+    for (const panel of document.querySelectorAll('[data-trading-panel]')) {
+      const header = panel.querySelector('header');
+      // The trading chip replaces ds/Panel's built-in indicator rather than sitting beside it.
+      expect(header.querySelectorAll('[data-environment-variant="chip"]')).toHaveLength(1);
+      expect(header.querySelectorAll('[data-panel-environment]')).toHaveLength(0);
+      // And it is in the title cluster, not pushed into the actions with the cancel buttons.
+      const heading = header.querySelector('h2, h3');
+      expect(heading.parentElement.querySelector('[data-environment-variant="chip"]')).not.toBeNull();
+      // The header wraps, so a wide action cluster cannot truncate the title to a stub.
+      expect(header.className).toContain('flex-wrap');
+    }
+  });
 });
 
 /* ══════════════════════════════════════════════════════════════════════════════════════
