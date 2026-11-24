@@ -149,7 +149,11 @@ const COMPUTED_METRICS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  paperSessions.list.mockResolvedValue({ sessions: [sessionRow()] });
+  // Listed as STOPPED so the page opens with no session selected, as these tests expect: the
+  // page now opens on a RUNNING or PAUSED session by itself (see the auto-select tests). Tests
+  // that need the session pick it explicitly through `renderWithSession`, and `get` still
+  // returns it RUNNING.
+  paperSessions.list.mockResolvedValue({ sessions: [sessionRow({ session_state: 'STOPPED' })] });
   paperSessions.get.mockResolvedValue({ session: sessionRow() });
   paperSessions.equity.mockResolvedValue({
     equity: [
@@ -479,7 +483,7 @@ describe('PaperTrading — absence copy renders in the state it is about', () =>
     // The figure is there, so the sentence that explains its absence must not be.
     expect(figureValueStyle('Win rate').fontSize).toBe(token.text.section);
     expect(screen.getByText('Win rate').parentElement.parentElement.textContent)
-      .not.toContain('Absent — not zero');
+      .not.toContain('Shown once a trade has closed');
   });
 
   it('accounts for the absence, in full, when no metrics row exists', async () => {
@@ -487,7 +491,7 @@ describe('PaperTrading — absence copy renders in the state it is about', () =>
     await renderWithSession();
 
     const panel = screen.getByText('Win rate').parentElement.parentElement;
-    expect(panel.textContent).toContain('Absent — not zero — while no trade has closed.');
+    expect(panel.textContent).toContain('Shown once a trade has closed.');
     // And it is beside the figure, not behind the derivations disclosure.
     expect(toggleFor('Where these figures come from').getAttribute('aria-expanded')).toBe('false');
   });
@@ -503,5 +507,49 @@ describe('PaperTrading — absence copy renders in the state it is about', () =>
     // strings the Unrealized and Realized PnL tiles used to render as their `hint`.
     expect(screen.getByText(/From open quantity at the latest validated price\./)).toBeTruthy();
     expect(screen.getByText(/From closed quantity at recorded fill prices\./)).toBeTruthy();
+  });
+});
+
+describe('PaperTrading — opens on the session the trader is running', () => {
+  it('selects the newest RUNNING session by itself and collapses the start form', async () => {
+    const older = sessionRow({ id: 'sess-old', created_at: '2025-12-01T00:00:00.000Z' });
+    paperSessions.list.mockResolvedValue({ sessions: [older, sessionRow()] });
+    renderPage();
+    const select = await screen.findByLabelText('Session');
+    await waitFor(() => expect(select.value).toBe(SESSION_ID));
+    await waitFor(() => expect(paperSessions.events).toHaveBeenCalledWith(SESSION_ID, 0));
+    expect(toggleFor('Start a new session').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('prefers a PAUSED session over a STOPPED one', async () => {
+    paperSessions.list.mockResolvedValue({
+      sessions: [
+        sessionRow({ id: 'sess-stopped', session_state: 'STOPPED', created_at: '2026-02-01T00:00:00.000Z' }),
+        sessionRow({ session_state: 'PAUSED' }),
+      ],
+    });
+    renderPage();
+    const select = await screen.findByLabelText('Session');
+    await waitFor(() => expect(select.value).toBe(SESSION_ID));
+  });
+
+  it('opens on no session when every session is stopped', async () => {
+    renderPage();
+    const select = await screen.findByLabelText('Session');
+    await act(async () => {});
+    expect(select.value).toBe('');
+    expect(paperSessions.get).not.toHaveBeenCalled();
+  });
+
+  it('does not re-select after the trader clears the picker', async () => {
+    paperSessions.list.mockResolvedValue({ sessions: [sessionRow()] });
+    renderPage();
+    const select = await screen.findByLabelText('Session');
+    await waitFor(() => expect(select.value).toBe(SESSION_ID));
+    await act(async () => {
+      fireEvent.change(select, { target: { value: '' } });
+    });
+    await act(async () => {});
+    expect(select.value).toBe('');
   });
 });
