@@ -631,6 +631,13 @@ UNREAD_TRANSPORT_SITES = {
         "site. The route is real: `POST /api/auth/ws-ticket` in `backend_app/routers/"
         "auth.py`, confirmed by direct read during task 8.2's implementation."
     ),
+    "algo22-terminal/src/supabase.js|fetch": (
+        "AUTH-TIMEOUT-01's `fetchWithAuthTimeout`, passed to supabase-js as its `global.fetch`. "
+        "It forwards whatever URL the Supabase client builds (`<project>.supabase.co/auth/v1/"
+        "...`, `/rest/v1/...`, `/storage/v1/...`) and only adds a deadline to Auth calls. "
+        "None of those addresses is a FastAPI route, so there is nothing in this sweep's "
+        "OpenAPI schema for it to resolve against."
+    ),
 }
 
 # Floors on how much the sweep must still be reading. Floors rather than equalities:

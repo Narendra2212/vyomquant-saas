@@ -483,6 +483,155 @@ jobs:
           echo "Verified $COUNT artifact(s) on ${{ matrix.label }} against version $VERSION."
           exit "$STATUS"
 
+      # ── Launch smoke test ──────────────────────────────────────────────────────
+      # DESKTOP-SMOKE-01. Until this step the workflow proved only that each platform
+      # COMPILES. A build can do that and still crash at start-up (a missing webview
+      # runtime, a bad window config, a panic in setup). This launches the binary the
+      # bundler packaged, on the real OS, and fails the job if it is not still running
+      # after 30 seconds. A screenshot of the screen is taken while it runs and uploaded
+      # as `desktop-smoke-<os>`, so what the window actually rendered can be inspected,
+      # not assumed. The screenshot is evidence, not a gate; the liveness check is the gate.
+      - name: Install Linux smoke-test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y xvfb imagemagick xdotool x11-utils tesseract-ocr
+
+      - name: Launch smoke test
+        shell: bash
+        env:
+          # WebKitGTK under Xvfb has no GPU; without these it can abort on a GL context.
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          case "${{ runner.os }}" in
+            Linux)
+              BIN=algo22-terminal/src-tauri/target/release/algo22-terminal
+              ;;
+            macOS)
+              BIN=$(find "${{ matrix.bundle_dir }}/macos" -path '*.app/Contents/MacOS/*' -type f | head -n 1)
+              ;;
+            Windows)
+              BIN=algo22-terminal/src-tauri/target/release/algo22-terminal.exe
+              ;;
+          esac
+          if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
+            echo "FAIL: no launchable binary found (looked for '$BIN')."
+            exit 1
+          fi
+          echo "Launching $BIN"
+
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            Xvfb :99 -screen 0 1440x900x24 >/dev/null 2>&1 &
+            export DISPLAY=:99
+            sleep 2
+          fi
+
+          "$BIN" > smoke/app.log 2>&1 &
+          PID=$!
+          sleep 30
+
+          ALIVE=1
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            tasklist //FI "IMAGENAME eq algo22-terminal.exe" | grep -qi algo22-terminal || ALIVE=0
+          else
+            kill -0 "$PID" 2>/dev/null || ALIVE=0
+          fi
+
+          case "${{ runner.os }}" in
+            Linux)   import -window root smoke/screen.png || true ;;
+            macOS)   screencapture -x smoke/screen.png || true ;;
+            Windows) powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; \$g=[System.Drawing.Graphics]::FromImage(\$i); \$g.CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('smoke\\screen.png')" || true ;;
+          esac
+
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            taskkill //F //IM algo22-terminal.exe >/dev/null 2>&1 || true
+          else
+            kill "$PID" 2>/dev/null || true
+          fi
+
+          echo "--- app output ---"
+          cat smoke/app.log || true
+          if [ "$ALIVE" -ne 1 ]; then
+            echo "FAIL: the app exited within 30 seconds of launch on ${{ matrix.label }}."
+            exit 1
+          fi
+          echo "OK:   the app launched and was still running after 30 seconds on ${{ matrix.label }}."
+
+      # DESKTOP-SMOKE-02. Linux only, because Xvfb + xdotool can drive a window headlessly on
+      # a hosted runner; Windows and macOS runners have no equivalent without extra tooling.
+      # 1. The window must actually DRAW. The first 0.1.5 run captured a black screen 30 s
+      #    after launch -- the process was alive, which the step above accepts, but liveness
+      #    alone cannot tell a rendered app from an empty window.
+      # 2. A sign-in with a nonexistent [QA-CERT] address must come back with the app's
+      #    "Invalid email or password". That message can only be produced by Supabase
+      #    answering, so it proves the PACKAGED app reaches the live auth service: the
+      #    webview's CSP, TLS and network path all work, not just the binary.
+      - name: Linux render and sign-in round trip
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          DISPLAY: ':98'
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          Xvfb :98 -screen 0 1440x900x24 >/dev/null 2>&1 &
+          sleep 2
+          algo22-terminal/src-tauri/target/release/algo22-terminal > smoke/e2e.log 2>&1 &
+          PID=$!
+
+          WID=""; RENDERED=0
+          for i in $(seq 1 45); do
+            sleep 2
+            WID=$(xdotool search --class algo22-terminal 2>/dev/null | while read -r w; do
+                    xwininfo -id "$w" | grep -q 'Width: 1280' && echo "$w"; done | head -n 1) || true
+            [ -n "$WID" ] || continue
+            # A window that exists but is not drawn yet makes `import` fail with "unable to read
+            # X window image"; under -e that ended the step. Not ready yet means try again.
+            import -window "$WID" smoke/linux-window.png 2>/dev/null || continue
+            # Variation, not brightness: a blank window is uniform whether it is black or
+            # white (standard deviation 0); the rendered sign-in page measures about 0.077.
+            SD=$(identify -format '%[fx:standard_deviation]' smoke/linux-window.png)
+            if awk "BEGIN{exit !($SD > 0.03)}"; then RENDERED=1; break; fi
+          done
+          if [ "$RENDERED" -ne 1 ]; then
+            echo "FAIL: the window never rendered within 90 seconds."
+            cat smoke/e2e.log; kill "$PID" || true; exit 1
+          fi
+          echo "OK:   the window rendered after $((i * 2)) seconds."
+
+          xdotool mousemove --window "$WID" 640 260 click 1; sleep 0.5
+          xdotool type --delay 15 'qa-cert-desktop-smoke@example.com'
+          xdotool mousemove --window "$WID" 640 336 click 1; sleep 0.3
+          xdotool type --delay 15 'QA-CERT-not-a-real-password-1'
+          xdotool key Return
+
+          FOUND=0
+          for i in $(seq 1 20); do
+            sleep 3
+            import -window "$WID" smoke/linux-signin.png 2>/dev/null || continue
+            tesseract smoke/linux-signin.png smoke/linux-signin >/dev/null 2>&1 || true
+            if grep -qi 'invalid email or password' smoke/linux-signin.txt; then FOUND=1; break; fi
+          done
+          kill "$PID" 2>/dev/null || true
+          if [ "$FOUND" -ne 1 ]; then
+            echo "FAIL: no 'Invalid email or password' after submitting a nonexistent account."
+            echo "--- what the screen said ---"; cat smoke/linux-signin.txt || true
+            exit 1
+          fi
+          echo "OK:   the packaged app reached Supabase and showed the wrong-password message."
+
+      - name: Upload smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-smoke-${{ runner.os }}-${{ github.sha }}
+          path: smoke/
+          if-no-files-found: ignore
+          retention-days: 14
+
       # ── Upload ─────────────────────────────────────────────────────────────────
       # No `if: always()`. A failed or unverified build uploads nothing, so an artifact's
       # existence in the Actions run is itself evidence that the verification above
