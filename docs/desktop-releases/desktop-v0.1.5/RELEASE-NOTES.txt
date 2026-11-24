@@ -1,0 +1,110 @@
+VyomQuant Terminal 0.1.5 - desktop (Windows / macOS / Linux, unsigned)
+======================================================================
+
+Published by Aerora Dynamics Private Limited.
+Recommended update for everyone on 0.1.4.
+
+
+WHAT 0.1.5 BRINGS TO THE DESKTOP APP
+------------------------------------
+The desktop app packages the web application when it is built, so 0.1.5 carries
+every change made to the web app since 0.1.4:
+
+  * New plan allowances. Live strategies, paper strategies, backtests,
+    optimization runs and ML training runs per plan were reset so every paid
+    plan is sustainable at full use. The pricing page and the billing page
+    show the figures; the server enforces them.
+  * Simpler Paper Trading and Live Trading pages.
+  * Emergency Halt works end to end, and the halt state is shown correctly.
+  * A "Page not found" screen for an unknown address, instead of a silent
+    redirect to the home page.
+  * Clearer timestamps and fixes for content hidden under the header when the
+    window is zoomed in.
+  * Sign-in no longer waits forever when the network cannot reach VyomQuant.
+    After 30 seconds it says "Could not reach VyomQuant. Check your internet
+    connection and try again." instead of spinning on "Authenticating...".
+
+
+HOW THIS BUILD WAS TESTED
+-------------------------
+Each installer below was built and then LAUNCHED on its own operating system:
+
+  Windows   the packaged app started and was still running 30 seconds later,
+            showing the sign-in screen.
+  macOS     the same, on Apple silicon, from the universal app bundle.
+  Linux     the same under a virtual display; then the window was confirmed to
+            have drawn, a sign-in with a nonexistent test account was submitted,
+            and the screen was read back: "Invalid email or password". That
+            message only appears when the live sign-in service answers, so it
+            proves the packaged app reaches it.
+
+Signing in with a real account, and trading, were not automated.
+
+
+KNOWN ADVISORY, UNCHANGED FROM 0.1.4
+------------------------------------
+glib 0.18.5 is affected by RUSTSEC-2024-0429 (fixed upstream in glib 0.20.0).
+It is part of the gtk-rs 0.18 / webkit2gtk 2.0.2 Linux webview stack Tauri 2 is
+built on and cannot move until upstream does. Linux builds only; the defect is
+in an API this application never calls.
+
+
+THESE BUILDS ARE UNSIGNED, AND THE macOS DISK IMAGE IS UNNOTARIZED
+------------------------------------------------------------------
+No Authenticode certificate and no Apple Developer ID is configured for this
+project, so your operating system will warn about or refuse the first launch.
+
+  Windows        SmartScreen says "Windows protected your PC".
+                 Choose More info, then Run anyway.
+
+  macOS          Gatekeeper refuses with "cannot be opened because the
+                 developer cannot be verified". Right-click the app, choose
+                 Open, then Open again.
+
+  Linux AppImage chmod +x VyomQuant_0.1.5_amd64.AppImage
+
+  Debian/Ubuntu  sudo apt install ./VyomQuant_0.1.5_amd64.deb
+
+
+DOWNLOADS
+---------
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant_0.1.5_x64-setup.exe
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant_0.1.5_x64_en-US.msi
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant_0.1.5_universal.dmg
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant_0.1.5_amd64.AppImage
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant_0.1.5_amd64.deb
+  https://www.vyomquant.in/downloads/desktop-v0.1.5/VyomQuant-0.1.5-1.x86_64.rpm
+
+The .msi and .rpm are published for people who need them; the download page
+offers the four primary formats.
+
+
+SHA-256
+-------
+5dd611809e4c682a1c735b8eb7ad44f390f865b4209e70a2928178e7f4d9d49d  VyomQuant_0.1.5_amd64.AppImage
+e490e85c360df7ba5d11621c27609d6b26533475bcaaa83ae4821adabe0dcdfc  VyomQuant_0.1.5_amd64.deb
+5e5b009626e433d8352168b39d9f432fad692b174327afafa5576490ec1fdf18  VyomQuant_0.1.5_universal.dmg
+b410368e89ce77913d2e043492e1236241f417218eaba4bb04e4abdb8f382fcd  VyomQuant_0.1.5_x64_en-US.msi
+0022ea4f99b44dd3730024e209d84740731499ae5f29ead1225f0309975a6967  VyomQuant_0.1.5_x64-setup.exe
+3ac1c31a98a77483fd5cf34d9634a7d008252a87ec97589c368ae887ec900c96  VyomQuant-0.1.5-1.x86_64.rpm
+
+Verify with:
+  shasum -a 256 <file>                      (macOS / Linux)
+  Get-FileHash <file> -Algorithm SHA256     (Windows PowerShell)
+
+
+PROVENANCE
+----------
+Built from commit 7f30c35122e921db0ed90f43e705b0b439f3d308 by run 45462618156
+of the "07 Desktop Build (native, unsigned)" workflow, on windows-latest,
+macos-latest and ubuntu-22.04 runners. The build enforced the committed
+Cargo.lock with `--locked`, so the dependency versions compiled in are the ones
+that file pins.
+
+Every file passed the build's own checks before upload: a 1 MiB floor, the
+version 0.1.5 in every filename, and the desktop API origin present in the
+frontend bundle. The digests above were computed from the artifacts of that
+run.
+
+Rust builds are not bit-reproducible: these digests belong to run 45462618156
+specifically, not to the source commit in general.

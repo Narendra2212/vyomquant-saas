@@ -54,6 +54,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import threading as _threading
 import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -301,6 +302,73 @@ __all__ = [
 # concurrency test can drive two genuinely independent connections.
 
 
+# ── DB-LOAD-02: one claim-store connection per process, not one per call ─────────────
+#
+# Every heartbeat (each running bot, every 15 s), claim, release and liveness check used
+# to `psycopg2.connect` and close again. Through Supabase's pooler each new client
+# connection runs `pgbouncer.get_auth`, measured at ~1 s of database time per call on
+# production (199 calls in the 20 minutes after the 18:23 UTC restart, 2026-11-24), on an
+# instance already out of memory. The connection is now kept and reused. A call that finds
+# it dead (database restarted, pooler recycled it) discards it and retries ONCE on a fresh
+# connection, so a restart costs nothing more than the old connect-per-call did.
+
+_CLAIM_CONN_LOCK = _threading.Lock()
+_CLAIM_CONN: dict = {"dsn": None, "conn": None}
+
+
+class _ClaimStoreConnectError(Exception):
+    """The claim store could not be connected to (as opposed to a statement failing)."""
+
+
+def _discard_claim_conn() -> None:
+    conn = _CLAIM_CONN.get("conn")
+    _CLAIM_CONN.update(dsn=None, conn=None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _fresh_claim_conn(dsn: str) -> Any:
+    import psycopg2
+
+    try:
+        conn = psycopg2.connect(dsn)
+    except Exception as exc:  # noqa: BLE001
+        raise _ClaimStoreConnectError(str(exc)) from exc
+    conn.autocommit = True
+    _CLAIM_CONN.update(dsn=dsn, conn=conn)
+    return conn
+
+
+def _with_claim_cursor(dsn: str, fn):
+    """Run ``fn(cursor)`` on this process's claim-store connection.
+
+    Raises :class:`_ClaimStoreConnectError` when no connection can be made, and whatever
+    ``fn`` raised when the statement itself fails on a fresh connection.
+    """
+    with _CLAIM_CONN_LOCK:
+        conn = _CLAIM_CONN.get("conn")
+        reused = conn is not None and _CLAIM_CONN.get("dsn") == dsn and not conn.closed
+        if not reused:
+            _discard_claim_conn()
+            conn = _fresh_claim_conn(dsn)
+        try:
+            return fn(conn.cursor())
+        except Exception:
+            _discard_claim_conn()
+            if not reused:
+                raise
+        # The kept connection had died since its last use. One retry, on a new one.
+        conn = _fresh_claim_conn(dsn)
+        try:
+            return fn(conn.cursor())
+        except Exception:
+            _discard_claim_conn()
+            raise
+
+
 def _claim_store_dsn() -> Optional[str]:
     """The PostgreSQL DSN for the claim store, or ``None`` if there isn't one.
 
@@ -331,14 +399,11 @@ def claim_is_live(user_id: str, symbol: str) -> Optional[bool]:
     if dsn is None:
         return False if local_state_is_acceptable() else None
     try:
-        import psycopg2
+        import psycopg2  # noqa: F401 - availability check; the connection is shared
     except Exception:  # noqa: BLE001
         return None
-    conn = None
-    try:
-        conn = psycopg2.connect(dsn)
-        conn.autocommit = True
-        cur = conn.cursor()
+
+    def _live(cur):
         cur.execute(
             "SELECT 1 FROM bot_ownership_claims WHERE user_id = %s AND symbol = %s "
             "AND released_at IS NULL "
@@ -346,16 +411,13 @@ def claim_is_live(user_id: str, symbol: str) -> Optional[bool]:
             (str(user_id), str(symbol), int(effective_stale_seconds())),
         )
         return cur.fetchone() is not None
+
+    try:
+        return _with_claim_cursor(dsn, _live)
     except Exception as exc:  # noqa: BLE001
         logger.warning("WORK-03: claim store unreadable while checking %s/%s: %s",
                        user_id, symbol, exc)
         return None
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:  # noqa: BLE001
-                pass
 
 
 def claim_bot(user_id: str, symbol: str) -> BotClaim:
@@ -406,28 +468,19 @@ def claim_bot(user_id: str, symbol: str) -> BotClaim:
         return BotClaim(str(user_id), str(symbol), "", worker, STORE_UNAVAILABLE)
 
     try:
-        import psycopg2
+        import psycopg2  # noqa: F401 - availability check; the connection is shared
     except Exception as exc:  # noqa: BLE001
         logger.error("WORK-03: psycopg2 unavailable (%s); refusing to start.", exc)
         return BotClaim(str(user_id), str(symbol), "", worker, STORE_UNAVAILABLE)
 
-    conn = None
     try:
-        conn = psycopg2.connect(dsn)
-        conn.autocommit = True
-        return acquire(conn.cursor(), user_id, symbol, worker)
+        return _with_claim_cursor(dsn, lambda cur: acquire(cur, user_id, symbol, worker))
     except Exception as exc:  # noqa: BLE001
         logger.error(
             "WORK-03: could not reach the claim store (%s); refusing to start %s/%s.",
             exc, user_id, symbol,
         )
         return BotClaim(str(user_id), str(symbol), "", worker, STORE_UNAVAILABLE)
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
 
 
 def release_bot(claim: Optional[BotClaim]) -> bool:
@@ -447,13 +500,7 @@ def release_bot(claim: Optional[BotClaim]) -> bool:
         return False
 
     try:
-        import psycopg2
-        conn = psycopg2.connect(dsn)
-        conn.autocommit = True
-        try:
-            return release(conn.cursor(), claim)
-        finally:
-            conn.close()
+        return _with_claim_cursor(dsn, lambda cur: release(cur, claim))
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "WORK-03: could not release the claim on %s/%s (%s); it will become "
@@ -496,15 +543,7 @@ def heartbeat_bot(claim: Optional[BotClaim]) -> bool:
     if dsn is None:
         raise ClaimStoreUnavailable("no PostgreSQL claim store is configured")
 
-    try:
-        import psycopg2
-        conn = psycopg2.connect(dsn)
-    except Exception as exc:  # noqa: BLE001
-        raise ClaimStoreUnavailable(f"could not connect: {exc}") from exc
-
-    try:
-        conn.autocommit = True
-        cursor = conn.cursor()
+    def _beat(cursor):
         cursor.execute(_HEARTBEAT_SQL, {
             "user_id": claim.user_id, "symbol": claim.symbol,
             "token": claim.owner_token,
@@ -512,13 +551,13 @@ def heartbeat_bot(claim: Optional[BotClaim]) -> bool:
         # A zero-row UPDATE does not raise, so reaching here means the statement ran and
         # the row count is a real answer about ownership.
         return cursor.fetchone() is not None
+
+    try:
+        return _with_claim_cursor(dsn, _beat)
+    except _ClaimStoreConnectError as exc:
+        raise ClaimStoreUnavailable(f"could not connect: {exc}") from exc
     except Exception as exc:  # noqa: BLE001
         raise ClaimStoreUnavailable(f"heartbeat failed: {exc}") from exc
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
 
 
 __all__ += ["claim_bot", "release_bot", "heartbeat_bot", "ClaimStoreUnavailable"]
