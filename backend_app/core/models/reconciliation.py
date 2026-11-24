@@ -118,7 +118,8 @@ class ReconciliationMismatchModel(Base):
     tenant_id = Column(PG_UUID(as_uuid=True), nullable=False, index=True)
 
     # Execution context
-    execution_id = Column(String, nullable=False, index=True)
+    # DB-LOAD-03: indexed by `idx_rmm_execution_id` below, not by `index=True`.
+    execution_id = Column(String, nullable=False)
     order_id = Column(String, nullable=True, index=True)
     symbol = Column(String, nullable=False)
     side = Column(String, nullable=False)

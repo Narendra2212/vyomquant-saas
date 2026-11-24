@@ -454,7 +454,9 @@ class ExecutionRecordModel(Base):
     tenant_id = Column(PG_UUID(as_uuid=True), nullable=False, index=True)
     
     # Relationships
-    task_id = Column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    # DB-LOAD-03: no `index=True` -- `idx_execution_records_task_id` below is the index;
+    # both produced byte-identical indexes (Supabase advisor: duplicate_index).
+    task_id = Column(PG_UUID(as_uuid=True), nullable=True)
     strategy_id = Column(String, nullable=False)
     
     # Execution details (STEP 3.2: size, price added)
@@ -478,7 +480,8 @@ class ExecutionRecordModel(Base):
     #     VENUE_NUMERIC_ID = REJECTED / VENUE_STRING_ID = REJECTED /
     #     EXISTING_ORDERS_ID = ACCEPTED / EXECUTION_RECORDS_WITH_ORDER_ID = 0
     # Two identifiers were conflated into one column; they are now separate.
-    order_id = Column(String, nullable=True, index=True)  # THIS platform's order (FK -> orders.id)
+    # DB-LOAD-03: indexed by `idx_execution_records_order_id` below, not by `index=True`.
+    order_id = Column(String, nullable=True)  # THIS platform's order (FK -> orders.id)
     venue_order_id = Column(String, nullable=True, index=True)  # the EXCHANGE's id; no FK
     filled_size = Column(String, nullable=True)  # Amount filled so far
     avg_price = Column(String, nullable=True)    # Average fill price

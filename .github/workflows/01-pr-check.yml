@@ -817,6 +817,7 @@ jobs:
                  tests/test_trade01_concurrent_exposure_postgres.py \
                  tests/test_trade07_stale_execution_recovery_postgres.py \
                  tests/test_work03_bot_ownership_claims_postgres.py \
+                 tests/test_db_load02_claim_store_reuses_one_connection.py \
                  -v --tb=short
 
       # The two gates that must pass before either production verifier is pointed at a
