@@ -627,11 +627,14 @@ describe('nav-contract: the route table', () => {
     expect(APP_ROUTES).toContain('/app/2fa');
   });
 
-  it('exempts /app and /app/* from reachability only because they redirect', () => {
+  it('exempts /app and /app/* from reachability only because one redirects and one is the 404', () => {
     // Read out of the source rather than assumed. A redirect has no page for the
-    // sidebar to highlight; a page would.
+    // sidebar to highlight; a page would — except the catch-all's 404 (NOT-FOUND-01),
+    // which by definition is not a destination anyone navigates TO.
     expect(ROUTE_SOURCE).toMatch(/path="\/app"\s+element=\{<Navigate\b/);
-    expect(ROUTE_SOURCE).toMatch(/path="\/app\/\*"\s+element=\{<Navigate\b/);
+    expect(ROUTE_SOURCE).toMatch(
+      /path="\/app\/\*"\s+element=\{(?:<Navigate\b|<Suspense[^>]*><NotFound variant="app")/,
+    );
   });
 
   it('declares a route for every one of the ten nav destinations', () => {

@@ -57,6 +57,7 @@ import { getAuthRedirectUrl, AUTH_REDIRECT_PATH } from './config';
 // Public routes (lazy)
 const LandingPage    = lazy(() => import('./components/landing/LandingPage'));
 const DownloadPage   = lazy(() => import('./components/download/DownloadPage'));
+const NotFound       = lazy(() => import('./pages/NotFound'));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
 const AdminMarketplaceReview = lazy(() => import('./pages/AdminMarketplaceReview'));
 const LegalPageRoute = lazy(() => import('./components/legal/LegalPage'));
@@ -998,12 +999,15 @@ export default function AppWrapper() {
               <Route path="/app/2fa" element={<Suspense fallback={SHELL_FALLBACK}><TwoFA /></Suspense>} />
               <Route path="/app/support" element={<SupportCenter />} />
               <Route path="/app/notifications" element={<NotificationCenter />} />
-              <Route path="/app/*" element={<Navigate to="/app/dashboard" replace />} />
+              {/* NOT-FOUND-01: an unknown app address says so, inside the shell, instead of
+                  silently landing on the Dashboard. */}
+              <Route path="/app/*" element={<Suspense fallback={SHELL_FALLBACK}><NotFound variant="app" /></Suspense>} />
             </Route>
           </Route>
 
           {/* Global catch-all */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* NOT-FOUND-01: a 404 page instead of a silent redirect to the landing page. */}
+          <Route path="*" element={<Suspense fallback={PUBLIC_FALLBACK}><NotFound /></Suspense>} />
         </Routes>
       </AppStateProvider>
     </ErrorBoundary>
