@@ -272,7 +272,11 @@ let openUnsubscribe;
 let statusUnsubscribe;
 
 const defaultReads = () => {
-  paperSessions.list.mockResolvedValue({ sessions: [sessionRow()] });
+  // Listed as STOPPED so the page opens with no session selected, as these tests expect: the
+  // page now opens on a RUNNING or PAUSED session by itself (see the auto-select tests). Tests
+  // that need the session pick it explicitly through `renderWithSession`, and `get` still
+  // returns it RUNNING.
+  paperSessions.list.mockResolvedValue({ sessions: [sessionRow({ session_state: 'STOPPED' })] });
   paperSessions.get.mockResolvedValue({ session: sessionRow() });
   paperSessions.equity.mockResolvedValue({ equity: [equitySnapshot(0)] });
   paperSessions.metrics.mockResolvedValue({ metrics: null, computed: false });
@@ -686,7 +690,7 @@ describe('PaperTrading — everything the route creates is disposed of on unmoun
     // If the effect's period and this file's constant diverged, one of the two assertions in the
     // previous test would be asserting about a timer nobody created.
     expect(screen.getByTestId('paper-trading-page').textContent).toContain(
-      `re-read every ${SAFETY_POLL_INTERVAL_MS / 1000} seconds`,
+      `refresh every ${SAFETY_POLL_INTERVAL_MS / 1000} seconds`,
     );
   });
 

@@ -391,7 +391,7 @@ import { Accordion } from '../components/ds/Accordion';
 // Task 25.1 part 2. `statusToken` is the ONE state → colour mapping (§4.1, Requirement 1.4):
 // the four tone words below name a group in it rather than a hue. `token` is read directly for
 // everything that is NOT a state — surfaces, rules, the three content greys, radii and spacing.
-import { ENVIRONMENT, statusToken } from '../design/semantic';
+import { statusToken } from '../design/semantic';
 import { token } from '../design/tokens';
 import { alpha } from '../design/alpha';
 import { useAppState } from '../AppState';
@@ -870,35 +870,26 @@ const stackedValueStyle = {
  * result is that this page names no colour of its own, and the page-level badge and the
  * per-figure tag can no longer drift apart in hue, border style or icon.
  */
+/**
+ * The per-figure "Simulated" statement (Requirement 20.6), kept on every figure but QUIET.
+ *
+ * It used to be a dashed, filled, uppercase badge on ~14 cards, under a page banner that already
+ * says the whole page is paper trading, and the repetition drowned the figures it labelled. The
+ * word, the flask glyph and its place in each region are unchanged, so every figure still carries
+ * its own label; only the weight went: muted text, no box, no fill.
+ */
 const SimulatedTag = () => (
   <span
-    className="rounded-sm"
     style={{
       display: 'inline-flex',
       alignItems: 'center',
-      gap: 3,
-      // fontSize: 8 → --text-micro (chip). +25%, and the two pixels it was below the floor are the
-      // only reason it fitted. §2.5's yields, taken in order: `whiteSpace: 'nowrap'` is gone, so at
-      // 19 call sites the tag now breaks between glyph and word instead of widening its container;
-      // the padding moves onto the declared 4px grid; and the glyph follows to 10 below. Nothing
-      // here shrinks to make room and no px size comes back.
+      gap: 4,
       fontSize: token.text.micro,
-      fontFamily: 'monospace',
-      fontWeight: 900,
-      letterSpacing: 1.5,
-      textTransform: 'uppercase',
-      color: ENVIRONMENT.PAPER.fg,
-      backgroundColor: ENVIRONMENT.PAPER.wash,
-      borderWidth: 1,
-      borderStyle: ENVIRONMENT.PAPER.border,
-      borderColor: ENVIRONMENT.PAPER.fg,
-      // Was `'1px 5px'`, off the grid on both axes. `--spacing-1` / `--spacing-2` are the nearest
-      // declared steps and the horizontal 0.5rem is what `ds/TradingEnvironmentBadge`'s own `chip`
-      // variant already spends, so the two treatments of one environment statement agree.
-      padding: `${token.space['1']} ${token.space['2']}`,
+      fontWeight: 500,
+      color: token.content.muted,
     }}
   >
-    <FlaskConical size={10} strokeWidth={2.5} aria-hidden="true" />
+    <FlaskConical size={11} strokeWidth={2} aria-hidden="true" />
     Simulated
   </span>
 );
@@ -1280,7 +1271,7 @@ const PanelBody = ({
   retryLabel = 'Retry',
   errorHeading = 'This read did not complete',
   emptyText = 'Nothing recorded yet.',
-  idleText = 'Select or start a session to populate this panel.',
+  idleText = 'Pick or start a session to see this.',
   disabledReason = null,
   feedState = null,
   feedNote = null,
@@ -1378,8 +1369,8 @@ const PanelBody = ({
       >
         {message || 'The read failed and no figure is shown in its place.'}{' '}
         {onRetry
-          ? 'Retry it below. Nothing stale and nothing zero is standing in for the value.'
-          : 'This panel offers no retry of its own — use Refresh at the top of the page.'}
+          ? 'Try again below.'
+          : 'Use Refresh at the top of the page to try again.'}
       </PanelNotice>
     );
   }
@@ -1657,6 +1648,21 @@ function useObservedWidth(ref) {
 // THE PAGE
 // ═══════════════════════════════════════════════════════════════════════════
 
+/**
+ * The session to open the page on: the newest RUNNING one, else the newest PAUSED one, else none.
+ * A stopped session is history, so the page does not open on it by itself.
+ */
+export function pickActiveSession(sessions) {
+  if (!Array.isArray(sessions)) return null;
+  const newestFirst = [...sessions].sort((a, b) =>
+    String(b?.created_at ?? '').localeCompare(String(a?.created_at ?? '')));
+  for (const state of ['RUNNING', 'PAUSED']) {
+    const hit = newestFirst.find((row) => row?.session_state === state && row?.id);
+    if (hit) return hit.id;
+  }
+  return null;
+}
+
 export default function PaperTrading() {
   const appState = useAppState();
   // The existing state manager's density switch. Used for the extra envelope columns on the
@@ -1681,6 +1687,7 @@ export default function PaperTrading() {
   const [reads, setReads] = useState(initialReads);
 
   const [sessionId, setSessionId] = useState(null);
+  const autoSelected = useRef(false);
   const [busy, setBusy] = useState(null);
   const [stopReport, setStopReport] = useState(null);
   const [resetReport, setResetReport] = useState(null);
@@ -1803,6 +1810,13 @@ export default function PaperTrading() {
       const data = await api.paper.sessions.list();
       if (!mounted.current) return;
       setSessionList({ status: 'ready', data, error: null, failure: null });
+      // A returning trader opens on the session they are running, not on an empty picker.
+      // Once only: after that the picker is theirs, including choosing no session at all.
+      if (!autoSelected.current) {
+        autoSelected.current = true;
+        const active = pickActiveSession(data?.sessions);
+        if (active) setSessionId((current) => current ?? active);
+      }
     } catch (err) {
       if (!mounted.current) return;
       setSessionList({
@@ -2912,7 +2926,7 @@ export default function PaperTrading() {
       <PageHeader
         className="mb-4"
         title="Paper Trading"
-        subtitle="Produced by the paper simulator against validated market data"
+        subtitle="Practise your strategies with simulated money on live market prices"
         actions={(
           <>
           {/* The reconnecting indicator (Requirement 20.5's last clause). Rendered from
@@ -3081,12 +3095,12 @@ export default function PaperTrading() {
             `CREATED` session admits none of them, and that is what `disabled` reports — a
             control genuinely unavailable in the state the server reported, named rather than silently greyed out. */}
         <div style={{ marginTop: token.space['3'], borderTop: `1px solid ${token.line.default}`, paddingTop: token.space['3'] }}>
-          <span style={labelStyle}>What you can do now</span>
+          <span style={labelStyle}>Controls</span>
           <PanelBody
             state={operationsState}
             {...failureProps('session')}
             onRetry={() => runRead('session', sessionId)}
-            idleText="Select or start a session to operate on it."
+            idleText="Pick or start a session to control it."
             disabledReason={`This session is ${sessionState || 'in an unreported state'}, which admits none of pause, resume, stop or reset. Start a new session below, or select one that is running, paused or stopped.`}
           >
             {/* Task 32.5: the four buttons wrap in the wide layout and become one full-width
@@ -3556,7 +3570,7 @@ export default function PaperTrading() {
               </div>
               <div style={{ color: token.content.secondary, fontSize: token.text.body }}>
                 {/* fontSize: 9 → --text-body (sentence). */}
-                Recorded capital{' '}
+                Starting capital{' '}
                 <span style={{ color: token.content.primary }}>
                   {formatMinorUnits(session?.initial_capital_minor, sessionCurrency) ?? NOT_REPORTED} {sessionCurrency}
                 </span>
@@ -3579,7 +3593,7 @@ export default function PaperTrading() {
           feedState={feedState || null}
           feedNote={feedCopy?.note ?? null}
           value={latestTick ? formatPrice(latestTick.close) : null}
-          absent="No validated market event yet"
+          absent="Waiting for the first price"
           unit={latestTick?.symbol ?? undefined}
           lastPriceAt={latestTick?.at ?? lastPriceAt}
           hint={
@@ -3688,8 +3702,8 @@ export default function PaperTrading() {
           lastPriceAt={lastPriceAt}
           hint={
             latestSnapshot
-              ? `Snapshot ${formatInstant(latestSnapshot.taken_at) || NOT_REPORTED} · cause ${latestSnapshot.cause ?? NOT_REPORTED}`
-              : 'Persisted equity snapshots are the only source for this figure.'
+              ? `Updated ${formatInstant(latestSnapshot.taken_at) || NOT_REPORTED}`
+              : 'Shown once the session records its first account value.'
           }
         />
         <Figure
@@ -3716,7 +3730,10 @@ export default function PaperTrading() {
           // every track at `100%`, so no breakpoint gains an overflow. Yields 1 and 2 were not
           // available here: nothing on that element declared `nowrap`, and the panel’s padding is
           // already `space['4']`.
-          gridTemplateColumns: gridColumns(220),
+          //
+          // 220 → 300: six figures at 220 laid out five-and-one on a desktop width, which left
+          // "Closed trade count" alone on its own row. 300 gives two even rows of three there.
+          gridTemplateColumns: gridColumns(300),
           gap: token.space['3'],
           marginBottom: token.space['3'],
           minWidth: 0,
@@ -3734,7 +3751,7 @@ export default function PaperTrading() {
           lastPriceAt={lastPriceAt}
           hint={
             latestSnapshot
-              ? `Locked ${formatMoneyDecimal(latestSnapshot.locked_balance, sessionCurrency) ?? NOT_REPORTED} · position value ${formatMoneyDecimal(latestSnapshot.position_market_value, sessionCurrency) ?? NOT_REPORTED}`
+              ? `In open positions ${formatMoneyDecimal(latestSnapshot.position_market_value, sessionCurrency) ?? NOT_REPORTED} · held for open orders ${formatMoneyDecimal(latestSnapshot.locked_balance, sessionCurrency) ?? NOT_REPORTED}`
               : null
           }
         />
@@ -3747,7 +3764,7 @@ export default function PaperTrading() {
           value={metricsComputed ? formatMoneyDecimal(metricsRow?.unrealized_pnl, sessionCurrency) : null}
           stale={equityStale}
           lastPriceAt={lastPriceAt}
-          absentHint="From open quantity at the latest validated price."
+          absentHint="Profit or loss on positions still open."
         />
         <Figure
           label={`Realized PnL (${sessionCurrency})`}
@@ -3756,7 +3773,7 @@ export default function PaperTrading() {
           {...figureFailure('metrics')}
           onRetry={() => runRead('metrics', sessionId)}
           value={metricsComputed ? formatMoneyDecimal(metricsRow?.realized_pnl, sessionCurrency) : null}
-          absentHint="From closed quantity at recorded fill prices."
+          absentHint="Profit or loss on closed trades."
         />
         <Figure
           label={`Max drawdown (${sessionCurrency})`}
@@ -3767,8 +3784,8 @@ export default function PaperTrading() {
           value={metricsComputed ? formatMoneyDecimal(metricsRow?.max_drawdown_amount, sessionCurrency) : null}
           hint={
             metricsComputed
-              ? `Of peak equity: ${formatFractionAsPercent(metricsRow?.max_drawdown_fraction) ?? NOT_COMPUTED}`
-              : 'Computed from the persisted equity snapshots; zero while fewer than two exist.'
+              ? `${formatFractionAsPercent(metricsRow?.max_drawdown_fraction) ?? NOT_COMPUTED} below the peak`
+              : 'The largest fall from a high point. Needs at least two account readings.'
           }
         />
         <Figure
@@ -3778,7 +3795,7 @@ export default function PaperTrading() {
           {...figureFailure('metrics')}
           onRetry={() => runRead('metrics', sessionId)}
           value={metricsComputed ? formatFractionAsPercent(metricsRow?.win_rate) : null}
-          absentHint="Absent — not zero — while no trade has closed."
+          absentHint="Shown once a trade has closed."
         />
         <Figure
           label="Closed trade count"
@@ -3802,7 +3819,7 @@ export default function PaperTrading() {
           }
           hint={
             metricsComputed && metricsRow?.closed_trade_count !== null && metricsRow?.closed_trade_count !== undefined
-              ? 'From the computed metrics row.'
+              ? null
               : 'From the closed round-trip read.'
           }
         />
@@ -3858,7 +3875,7 @@ export default function PaperTrading() {
         <SectionHeader
           level={3}
           title="Equity curve"
-          subtitle="Drawn from the persisted equity snapshots — a reconnect or a remount redraws the same curve"
+          subtitle="Your simulated account value over time"
           right={<SimulatedTag />}
         />
         <PanelBody
@@ -3935,7 +3952,7 @@ export default function PaperTrading() {
                 two arms used — the one that also says why it matters — so the multi-series arm
                 gained the "why" clause it never had and neither arm lost anything. */}
             {equityView.seriesIndices.length > 1
-              ? `Series ${equityView.seriesIndices.join(', ')} — a reset begins a new series and the dashed lines mark the boundaries.`
+              ? 'Dashed lines mark where the session was reset.'
               : ''}
             {equityPointsDropped > 0
               ? `${equityView.seriesIndices.length > 1 ? ' ' : ''}The plot is bounded to the most recent ${formatCount(MAX_CHART_POINTS_PER_SERIES)} points; ${formatCount(equityPointsDropped)} older snapshot(s) are read but not drawn. The figures above come from the latest snapshot, which the bound cannot reach.`
@@ -3974,7 +3991,7 @@ export default function PaperTrading() {
                   <SectionHeader
                     level={3}
                     title={`Open positions (${formatCount(positions.length) ?? '0'})`}
-                    subtitle="Direction is an explicit side; a size is never negative"
+                    subtitle="What the session holds right now"
                     right={<SimulatedTag />}
                   />
                   <PanelBody
@@ -3995,8 +4012,8 @@ export default function PaperTrading() {
                         `production-launch-hardening` required this page to make about its own
                         honesty. It grows; it is not shortened. */}
                     <div style={{ color: token.content.muted, fontSize: token.text.body, marginTop: 6 }}>
-                      A current price, an unrealized figure or a priced-at instant that the server did not
-                      report reads “{NOT_REPORTED}” — no price is carried forward and none is synthesised.
+                      “{NOT_REPORTED}” means no price has arrived for it yet. An old or estimated price is never
+                      shown in its place.
                     </div>
                   </PanelBody>
                 </Card>
@@ -4006,7 +4023,7 @@ export default function PaperTrading() {
                   <SectionHeader
                     level={3}
                     title={`Open orders (${formatCount(openOrders.length) ?? '0'})`}
-                    subtitle={`Non-terminal order states out of ${formatCount(allOrders.length) ?? '0'} order(s) recorded for this session`}
+                    subtitle={`Waiting to fill — ${formatCount(allOrders.length) ?? '0'} order(s) placed in this session`}
                     right={<SimulatedTag />}
                   />
                   <PanelBody
@@ -4025,7 +4042,7 @@ export default function PaperTrading() {
                     {/* fontSize: 9 → --text-body (sentence). It ends in a full stop and it is the
                         page's one statement that no fee on this table is a float. */}
                     <div style={{ color: token.content.muted, fontSize: token.text.body, marginTop: 6 }}>
-                      Fees are the integer Minor_Units the order recorded, decimal-shifted for display only.
+                      Fees are shown exactly as recorded, with no rounding.
                     </div>
                   </PanelBody>
                 </Card>
@@ -4035,7 +4052,7 @@ export default function PaperTrading() {
                   <SectionHeader
                     level={3}
                     title={`Completed trades (${formatCount(trades.length) ?? '0'})`}
-                    subtitle="Closed round-trips — the set the win rate is computed over"
+                    subtitle="Trades that opened and closed — the win rate counts these"
                     right={<SimulatedTag />}
                   />
                   <PanelBody
@@ -4071,7 +4088,7 @@ export default function PaperTrading() {
             `min-width: auto` floors the track at the item's min-content width, and a chart inside
             it would then keep the track — and the page — wider than the viewport. */}
         <Card style={{ background: token.surface.raised, borderColor: token.line.default, minWidth: 0 }}>
-          <SectionHeader level={3} title="Profit and loss" subtitle="From the session's recorded paper_pnl_updated events" right={<SimulatedTag />} />
+          <SectionHeader level={3} title="Profit and loss" subtitle="Profit and loss through the session" right={<SimulatedTag />} />
           <PanelBody
             state={panelState('events', pnlChart.length === 0)}
             {...failureProps('events')}
@@ -4114,7 +4131,7 @@ export default function PaperTrading() {
         </Card>
 
         <Card style={{ background: token.surface.raised, borderColor: token.line.default, minWidth: 0 }}>
-          <SectionHeader level={3} title="Drawdown" subtitle="From the session's recorded paper_drawdown_updated events" right={<SimulatedTag />} />
+          <SectionHeader level={3} title="Drawdown" subtitle="How far the account fell from its high point" right={<SimulatedTag />} />
           <PanelBody
             state={panelState('events', drawdownChart.length === 0)}
             {...failureProps('events')}
@@ -4158,7 +4175,7 @@ export default function PaperTrading() {
         <SectionHeader
           level={3}
           title="Price series and trade markers"
-          subtitle="Validated candles from the recorded market_tick events; markers are the fills those candles produced"
+          subtitle="Price candles, with your simulated buys and sells marked"
           right={<SimulatedTag />}
         />
         <PanelBody
@@ -4237,7 +4254,7 @@ export default function PaperTrading() {
                   <SectionHeader
                     level={3}
                     title="Market data and feed health"
-                    subtitle="Where the prices come from, how late the last one was, and whether the feed admits execution"
+                    subtitle="Where prices come from and whether they are arriving on time"
                     right={<SimulatedTag />}
                   />
                   <div
@@ -4344,7 +4361,7 @@ export default function PaperTrading() {
                   <SectionHeader
                     level={3}
                     title="Live event stream"
-                    subtitle={`paper.${sessionId ?? '{session}'} — one subscription, released when this route unmounts`}
+                    subtitle="Live updates for this session"
                     right={<SimulatedTag />}
                   />
                   <PanelBody
@@ -4394,16 +4411,17 @@ export default function PaperTrading() {
                           <StatusPill
                             tone={socketConnected ? 'good' : 'warn'}
                             Icon={socketConnected ? Wifi : Unplug}
-                            label={socketConnected ? 'Frames arriving' : `Socket ${socketStatus}`}
+                            label={socketConnected ? 'Receiving updates' : 'Not connected'}
+                            title={`Connection: ${socketStatus}`}
                           />
                         )}
-                        <StatusPill tone="muted" label={`Applied through sequence ${formatCount(retained.lastSequence) ?? '0'}`} />
-                        <StatusPill tone="muted" label={`Gap closes ${formatCount(gapCloseCount) ?? '0'}`} />
+                        <StatusPill tone="muted" label={`Updates received ${formatCount(retained.lastSequence) ?? '0'}`} />
+                        <StatusPill tone="muted" label={`Caught up after a drop ${formatCount(gapCloseCount) ?? '0'}`} />
                         {retained.duplicatesDiscarded > 0 ? (
                           <StatusPill
                             tone="muted"
-                            label={`Duplicates discarded ${formatCount(retained.duplicatesDiscarded)}`}
-                            title="Frames whose event_id had already been applied. Requirement 19.8."
+                            label={`Repeats skipped ${formatCount(retained.duplicatesDiscarded)}`}
+                            title="Updates that had already been applied. Requirement 19.8."
                           />
                         ) : null}
                       </div>
@@ -4412,12 +4430,9 @@ export default function PaperTrading() {
                           what it discards and how often the safety poll runs while the socket is down — the
                           explanation of why nothing here is presented as current when it is not. */}
                       <div style={{ color: token.content.muted, fontSize: token.text.body }}>
-                        On reconnect the page asks{' '}
-                        <code>events(sessionId, {formatCount(retained.lastSequence) ?? '0'})</code> for the
-                        frames the drop swallowed, and discards any whose <code>event_id</code> it has already
-                        applied. While the socket is down, the session and its metrics are re-read every{' '}
-                        {formatCount(SAFETY_POLL_INTERVAL_MS / 1000)} seconds so nothing here is presented as
-                        current when it is not.
+                        If the connection drops, missed updates are fetched again when it returns, without
+                        duplicates. Until then the figures refresh every{' '}
+                        {formatCount(SAFETY_POLL_INTERVAL_MS / 1000)} seconds.
                       </div>
                     </div>
                   </PanelBody>
@@ -4454,7 +4469,7 @@ export default function PaperTrading() {
                       paddingTop: token.space['3'],
                     }}
                   >
-                    Retained in memory:{' '}
+                    Keeping the latest{' '}
                     <span style={{ color: token.content.primary }}>
                       {formatCount(retained.events.length)} / {formatCount(MAX_RETAINED_EVENTS)} events
                     </span>
@@ -4462,9 +4477,8 @@ export default function PaperTrading() {
                     <span style={{ color: token.content.primary }}>
                       {formatCount(retained.ticks.length)} / {formatCount(MAX_RETAINED_TICKS)} ticks
                     </span>
-                    , and at most <span style={{ color: token.content.primary }}>{formatCount(MAX_CHART_POINTS_PER_SERIES)}</span>{' '}
-                    points per chart series. The oldest are discarded first, by position in the
-                    session&rsquo;s sequence rather than by arrival order.
+                    , and up to <span style={{ color: token.content.primary }}>{formatCount(MAX_CHART_POINTS_PER_SERIES)}</span>{' '}
+                    points per chart. The oldest are discarded first.
                     {retained.eventsDiscarded > 0 || retained.ticksDiscarded > 0
                       ? ` ${formatCount(retained.eventsDiscarded)} event(s) and ${formatCount(retained.ticksDiscarded)} tick(s) have been discarded by that bound — they remain readable from the session's event log.`
                       : ''}
@@ -4481,7 +4495,7 @@ export default function PaperTrading() {
                     <SectionHeader
                       level={3}
                       title={`Signal stream (${formatCount(derived.signals.length) ?? '0'})`}
-                      subtitle="The recorded signal_generated events — decision, side, quantity and price only"
+                      subtitle="Buy and sell decisions your strategy made"
                       right={<SimulatedTag />}
                     />
                     <PanelBody
@@ -4510,7 +4524,7 @@ export default function PaperTrading() {
                     <SectionHeader
                       level={3}
                       title={`Execution events (${formatCount(derived.executions.length) ?? '0'})`}
-                      subtitle="Order and session lifecycle frames, newest first"
+                      subtitle="Order and session updates, newest first"
                       right={<SimulatedTag />}
                     />
                     <PanelBody
