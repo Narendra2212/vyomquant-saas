@@ -188,9 +188,9 @@ class TestQuotaBoundaryEnforcement:
 
     @pytest.mark.asyncio
     async def test_trader_live_strategy_limit_boundaries(self):
-        """Trader allows 3 live strategies; the 1st-3rd succeed, the 4th is refused.
+        """Trader allows 1 live strategy; the 1st succeeds, the 2nd is refused.
 
-        Two things moved here. The LIMIT is 3 rather than 2 (the published Trader plan), and the
+        Two things moved here. The LIMIT is 1 (the published Trader plan, PRICING-MARGIN-01), and the
         USAGE comes from counted rows rather than a patched counter: `check_bot_quota` reads
         `strategies` and `strategy_deployments` through `core/usage_ledger.py`, so patching
         `get_quota_usage` would stub something the check no longer consults — the test would pass
@@ -198,23 +198,23 @@ class TestQuotaBoundaryEnforcement:
         """
         user = make_test_user("u_bot_starter", tier="starter")
 
-        for held in (0, 1, 2):
+        for held in (0,):
             sb = make_supabase_mock(tier="starter", user_id="u_bot_starter", owned_rows=held)
             assert await check_bot_quota(user, sb) is True
 
-        at_limit = make_supabase_mock(tier="starter", user_id="u_bot_starter", owned_rows=3)
+        at_limit = make_supabase_mock(tier="starter", user_id="u_bot_starter", owned_rows=1)
         with pytest.raises(HTTPException) as exc:
             await check_bot_quota(user, at_limit)
         assert exc.value.status_code == 403
         # The refusal is structured now, not a sentence a client can only render verbatim.
         assert exc.value.detail["code"] == "LIVE_STRATEGY_LIMIT_REACHED"
-        assert exc.value.detail["current"] == 3
-        assert exc.value.detail["limit"] == 3
+        assert exc.value.detail["current"] == 1
+        assert exc.value.detail["limit"] == 1
         assert exc.value.detail["required_plan"] == "pro"
 
     @pytest.mark.asyncio
     async def test_pro_quant_ml_training_limit_boundaries(self):
-        """Pro Quant allows 50 ML training runs a month; the 50th succeeds, the 51st is refused.
+        """Pro Quant allows 6 ML training runs a month; the 6th succeeds, the 7th is refused.
 
         ML training is a METERED resource, so the usage still comes from the Redis meter — but the
         key is period-scoped (`quota:{user}:{resource}:{YYYY-MM}`) and the check RESERVES as it
@@ -225,19 +225,19 @@ class TestQuotaBoundaryEnforcement:
         user = make_test_user("u_ml_pro", tier="pro")
 
         with patch.object(
-            SubscriptionEngine, "reserve_quota", new=AsyncMock(return_value=(True, 50, 50))
+            SubscriptionEngine, "reserve_quota", new=AsyncMock(return_value=(True, 6, 6))
         ):
             assert await check_ml_quota(user, sb) is True
 
         with patch.object(
-            SubscriptionEngine, "reserve_quota", new=AsyncMock(return_value=(False, 50, 50))
+            SubscriptionEngine, "reserve_quota", new=AsyncMock(return_value=(False, 6, 6))
         ):
             with pytest.raises(HTTPException) as exc:
                 await check_ml_quota(user, sb)
             assert exc.value.status_code == 403
             assert exc.value.detail["code"] == "ML_TRAINING_LIMIT_REACHED"
-            assert exc.value.detail["current"] == 50
-            assert exc.value.detail["limit"] == 50
+            assert exc.value.detail["current"] == 6
+            assert exc.value.detail["limit"] == 6
             assert exc.value.detail["required_plan"] == "enterprise"  # Business
 
 

@@ -202,10 +202,10 @@ class TestFeatureEntitlementMatrix:
         assert SubscriptionEngine.has_feature("starter", Feature.MARKETPLACE_PUBLISH.value) is False
 
         assert SubscriptionEngine.get_quota_limit("starter", Resource.STRATEGIES.value) == 3
-        assert SubscriptionEngine.get_quota_limit("starter", Resource.BOTS.value) == 3
+        assert SubscriptionEngine.get_quota_limit("starter", Resource.BOTS.value) == 1
         assert SubscriptionEngine.get_quota_limit("starter", Resource.ML_TRAININGS.value) == 0
         assert SubscriptionEngine.get_quota_limit("starter", Resource.BACKTESTS.value) == 100
-        assert SubscriptionEngine.get_quota_limit("starter", Resource.OPTIMIZATIONS.value) == 25
+        assert SubscriptionEngine.get_quota_limit("starter", Resource.OPTIMIZATIONS.value) == 3
         assert (
             SubscriptionEngine.get_quota_limit("starter", Resource.MARKETPLACE_SUBSCRIPTIONS.value)
             == 3
@@ -226,11 +226,11 @@ class TestFeatureEntitlementMatrix:
         assert SubscriptionEngine.has_feature("pro", Feature.PRIORITY_SUPPORT.value) is True
 
         assert SubscriptionEngine.get_quota_limit("pro", Resource.STRATEGIES.value) == 10
-        assert SubscriptionEngine.get_quota_limit("pro", Resource.BOTS.value) == 10
-        assert SubscriptionEngine.get_quota_limit("pro", Resource.ML_MODELS.value) == 5
-        assert SubscriptionEngine.get_quota_limit("pro", Resource.ML_TRAININGS.value) == 50
-        assert SubscriptionEngine.get_quota_limit("pro", Resource.BACKTESTS.value) == 500
-        assert SubscriptionEngine.get_quota_limit("pro", Resource.OPTIMIZATIONS.value) == 100
+        assert SubscriptionEngine.get_quota_limit("pro", Resource.BOTS.value) == 3
+        assert SubscriptionEngine.get_quota_limit("pro", Resource.ML_MODELS.value) == 3
+        assert SubscriptionEngine.get_quota_limit("pro", Resource.ML_TRAININGS.value) == 6
+        assert SubscriptionEngine.get_quota_limit("pro", Resource.BACKTESTS.value) == 300
+        assert SubscriptionEngine.get_quota_limit("pro", Resource.OPTIMIZATIONS.value) == 20
         assert SubscriptionEngine.get_quota_limit("pro", Resource.MARKETPLACE_PUBLISHED.value) == 5
         assert (
             SubscriptionEngine.get_quota_limit("pro", Resource.MARKETPLACE_SUBSCRIPTIONS.value) == 10
@@ -257,11 +257,11 @@ class TestFeatureEntitlementMatrix:
         )
 
         assert SubscriptionEngine.get_quota_limit("enterprise", Resource.STRATEGIES.value) == 25
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BOTS.value) == 25
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_MODELS.value) == 15
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_TRAININGS.value) == 200
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BACKTESTS.value) == 1500
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.OPTIMIZATIONS.value) == 400
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BOTS.value) == 10
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_MODELS.value) == 10
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_TRAININGS.value) == 10
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BACKTESTS.value) == 1000
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.OPTIMIZATIONS.value) == 20
         # 15, not unlimited. "Unlimited publishing" was a claim the platform did not implement.
         assert (
             SubscriptionEngine.get_quota_limit("enterprise", Resource.MARKETPLACE_PUBLISHED.value)
@@ -383,14 +383,14 @@ class TestServerSideQuotaEnforcement:
 
     @pytest.mark.asyncio
     async def test_live_strategy_quota_boundary_checks(self):
-        """Live strategies: Trader 3, Pro Quant 10, Business 25 — refused at the boundary.
+        """Live strategies: Trader 1, Pro Quant 3, Business 10 — refused at the boundary.
 
         `owned_rows` is how many rows the account owns, because the limit is COUNTED from the
         persistence layer rather than from a counter. The previous form of this test patched
         `get_quota_usage`, which no longer participates in a counted check at all: it would have
         passed against a stubbed counter while the real code read a table.
         """
-        for tier, limit in (("starter", 3), ("pro", 10), ("enterprise", 25)):
+        for tier, limit in (("starter", 1), ("pro", 3), ("enterprise", 10)):
             user_id = f"bots_{tier}"
             under = create_supabase_mock(tier=tier, user_id=user_id, owned_rows=limit - 1)
             assert await check_bot_quota(create_test_user(user_id, tier), under) is True

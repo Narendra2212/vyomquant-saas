@@ -72,16 +72,16 @@ TIER_TO_ID = {
 #: Column order: FREE, TRADER, PRO_QUANT, BUSINESS.
 PUBLISHED_LIMITS = {
     "strategies": (1, 3, 10, 25),
-    "paper_strategies": (1, 3, 10, 25),
-    "bots": (0, 3, 10, 25),                      # "live strategies"
+    "paper_strategies": (1, 1, 2, 5),
+    "bots": (0, 1, 3, 10),                       # "live strategies"
     "exchange_connections": (1, 2, 5, 8),
     "trading_accounts": (1, 1, 3, 5),
-    "backtests": (10, 100, 500, 1500),
+    "backtests": (10, 100, 300, 1000),
     "custom_indicators": (3, 10, 30, 75),
     "strategy_versions": (3, 10, 25, 50),
-    "ml_models": (0, 0, 5, 15),
-    "ml_trainings": (0, 0, 50, 200),
-    "optimizations": (0, 25, 100, 400),
+    "ml_models": (0, 0, 3, 10),
+    "ml_trainings": (0, 0, 6, 10),
+    "optimizations": (0, 3, 20, 20),
     "marketplace_subscriptions": (0, 3, 10, 25),
     "marketplace_published": (0, 0, 5, 15),
 }
@@ -838,7 +838,7 @@ class TestDowngradeIsNonDestructive:
         # The usage is reported verbatim. Nothing is clamped, zeroed or deleted.
         assert entitlements.usage["strategies"] == 10
         assert entitlements.over_capacity["strategies"] == {"current": 10, "limit": 3}
-        assert entitlements.over_capacity["bots"] == {"current": 10, "limit": 3}
+        assert entitlements.over_capacity["bots"] == {"current": 10, "limit": 1}
         assert entitlements.over_capacity["marketplace_published"] == {"current": 5, "limit": 0}
 
     def test_an_account_within_its_plan_reports_no_over_capacity(self):
