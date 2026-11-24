@@ -1832,7 +1832,7 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Windows installer is published for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.4_x64-setup.exe` under `/downloads/desktop-v0.1.4/`; '
+    note: 'PUBLISHED as `VyomQuant_0.1.5_x64-setup.exe` under `/downloads/desktop-v0.1.5/`; '
       + 'the live '
       + 'url, byte count and SHA-256 are in `design/desktopReleases.js` and this reason is now '
       + 'only the fallback. History: a 112,117,309-byte `releases/windows/'
@@ -1852,8 +1852,8 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No macOS build has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.4_universal.dmg` (arm64 + x86_64) under '
-      + '`/downloads/desktop-v0.1.4/`; url, byte count and SHA-256 in '
+    note: 'PUBLISHED as `VyomQuant_0.1.5_universal.dmg` (arm64 + x86_64) under '
+      + '`/downloads/desktop-v0.1.5/`; url, byte count and SHA-256 in '
       + '`design/desktopReleases.js`. It is '
       + 'UNNOTARIZED, which is a harder problem than unsigned: Gatekeeper refuses the first '
       + 'launch outright, so the card carries the right-click-Open step. History: no DMG '
@@ -1871,7 +1871,7 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Linux AppImage has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.4_amd64.AppImage` under `/downloads/desktop-v0.1.4/`; '
+    note: 'PUBLISHED as `VyomQuant_0.1.5_amd64.AppImage` under `/downloads/desktop-v0.1.5/`; '
       + 'url, '
       + 'byte count and SHA-256 in `design/desktopReleases.js`. Built on ubuntu-22.04 on '
       + 'purpose, so it does not demand a newer glibc than older desktops carry. At 79.3 MiB '
@@ -1892,7 +1892,7 @@ const DOWNLOAD_FIELDS = [
     absence: ABSENCE.UNREPORTED,
     reason: 'No Debian package has been produced for this release, so there is nothing to '
       + 'download here.' + RUN_IN_BROWSER,
-    note: 'PUBLISHED as `VyomQuant_0.1.4_amd64.deb` under `/downloads/desktop-v0.1.4/`; url, '
+    note: 'PUBLISHED as `VyomQuant_0.1.5_amd64.deb` under `/downloads/desktop-v0.1.5/`; url, '
       + 'byte '
       + 'count and SHA-256 in `design/desktopReleases.js`. An `.rpm` and an `.msi` are served '
       + 'from the same '

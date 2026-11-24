@@ -141,10 +141,20 @@
  * through Supabase; and `ETag` was not exposed cross-origin, so the block registry could
  * never be revalidated and was refetched in full on every visit.
  *
- * Measured from run 45121441104, built from f20bd7b5 with `--locked`. Every byte count and
- * digest below was re-derived from the downloaded artifact and reconciled against the figure
- * the build machine reported for the same file. Rust builds are not bit-reproducible, so
- * these digests belong to that run specifically rather than to the source commit.
+ * WHY 0.1.5 REPLACED 0.1.4: THE PACKAGED APP CARRIES THE WEB APP AS IT WAS AT BUILD TIME
+ * -------------------------------------------------------------------------------------
+ * Nothing in the desktop shell changed. 0.1.4 still shipped the web app of 2026-11-23, so
+ * desktop users had the old plan allowances, the old Paper/Live pages, the old Emergency
+ * Halt behaviour and a sign-in that waited forever on a network that could not reach
+ * Supabase (AUTH-TIMEOUT-01). 0.1.5 is the first release built after `07-desktop-build`
+ * started LAUNCHING the packaged app on every platform and, on Linux, completing a sign-in
+ * round trip against the live auth service (DESKTOP-SMOKE-01/02).
+ *
+ * Measured from run 45462618156, built from 7f30c351 with `--locked`. Every byte count and
+ * digest below was computed from that run's downloaded artifacts and matches
+ * `docs/desktop-releases/desktop-v0.1.5/RELEASE-NOTES.txt`, which `13-publish` verifies the
+ * uploaded files against. Rust builds are not bit-reproducible, so these digests belong to
+ * that run specifically rather than to the source commit.
  *
  * `bytes` is the exact byte count, so the rendered size is derived rather than typed and
  * cannot drift from the file. `sha256` is what a user's `shasum -a 256` will print.
@@ -160,21 +170,21 @@
 
 /** The published release. One version is offered at a time. */
 export const DESKTOP_RELEASE = Object.freeze({
-  version: '0.1.4',
-  tag: 'desktop-v0.1.4',
-  publishedOn: '2026-11-23',
+  version: '0.1.5',
+  tag: 'desktop-v0.1.5',
+  publishedOn: '2026-11-24',
   publisher: 'Aerora Dynamics Private Limited',
   // Plain text, same origin, same prefix as the installers. The GitHub release page for
   // this tag exists and is correct, but the repository is private, so linking it would put
   // a 404 behind a "release notes" control on a public page.
-  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.4/RELEASE-NOTES.txt',
+  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.5/RELEASE-NOTES.txt',
   /** No certificate is configured on any platform. Read by the UI; never hardcoded there. */
   signed: false,
 });
 
 // Version-scoped, so a future release cannot overwrite these bytes and the objects can be
 // cached immutably. Served by the same CloudFront distribution as the SPA.
-const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.4';
+const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.5';
 
 /**
  * Keyed by the SAME platform ids `DownloadPage.jsx` uses for its tabs and `pageFields.js`
@@ -184,10 +194,10 @@ const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.4';
 export const DESKTOP_ARTIFACTS = Object.freeze({
   windows: Object.freeze({
     platform: 'windows',
-    filename: 'VyomQuant_0.1.4_x64-setup.exe',
-    url: `${ASSET_BASE}/VyomQuant_0.1.4_x64-setup.exe`,
-    bytes: 2695435,
-    sha256: '3db2a11c58303af6b65da0e4af45fecc67d6527283cec333c47db0dc12b366d2',
+    filename: 'VyomQuant_0.1.5_x64-setup.exe',
+    url: `${ASSET_BASE}/VyomQuant_0.1.5_x64-setup.exe`,
+    bytes: 2737709,
+    sha256: '0022ea4f99b44dd3730024e209d84740731499ae5f29ead1225f0309975a6967',
     requires: 'Windows 10 or 11, 64-bit',
     firstRun:
       'Unsigned build: SmartScreen will say "Windows protected your PC". '
@@ -195,10 +205,10 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   macos: Object.freeze({
     platform: 'macos',
-    filename: 'VyomQuant_0.1.4_universal.dmg',
-    url: `${ASSET_BASE}/VyomQuant_0.1.4_universal.dmg`,
-    bytes: 7382953,
-    sha256: '5c8c9e9fdde40a8a6526c2a7fe3d2bb20a07aed7c731e556599f654a9efadfc9',
+    filename: 'VyomQuant_0.1.5_universal.dmg',
+    url: `${ASSET_BASE}/VyomQuant_0.1.5_universal.dmg`,
+    bytes: 7467449,
+    sha256: '5e5b009626e433d8352168b39d9f432fad692b174327afafa5576490ec1fdf18',
     requires: 'macOS 12 or later — universal (Apple silicon and Intel)',
     // The strongest warning of the four, because macOS does not merely warn: Gatekeeper
     // refuses an unnotarized app outright, and a user with no instruction concludes the
@@ -210,21 +220,21 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   linuxAppImage: Object.freeze({
     platform: 'linuxAppImage',
-    filename: 'VyomQuant_0.1.4_amd64.AppImage',
-    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.AppImage`,
-    bytes: 83126776,
-    sha256: '05f3ed39a7befa11e68f0ae5c6ea03d13f8cf2090eada88c8b145c7fc07ef5fe',
+    filename: 'VyomQuant_0.1.5_amd64.AppImage',
+    url: `${ASSET_BASE}/VyomQuant_0.1.5_amd64.AppImage`,
+    bytes: 83180024,
+    sha256: '5dd611809e4c682a1c735b8eb7ad44f390f865b4209e70a2928178e7f4d9d49d',
     requires: 'Any x86_64 desktop with glibc 2.35 or newer — built on Ubuntu 22.04',
-    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.4_amd64.AppImage',
+    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.5_amd64.AppImage',
   }),
   linuxDeb: Object.freeze({
     platform: 'linuxDeb',
-    filename: 'VyomQuant_0.1.4_amd64.deb',
-    url: `${ASSET_BASE}/VyomQuant_0.1.4_amd64.deb`,
-    bytes: 4863846,
-    sha256: '2b6197a5b47fdeabff437cb0c717640efffb94c152d55ebbf840cb843f2bbae3',
+    filename: 'VyomQuant_0.1.5_amd64.deb',
+    url: `${ASSET_BASE}/VyomQuant_0.1.5_amd64.deb`,
+    bytes: 4907502,
+    sha256: 'e490e85c360df7ba5d11621c27609d6b26533475bcaaa83ae4821adabe0dcdfc',
     requires: 'Debian 12, Ubuntu 22.04 or newer',
-    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.4_amd64.deb',
+    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.5_amd64.deb',
   }),
 });
 
