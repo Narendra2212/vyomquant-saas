@@ -300,7 +300,10 @@ async def test_kill_switch_blocks_paper_order_with_distinct_code_and_no_write(
     # ``_ORDER_WRITE_TABLES``'s docstring).
     service.get_or_create_account(uid)
 
-    risk_router._user_kill_switch_state[uid] = True
+    # Engaged through the shared tenant_halt store, as the Emergency Halt route does
+    # (HALT-SYNC-01): the paper path now reads that store rather than a per-worker dict.
+    from backend_app.core import tenant_halt
+    await tenant_halt.set_halt(uid, True)
     try:
         supabase.statements.clear()
 
@@ -312,7 +315,7 @@ async def test_kill_switch_blocks_paper_order_with_distinct_code_and_no_write(
         assert captured["rules"] == ["KILL_SWITCH_ACTIVE"]
         assert _wrote_any_order_table(supabase) == []
     finally:
-        risk_router._user_kill_switch_state.pop(uid, None)
+        await tenant_halt.set_halt(uid, False)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

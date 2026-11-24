@@ -232,7 +232,7 @@ describe('Phase 2C — Dashboard Safety & Real-time Unit Tests', () => {
 
       // Modal should be visible with confirmation text
       expect(screen.getByText('Activate Emergency Kill Switch')).toBeDefined();
-      expect(screen.getByText(/WARNING: Activating the Emergency Kill Switch will IMMEDIATELY halt all live strategy execution/i)).toBeDefined();
+      expect(screen.getByText(/WARNING: This IMMEDIATELY blocks every new live order from your strategies/i)).toBeDefined();
     });
 
     it('activates kill switch when confirmed and updates risk state', async () => {

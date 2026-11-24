@@ -1839,8 +1839,8 @@ class DashboardAggregationService:
         """
         Get real measured system health status (Zero fabricated latency numbers).
         """
-        from backend_app.routers.risk import is_user_kill_switched
-        kill_active = is_user_kill_switched(user["id"])
+        from backend_app.routers.risk import is_user_kill_switched_async
+        kill_active = await is_user_kill_switched_async(user["id"])
         
         # Check measured latency in Redis
         latency_ms = None
@@ -1912,14 +1912,14 @@ class DashboardAggregationService:
             (``health.exchange_api_latency_status``) - except when the kill switch is active,
             which is a fact about the switch and stays ``blocked`` regardless of any read.
         """
-        from backend_app.routers.risk import get_user_risk_settings_store, is_user_kill_switched
+        from backend_app.routers.risk import get_user_risk_settings_store, is_user_kill_switched_async
         uid = str(user["id"])
         settings = get_user_risk_settings_store(uid)
         max_daily_loss = float(settings.get("max_daily_loss", 500.0))
         max_positions = int(settings.get("max_positions", 10))
         max_leverage = int(settings.get("max_leverage", 3))
         circuit_armed = bool(settings.get("circuit_breaker_armed", True))
-        kill_active = is_user_kill_switched(uid)
+        kill_active = await is_user_kill_switched_async(uid)
         
         # Calculate daily loss utilized
         daily_loss_utilized = 0.0

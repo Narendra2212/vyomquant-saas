@@ -1940,11 +1940,13 @@ class PaperTradingService:
             # persisted ones now.
             from backend_app.routers.risk import (
                 get_user_risk_settings_store,
-                is_user_kill_switched,
+                is_user_kill_switched_async,
                 record_risk_violation,
             )
 
-            if is_user_kill_switched(uid):
+            # The shared halt store, not this worker's memory: a halt engaged on another
+            # worker (or before a restart) must stop paper orders here too.
+            if await is_user_kill_switched_async(uid):
                 record_risk_violation(
                     uid,
                     "KILL_SWITCH_ACTIVE",

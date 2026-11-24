@@ -13,12 +13,17 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import Dict
+from typing import Dict, Set
 
 logger = logging.getLogger("TenantHalt")
 
 _KEY = "tenant_halt:{}"
 _mirror: Dict[str, bool] = {}
+
+#: Tenants whose ENGAGE did not reach the shared store. This worker took the request and
+#: must keep refusing their orders even though the shared store (which the reads below now
+#: consult first) does not know about the halt. Cleared by any later successful write.
+_unshared_engage: Set[str] = set()
 
 
 class TenantHaltUnknown(RuntimeError):
@@ -87,6 +92,7 @@ async def set_halt_outcome(tenant_id, active: bool) -> HaltWriteOutcome:
             await client.set(_key(tid), "1")
         else:
             await client.delete(_key(tid))
+        _unshared_engage.discard(tid)
         return HaltWriteOutcome.PERSISTED
     except Exception as exc:  # noqa: BLE001
         logger.error("[TenantHalt] could not persist halt for %s: %s", tid[:8], exc)
@@ -106,6 +112,8 @@ async def set_halt_outcome(tenant_id, active: bool) -> HaltWriteOutcome:
         # caught it.)
         if not active:
             _mirror[tid] = previous
+        else:
+            _unshared_engage.add(tid)
         return HaltWriteOutcome.WRITE_FAILED
 
 
@@ -120,17 +128,53 @@ async def set_halt(tenant_id, active: bool) -> bool:
 
 
 async def is_halted(tenant_id) -> bool:
-    """Authoritative check for the execution path. Raises :class:`TenantHaltUnknown`."""
+    """Authoritative check for the execution path. Raises :class:`TenantHaltUnknown`.
+
+    THE SHARED STORE IS READ FIRST, EVERY TIME. This used to return ``True`` from the
+    in-process mirror without consulting the store, and the mirror is refreshed by this very
+    read -- so a worker that had once seen a halt cached ``True`` and never looked again.
+    After the user pressed Resume on a DIFFERENT worker (which cleared the shared key), this
+    worker kept refusing every one of their orders until it restarted: a recovery that the
+    API reported as done and that silently did not apply. Fail-safe in direction, but a
+    safety control whose "off" does not work is a control nobody can trust.
+
+    What survives from the mirror is exactly the fail-closed part:
+      * an engage that never reached the store still halts this worker
+        (``_unshared_engage``);
+      * a store that cannot be read still halts a tenant this worker last saw halted, and
+        raises for any other -- the caller must refuse to trade either way.
+    """
     tid = str(tenant_id)
-    if _mirror.get(tid):
+    if tid in _unshared_engage:
         return True
     try:
         client = await _client()
         if client is None:
-            return False
+            # No shared store configured (local dev): the mirror IS the state.
+            return _mirror.get(tid, False)
         raw = await client.get(_key(tid))
     except Exception as exc:  # noqa: BLE001
+        if _mirror.get(tid):
+            return True
         raise TenantHaltUnknown(f"halt state unreadable: {exc}") from exc
     halted = raw in ("1", b"1", 1, True)
     _mirror[tid] = halted
     return halted
+
+
+async def read_halt_for_display(tenant_id) -> bool:
+    """The halt state for a SCREEN (dashboard, risk status), read from the shared store.
+
+    The dashboards used the in-process mirror, which only the worker that set the halt (or
+    one that happened to read it since) holds. A page served by another worker, or by any
+    worker after a deploy restarted them all, showed "trading active" with the halt fully
+    engaged: orders refused, the EMERGENCY HALT button offered instead of Resume.
+
+    Never raises. When the store cannot be read the answer is ``True``, because that is what
+    the execution path does in the same situation (``is_halted`` fails closed), and the
+    screen must describe what trading will actually do.
+    """
+    try:
+        return await is_halted(tenant_id)
+    except TenantHaltUnknown:
+        return True

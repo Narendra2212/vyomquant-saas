@@ -295,32 +295,23 @@ describe('Dashboard alert strip — {evaluated: false, firing: false}', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders the DECLARED reason, and does not read as an all-clear', async () => {
+  it('renders NO band — the unevaluable card was removed — and no all-clear either', async () => {
     read().mockResolvedValue(body({ exchanges: [], items: [], executions: [] }));
 
     mount();
     await settled();
 
-    const element = strip();
-    expect(element).not.toBeNull();
-    expect(element.getAttribute('data-alert-condition')).toBe('unevaluable');
-    // Read from the declaration, not retyped: a paraphrase here would fail.
+    // Removed at the owner's request (it showed on every fresh account and read as an error).
+    expect(strip()).toBeNull();
+    expect(document.body.textContent).not.toContain('no alert condition could be evaluated');
+    expect(document.body.textContent).not.toContain('Nothing was checked');
+    // And nothing claims the opposite in its place.
+    expect(document.body.textContent).not.toMatch(/all (systems|venues) (are )?healthy/i);
+    // The declaration is kept: other surfaces still read it.
     expect(DECLARED.reason).toBe(
       'No exchange, strategy or execution state was reported, so no alert condition could '
       + 'be evaluated.',
     );
-    expect(element.textContent).toContain(DECLARED.reason);
-    expect(element.textContent).toContain('This is not a report that');
-
-    // `info` resolves to the neutral group, so the band carries no hue: "no state was
-    // reported" is an absence of information, not a current state, a risk or an action
-    // (Requirement 1.5). And it is polite, not assertive (Requirement 16.2).
-    expect(element.getAttribute('data-alert-severity')).toBe('info');
-    expect(element.getAttribute('data-status-group')).toBe('neutral');
-    expect(element.getAttribute('role')).toBe('status');
-
-    // No arm is named, because no arm found anything.
-    expect(element.querySelectorAll('[data-alert-arm]')).toHaveLength(0);
   });
 
   it('says nothing at all while the read is still in flight', async () => {
@@ -338,8 +329,9 @@ describe('Dashboard alert strip — {evaluated: false, firing: false}', () => {
 
     release(body({ exchanges: [], items: [], executions: [] }));
     await settled();
-    // And once the read answers, the reason is on screen.
-    expect(strip()).not.toBeNull();
+    // And once the read answers there is still no band: the unevaluable card was removed.
+    expect(strip()).toBeNull();
+    expect(document.body.textContent).not.toContain('no alert condition could be evaluated');
   });
 });
 

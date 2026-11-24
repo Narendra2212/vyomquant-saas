@@ -83,8 +83,10 @@ class _WS:
 @pytest.fixture(autouse=True)
 def _clean_mirror():
     tenant_halt._mirror.pop(TENANT, None)
+    tenant_halt._unshared_engage.discard(TENANT)
     yield
     tenant_halt._mirror.pop(TENANT, None)
+    tenant_halt._unshared_engage.discard(TENANT)
 
 
 @pytest.fixture
