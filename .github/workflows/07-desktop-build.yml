@@ -483,6 +483,90 @@ jobs:
           echo "Verified $COUNT artifact(s) on ${{ matrix.label }} against version $VERSION."
           exit "$STATUS"
 
+      # ── Launch smoke test ──────────────────────────────────────────────────────
+      # DESKTOP-SMOKE-01. Until this step the workflow proved only that each platform
+      # COMPILES. A build can do that and still crash at start-up (a missing webview
+      # runtime, a bad window config, a panic in setup). This launches the binary the
+      # bundler packaged, on the real OS, and fails the job if it is not still running
+      # after 30 seconds. A screenshot of the screen is taken while it runs and uploaded
+      # as `desktop-smoke-<os>`, so what the window actually rendered can be inspected,
+      # not assumed. The screenshot is evidence, not a gate; the liveness check is the gate.
+      - name: Install Linux smoke-test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y xvfb imagemagick
+
+      - name: Launch smoke test
+        shell: bash
+        env:
+          # WebKitGTK under Xvfb has no GPU; without these it can abort on a GL context.
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          case "${{ runner.os }}" in
+            Linux)
+              BIN=algo22-terminal/src-tauri/target/release/algo22-terminal
+              ;;
+            macOS)
+              BIN=$(find "${{ matrix.bundle_dir }}/macos" -path '*.app/Contents/MacOS/*' -type f | head -n 1)
+              ;;
+            Windows)
+              BIN=algo22-terminal/src-tauri/target/release/algo22-terminal.exe
+              ;;
+          esac
+          if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
+            echo "FAIL: no launchable binary found (looked for '$BIN')."
+            exit 1
+          fi
+          echo "Launching $BIN"
+
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            Xvfb :99 -screen 0 1440x900x24 >/dev/null 2>&1 &
+            export DISPLAY=:99
+            sleep 2
+          fi
+
+          "$BIN" > smoke/app.log 2>&1 &
+          PID=$!
+          sleep 30
+
+          ALIVE=1
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            tasklist //FI "IMAGENAME eq algo22-terminal.exe" | grep -qi algo22-terminal || ALIVE=0
+          else
+            kill -0 "$PID" 2>/dev/null || ALIVE=0
+          fi
+
+          case "${{ runner.os }}" in
+            Linux)   import -window root smoke/screen.png || true ;;
+            macOS)   screencapture -x smoke/screen.png || true ;;
+            Windows) powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; \$g=[System.Drawing.Graphics]::FromImage(\$i); \$g.CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('smoke\\screen.png')" || true ;;
+          esac
+
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            taskkill //F //IM algo22-terminal.exe >/dev/null 2>&1 || true
+          else
+            kill "$PID" 2>/dev/null || true
+          fi
+
+          echo "--- app output ---"
+          cat smoke/app.log || true
+          if [ "$ALIVE" -ne 1 ]; then
+            echo "FAIL: the app exited within 30 seconds of launch on ${{ matrix.label }}."
+            exit 1
+          fi
+          echo "OK:   the app launched and was still running after 30 seconds on ${{ matrix.label }}."
+
+      - name: Upload smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-smoke-${{ runner.os }}-${{ github.sha }}
+          path: smoke/
+          if-no-files-found: ignore
+          retention-days: 14
+
       # ── Upload ─────────────────────────────────────────────────────────────────
       # No `if: always()`. A failed or unverified build uploads nothing, so an artifact's
       # existence in the Actions run is itself evidence that the verification above
