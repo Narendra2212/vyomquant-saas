@@ -409,6 +409,92 @@ def trial_start_at(now: Optional[datetime] = None) -> datetime:
     return base + timedelta(days=TRIAL_DAYS, seconds=_START_AT_SKEW_SECONDS)
 
 
+#: Razorpay subscription states from which the customer can no longer authenticate the
+#: mandate, so an abandoned trial in one of them needs no cancel before its row is reused.
+_GATEWAY_DEAD_STATES = frozenset({"cancelled", "expired", "completed"})
+
+#: States meaning the customer DID authenticate (or a debit is in flight). A trial in one of these
+#: is a real, used trial even if this server's row has not caught up yet.
+_GATEWAY_AUTHENTICATED_STATES = frozenset({"authenticated", "active", "pending", "halted", "paused"})
+
+
+async def _reclaim_abandoned_trial(sb: Any, user_id: Any) -> Optional[str]:
+    """TRIAL-RETRY-01: the id of this account's ABANDONED trial row, made safe to reuse; or None.
+
+    THE DEFECT. Starting a trial writes a ``billing_subscriptions`` row (``is_trial``, state
+    ``created``) and creates the subscription at Razorpay; the customer then authenticates the
+    mandate in Razorpay's window. If they closed that window, or a card step failed, the row
+    stayed ``created`` and never authenticated -- and ``uq_billing_subscriptions_one_trial_per_user``
+    (and ``..._one_live_per_user``) count it. Every later attempt collided on insert and the
+    customer saw "Your trial could not be set up", indefinitely: one abandoned checkout used up
+    the account's trial without a rupee or a mandate behind it. A gateway refusal did the same
+    (``_mark_failed`` leaves the row ``expired`` but still ``is_trial``).
+
+    THE RULE. A trial is USED when a mandate was authenticated, not when a checkout was opened.
+    A never-authenticated trial row is therefore reused IN PLACE -- updated, not re-inserted --
+    so the one-trial index keeps meaning "one real trial" without being weakened.
+
+    SAFETY. If that earlier subscription still exists at Razorpay and could still be
+    authenticated (an old tab, a resent link), it is CANCELLED there first: otherwise the
+    customer could authenticate it after this row has moved on, and its ₹1 / renewal events would
+    reach a server that no longer resolves them. If the gateway says it was in fact
+    authenticated, this is a real trial whose confirmation is in flight, and nothing is reused.
+    Every uncertain case refuses rather than guesses.
+    """
+    def _select():
+        return (
+            sb.table("billing_subscriptions")
+            .select("id,gateway_subscription_id,state,authenticated_at,is_trial")
+            .eq("user_id", str(user_id))
+            .eq("is_trial", True)
+            .execute()
+        )
+
+    try:
+        rows = (await asyncio.to_thread(_select)).data or []
+    except Exception as exc:  # noqa: BLE001
+        raise RazorpaySubscriptionError(
+            f"Could not read this account's earlier trial attempts ({type(exc).__name__}). "
+            f"No mandate was registered."
+        ) from exc
+
+    abandoned = [
+        row for row in rows
+        if row.get("is_trial") is not False
+        and not row.get("authenticated_at")
+        and str(row.get("state") or "") in ("created", "expired")
+    ]
+    if not abandoned:
+        return None
+    row = abandoned[0]
+    previous = str(row.get("gateway_subscription_id") or "")
+
+    if previous and not previous.startswith("pending:") and str(row.get("state")) == "created":
+        try:
+            remote = await asyncio.to_thread(_client().subscription.fetch, previous)
+        except Exception as exc:  # noqa: BLE001
+            raise _wrap(exc, f"checking the earlier trial subscription {previous}") from exc
+        status = str((remote or {}).get("status") or "").lower()
+        if status in _GATEWAY_AUTHENTICATED_STATES:
+            raise RazorpaySubscriptionError(
+                f"The earlier trial subscription {previous} is {status} at Razorpay: the mandate "
+                f"was authenticated and its confirmation has not been applied yet. It is not "
+                f"replaced; the trial will activate when that confirmation arrives."
+            )
+        if status not in _GATEWAY_DEAD_STATES:
+            try:
+                await asyncio.to_thread(
+                    _client().subscription.cancel, previous, {"cancel_at_cycle_end": 0}
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise _wrap(exc, f"cancelling the abandoned trial subscription {previous}") from exc
+            logger.info(
+                "[TRIAL] Cancelled abandoned, never-authenticated trial subscription %s for "
+                "user %s before starting a new one.", previous, user_id,
+            )
+    return str(row["id"])
+
+
 async def create_trial_subscription(
     sb: Any,
     user_id: str,
@@ -499,20 +585,53 @@ async def create_trial_subscription(
         # notice, because it reads as delivered.
         payload["notify_info"] = {"notify_email": user_email}
 
+    # ── An abandoned earlier attempt is reused, not collided with (TRIAL-RETRY-01). ──
+    recycle_id = await _reclaim_abandoned_trial(sb, user_id)
+
     # ── The local ledger row, first. See the docstring. ──
+    #
+    # Two LITERAL payloads rather than one shared dict, so the schema-drift guard
+    # (tests/test_schema_table_reference_drift.py) can check every column of both writes.
+    # The gateway id is a placeholder until the gateway answers: the column is NOT NULL and the
+    # row has to exist before the call, so a deterministic sentinel derived from the user is used
+    # -- never a blank (rejected by chk_billing_subscriptions_ids_not_blank) and never a random
+    # value, so a retry finds and reuses this row instead of stranding it.
+    placeholder = f"pending:{user_id}"
+    trial_notes = {"source": "checkout", "trial_days": TRIAL_DAYS}
+
     def _insert():
+        if recycle_id is not None:
+            # Same row, new attempt: the one-trial index still sees exactly one trial row.
+            return (
+                sb.table("billing_subscriptions")
+                .update(
+                    {
+                        "gateway_subscription_id": placeholder,
+                        "gateway_plan_id": gateway_plan_id,
+                        "plan_key": plan_key,
+                        "billing_interval": interval,
+                        "currency": code,
+                        "renewal_amount_minor": int(renewal_amount_minor),
+                        "trial_amount_minor": trial_amount,
+                        "trial_end": start.isoformat(),
+                        "state": "created",
+                        "gateway_state": None,
+                        "ended_at": None,
+                        "cancelled_at": None,
+                        "notes": trial_notes,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                .eq("id", recycle_id)
+                .execute()
+            )
         return (
             sb.table("billing_subscriptions")
             .insert(
                 {
                     "user_id": str(user_id),
                     "gateway": GATEWAY,
-                    # Placeholder until the gateway answers. The column is NOT NULL and the row
-                    # has to exist before the call, so a deterministic sentinel derived from the
-                    # user is used -- never a blank (rejected by
-                    # chk_billing_subscriptions_ids_not_blank) and never a random value, so a
-                    # retry after a crash finds and reuses this row instead of stranding it.
-                    "gateway_subscription_id": f"pending:{user_id}",
+                    "gateway_subscription_id": placeholder,
                     "gateway_plan_id": gateway_plan_id,
                     "plan_key": plan_key,
                     "billing_interval": interval,
@@ -522,7 +641,7 @@ async def create_trial_subscription(
                     "trial_amount_minor": trial_amount,
                     "trial_end": start.isoformat(),
                     "state": "created",
-                    "notes": {"source": "checkout", "trial_days": TRIAL_DAYS},
+                    "notes": trial_notes,
                 }
             )
             .execute()
