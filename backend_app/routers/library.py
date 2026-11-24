@@ -62,6 +62,7 @@ from backend_app.backend.marketplace import eligibility_gate as _eligibility_gat
 from backend_app.backend.marketplace import evidence_validator as _evidence_validator
 from backend_app.backend.marketplace import submission_service as _submission_service
 from backend_app.backend.marketplace import pricing_evaluator as _pricing_evaluator
+from backend_app.backend.marketplace import forward_evidence as _forward_evidence
 from backend_app.backend.marketplace import aliases as _aliases
 from backend_app.backend.marketplace import listing_projection as _listing_projection
 from backend_app.backend.marketplace import media as _media
@@ -5876,7 +5877,7 @@ async def _load_own_submission_for_pricing(sub_id: str, user_id: str, svc):
     try:
         resp = (
             svc.table("marketplace_submissions")
-            .select("id, listing_id, owner_id")
+            .select("id, listing_id, owner_id, source_strategy_id")
             .eq("id", sub_id)
             .eq("owner_id", user_id)
             .limit(1)
@@ -5934,8 +5935,59 @@ def _exact_wire_row(row):
     }
 
 
-def _price_range_or_error(conditions, currency: str):
-    """Compute the Price_Range, mapping the evaluator's refusals to the catalogue.
+def _load_forward_record(submission, user_id: str, svc):
+    """PRICE-FWD-01: the strategy's own paper / testnet / live record, owner-scoped.
+
+    Read from ``execution_records`` (the server-written ledger the seller cannot write to) by
+    ``forward_evidence.read_fills`` and summarised per track. A Submission with no source
+    strategy has no forward record. A read failure is ``MARKETPLACE_READ_FAILED`` - never an
+    empty record, which would quietly price the strategy as backtest-only.
+    """
+    strategy_id = submission.get("source_strategy_id")
+    if not strategy_id:
+        return _forward_evidence.empty_summary()
+    try:
+        rows = _forward_evidence.read_fills(svc, strategy_id, user_id)
+    except Exception as exc:
+        logger.error(f"pricing forward-record read error: {exc}")
+        raise MarketplaceError(MARKETPLACE_READ_FAILED)
+    return _forward_evidence.summarize(rows)
+
+
+def _evaluation_breakdown(evaluation):
+    """The owner-facing "why this range" body: JSON-safe, every figure as exact text."""
+
+    def _plain(value):
+        if isinstance(value, Decimal):
+            return format(value.normalize(), "f") if value else "0"
+        return value
+
+    return {
+        "backtest_quality": evaluation.backtest_quality,
+        "forward_quality": evaluation.forward_quality,
+        "quality": evaluation.quality,
+        "evidence_tier": evaluation.tier,
+        "forward_weight_pct": evaluation.forward_weight_pct,
+        "maximum_ratio_pct": evaluation.maximum_ratio_pct,
+        "minimum_ratio_pct": _pricing_evaluator.MINIMUM_RATIO_PCT,
+        "tracks": {
+            track: {key: _plain(value) for key, value in entry.items()}
+            for track, entry in evaluation.forward.items()
+        },
+        "establish_rule": {
+            "min_closed_trades": _forward_evidence.MIN_CLOSED_TRADES,
+            "min_span_days": _forward_evidence.MIN_SPAN_DAYS,
+        },
+    }
+
+
+def _price_range_or_error(conditions, currency: str, forward=None):
+    """The Price_Range alone - :func:`_evaluation_or_error` without the breakdown."""
+    return _evaluation_or_error(conditions, currency, forward).price_range
+
+
+def _evaluation_or_error(conditions, currency: str, forward=None):
+    """Compute the full Evaluation, mapping the evaluator's refusals to the catalogue.
 
     ``MissingEvidenceInputs`` → 422 ``MARKETPLACE_PRICE_EVIDENCE_MISSING`` carrying the
     sorted ``details["missing"]`` list (Requirement 8.14). ``UnsupportedCurrency`` and
@@ -5943,7 +5995,7 @@ def _price_range_or_error(conditions, currency: str):
     the same 422 with the missing/currency detail, never as a 500.
     """
     try:
-        return _pricing_evaluator.price_range(conditions, currency)
+        return _pricing_evaluator.evaluate(conditions, currency, forward)
     except _pricing_evaluator.MissingEvidenceInputs as exc:
         raise MarketplaceError(
             MARKETPLACE_PRICE_EVIDENCE_MISSING,
@@ -6005,11 +6057,13 @@ async def submission_price_range(
     currency = payload.currency
     svc = _build_service_client()
 
-    await _load_own_submission_for_pricing(sub_id, user_id, svc)
+    submission = await _load_own_submission_for_pricing(sub_id, user_id, svc)
     conditions = _load_pricing_conditions(sub_id, user_id, svc)
+    forward = _load_forward_record(submission, user_id, svc)
 
-    price_range = _price_range_or_error(conditions, currency)
-    digest = _pricing_evaluator.inputs_digest(conditions)
+    evaluation = _evaluation_or_error(conditions, currency, forward)
+    price_range = evaluation.price_range
+    digest = _pricing_evaluator.inputs_digest(conditions, forward)
 
     now_ts = datetime.now(timezone.utc).isoformat()
     try:
@@ -6038,6 +6092,7 @@ async def submission_price_range(
         "recommended_price_minor": price_range.recommended_price_minor,
         "maximum_price_minor": price_range.maximum_price_minor,
         "evaluator_version": _pricing_evaluator.EVALUATOR_VERSION,
+        "breakdown": _evaluation_breakdown(evaluation),
     }
 
 
@@ -6078,7 +6133,8 @@ async def submission_set_price(
 
     # The digest of the CURRENT evidence — the thing the persisted evaluation must match.
     conditions = _load_pricing_conditions(sub_id, user_id, svc)
-    digest = _pricing_evaluator.inputs_digest(conditions)
+    forward = _load_forward_record(submission, user_id, svc)
+    digest = _pricing_evaluator.inputs_digest(conditions, forward)
 
     # Look up the most recent evaluation for exactly (submission_id, currency, digest).
     persisted = None
@@ -6109,7 +6165,7 @@ async def submission_set_price(
         # The digest did not match a persisted row: recompute from the current evidence and
         # persist it, so the range the price is checked against is provably the range of the
         # evidence now on the table (Requirement 8.8).
-        price_range = _price_range_or_error(conditions, currency)
+        price_range = _price_range_or_error(conditions, currency, forward)
         minimum = price_range.minimum_price_minor
         maximum = price_range.maximum_price_minor
         now_ts = datetime.now(timezone.utc).isoformat()

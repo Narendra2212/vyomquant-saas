@@ -6,7 +6,7 @@ Requirements 8.1, 8.2, 8.3, 8.4, 8.6, 8.7, 8.13, 8.14.
 
 Exposes
 -------
-EVALUATOR_VERSION       ``'pricing-evaluator/1.0.0-statistical'`` - persisted beside every
+EVALUATOR_VERSION       ``'pricing-evaluator/2.0.0-statistical'`` - persisted beside every
                         evaluation, and the thing Requirement 8.3's "the same evaluator
                         version" names
 WEIGHTS                 the seven quality weights, summing to 100
@@ -21,6 +21,17 @@ quality_score(...)      the deterministic integer 0…100
 quality_components(...) the same computation's intermediates, for explainability and for
                         the "no binary floating point anywhere" assertion of P-51
 price_range(...)        ``(minimum, recommended, maximum)`` in integer Minor_Units
+evaluate(...)           the same range plus every figure that decided it (PRICE-FWD-01)
+forward_components(...) per paper / testnet / live track: its figures and 0…100 quality
+
+2.0.0 - PRICE-FWD-01: THE FORWARD RECORD
+----------------------------------------
+1.0.0 priced from backtests alone. 2.0.0 also weighs the strategy's own paper, testnet and
+real-money fills (``forward_evidence``, read from the server-written ``execution_records``):
+an ESTABLISHED track (10 closed trades over 7 days) blends into the quality - 30 % for paper,
+45 % testnet, 60 % live - and raises the ceiling from 150 % of recommended (backtests only)
+to 200 % (paper) or 250 % (testnet / live). A forward record that trades worse than its
+backtests lowers the price. The anchors moved to INR 199 … 2999 and $2.99 … $35.99.
 inputs_digest(...)      the canonical, order-independent SHA-256 over the evidence
 missing_evidence_inputs(...)  which Requirement 8.2 inputs a condition set lacks
 MissingEvidenceInputs   raised when it lacks any of them (Requirement 8.14)
@@ -134,8 +145,9 @@ from decimal import (
     localcontext,
 )
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, NamedTuple, Sequence, Tuple
+from typing import Any, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from backend_app.backend.marketplace import forward_evidence as _fwd
 from backend_app.backend.marketplace.money import (
     MINOR_UNIT_EXPONENT,
     MAX_AMOUNT_MINOR,
@@ -160,6 +172,12 @@ __all__ = [
     "quality_score",
     "quality_components",
     "price_range",
+    "evaluate",
+    "Evaluation",
+    "forward_components",
+    "evidence_tier",
+    "MAXIMUM_RATIO_PCT_BY_EVIDENCE",
+    "FORWARD_WEIGHT_PCT",
     "inputs_digest",
     "missing_evidence_inputs",
 ]
@@ -174,7 +192,7 @@ __all__ = [
 #: change to this string - Requirement 8.3's determinism is stated *per evaluator version*,
 #: so a silent formula change under an unchanged version would make a stored evaluation
 #: unreproducible. The ``-statistical`` suffix records the model family (Requirement 8.6).
-EVALUATOR_VERSION = "pricing-evaluator/1.0.0-statistical"
+EVALUATOR_VERSION = "pricing-evaluator/2.0.0-statistical"
 
 #: The seven quality weights, in whole points of a 100-point score. Read-only: a caller
 #: mutating a weight would change the price of every subsequent evaluation while the
@@ -192,21 +210,59 @@ WEIGHTS: Mapping[str, int] = MappingProxyType(
 )
 
 #: Per-currency ``(base_minor, span_minor)``. ``recommended`` runs from ``base`` at quality 0
-#: to ``base + span`` at quality 100, so the band is ``$20.00 … $200.00`` for USD and
-#: ``INR 1500.00 … INR 15000.00`` for INR. Both are expressed in Minor_Units, so no
-#: conversion happens between the anchor and the price (Requirement 8.12).
+#: to ``base + span`` at quality 100, so the band is ``INR 199.00 … INR 2999.00`` and
+#: ``$2.99 … $35.99`` a month. Both are expressed in Minor_Units, so no conversion happens
+#: between the anchor and the price (Requirement 8.12).
+#:
+#: PRICE-FWD-01 re-anchored both (2.0.0). The 1.0.0 band, INR 1500 … 15000 and $20 … $200,
+#: put a single strategy subscription above every platform plan (INR 499 … 2499 a month); a
+#: strategy is now priced alongside the platform rather than at several times it. The USD
+#: band follows the INR one at roughly INR 83 to the dollar, so a lister cannot charge six
+#: times more by choosing the other currency.
 ANCHORS: Mapping[str, Tuple[int, int]] = MappingProxyType(
     {
-        "USD": (2_000, 18_000),
-        "INR": (150_000, 1_350_000),
+        "USD": (299, 3_300),
+        "INR": (19_900, 280_000),
     }
 )
 
 #: ``minimum = 60 %`` of ``recommended``, floored at one Minor_Unit (Requirement 8.4).
 MINIMUM_RATIO_PCT = 60
 
-#: ``maximum = 250 %`` of ``recommended``, capped at :data:`ABSOLUTE_MAX_MINOR`.
+#: ``maximum = 250 %`` of ``recommended``, capped at :data:`ABSOLUTE_MAX_MINOR` - the ceiling
+#: for a strategy with an established testnet or live record. See
+#: :data:`MAXIMUM_RATIO_PCT_BY_EVIDENCE` for the lower ceilings of a thinner record.
 MAXIMUM_RATIO_PCT = 250
+
+#: PRICE-FWD-01: how far above ``recommended`` a lister may go, by the strongest forward
+#: track that is ESTABLISHED (``forward_evidence.MIN_CLOSED_TRADES`` closed trades over
+#: ``forward_evidence.MIN_SPAN_DAYS`` days). Backtests alone can be fitted to the past, so a
+#: backtest-only strategy may ask at most 150 % of the recommended price; a paper record lifts
+#: that to 200 %, and a testnet or real-money record to the full 250 %.
+MAXIMUM_RATIO_PCT_BY_EVIDENCE: Mapping[str, int] = MappingProxyType(
+    {"backtest": 150, "paper": 200, "testnet": MAXIMUM_RATIO_PCT, "live": MAXIMUM_RATIO_PCT}
+)
+
+#: PRICE-FWD-01: the share of the final quality the forward record carries, by the strongest
+#: established track. Real money is the best evidence of how a strategy trades, so it carries
+#: the most; the rest is the backtest quality.
+FORWARD_WEIGHT_PCT: Mapping[str, int] = MappingProxyType(
+    {"paper": 30, "testnet": 45, "live": 60}
+)
+
+#: PRICE-FWD-01: how much each established track counts toward the forward quality when more
+#: than one is established.
+TRACK_BLEND_WEIGHT: Mapping[str, int] = MappingProxyType({"paper": 1, "testnet": 2, "live": 3})
+
+#: PRICE-FWD-01: the three terms of one forward track's quality, in whole points of 100.
+#: ``agreement`` is the track's profit factor as a share of the backtests' median profit
+#: factor: a strategy that trades forward as its backtests said keeps the points, one that
+#: falls short of them loses them.
+FORWARD_TERM_WEIGHTS: Mapping[str, int] = MappingProxyType(
+    {"profit_factor": 45, "winrate": 25, "agreement": 30}
+)
+#: A forward profit factor with no losing trade at all counts as this, the top of its scale.
+FORWARD_PROFIT_FACTOR_CAP = Decimal("2.5")
 
 #: Requirement 8.4's ceiling: ``maximum_price <= 100000000`` Minor_Units.
 ABSOLUTE_MAX_MINOR = 100_000_000
@@ -335,6 +391,15 @@ _HUNDRED = 100
 
 # Import-time consistency checks. Each one is a claim made in prose above; a wrong constant
 # would otherwise surface as a mispriced Listing rather than as a failed import.
+if sum(FORWARD_TERM_WEIGHTS.values()) != 100:
+    raise AssertionError("FORWARD_TERM_WEIGHTS must sum to 100")
+if set(FORWARD_WEIGHT_PCT) != set(_fwd.TRACKS) or set(TRACK_BLEND_WEIGHT) != set(_fwd.TRACKS):
+    raise AssertionError("every forward track needs a forward weight and a blend weight")
+if not all(0 < w < 100 for w in FORWARD_WEIGHT_PCT.values()):
+    raise AssertionError("a forward weight is a share of the quality, strictly 0..100")
+if not all(MINIMUM_RATIO_PCT <= 100 <= r <= MAXIMUM_RATIO_PCT
+           for r in MAXIMUM_RATIO_PCT_BY_EVIDENCE.values()):
+    raise AssertionError("every maximum ratio must keep minimum <= recommended <= maximum")
 if sum(WEIGHTS.values()) != 100:
     raise AssertionError(
         f"WEIGHTS must sum to 100, got {sum(WEIGHTS.values())} - the quality score is "
@@ -583,24 +648,112 @@ def quality_score(conditions: Any) -> int:
 # ══════════════════════════════════════════════════════════════════════════
 
 
-def price_range(conditions: Any, currency: Any) -> PriceRange:
-    """Compute the Price_Range for one Submission in one currency.
+class Evaluation(NamedTuple):
+    """One full evaluation: the range, and every figure that decided it.
 
-    Integer Minor_Units end to end from :func:`quality_score` onward:
-    ``recommended = base + (span * Q) // 100``, ``minimum = max(1, (rec * 60) // 100)`` and
-    ``maximum = min(100_000_000, (rec * 250) // 100)``. ``//`` on non-negative integers is
-    exact at every magnitude, so there is no rounding policy to choose and no precision
-    ceiling to overflow (Requirements 8.1, 8.13).
+    ``backtest_quality`` is :func:`quality_score`; ``forward_quality`` the blended quality of
+    the established forward tracks (``None`` when none is established); ``quality`` the final
+    figure the recommended price is formed from; ``tier`` the strongest established track (or
+    ``'backtest'``); ``forward`` the per-track breakdown :func:`forward_components` returns.
+    """
 
-    Args:
-        conditions: The Backtest_Conditions for the Submission, as mappings keyed by column
-            name or as objects exposing the columns as attributes.
-        currency: The Listing's ISO 4217 currency code, matched case-sensitively against
-            :data:`ANCHORS`.
+    price_range: PriceRange
+    backtest_quality: int
+    forward_quality: Optional[int]
+    quality: int
+    tier: str
+    forward_weight_pct: int
+    maximum_ratio_pct: int
+    forward: Mapping[str, Mapping[str, Any]]
 
-    Returns:
-        A :class:`PriceRange` of three ``int`` Minor_Unit amounts satisfying
-        ``1 <= minimum <= recommended <= maximum <= 100_000_000`` (Requirement 8.4).
+
+def evidence_tier(forward: Optional[Mapping[str, Any]]) -> str:
+    """The strongest ESTABLISHED forward track - ``'live'``, ``'testnet'``, ``'paper'`` - or
+    ``'backtest'`` when there is none (or no forward record was supplied)."""
+    if not forward:
+        return "backtest"
+    for track in ("live", "testnet", "paper"):
+        stats = forward.get(track)
+        if stats is not None and stats.established:
+            return track
+    return "backtest"
+
+
+def forward_components(
+    forward: Optional[Mapping[str, Any]], conditions: Any
+) -> Mapping[str, Mapping[str, Any]]:
+    """Per forward track: its figures, whether it is established, and its 0…100 quality.
+
+    The quality of one track is three ``clamp01`` terms times :data:`FORWARD_TERM_WEIGHTS`:
+    profit factor (1.0 scores nothing, 2.5 full marks), win rate (40 % nothing, 70 % full)
+    and agreement - the track's profit factor as a share of the backtests' median, so falling
+    short of the backtests costs points and matching or beating them keeps all of them. A
+    track that is not established carries ``quality = None`` and what it still needs.
+    """
+    out: Dict[str, Mapping[str, Any]] = {}
+    if not forward:
+        return MappingProxyType(out)
+    bt_pf = quality_components(conditions)["profit_factor_median"]
+    with localcontext(_EVALUATION_CONTEXT):
+        for track in _fwd.TRACKS:
+            stats = forward.get(track)
+            if stats is None:
+                continue
+            closed = stats.closed_trades
+            win_rate = (
+                Decimal(stats.winning_trades) * 100 / Decimal(closed) if closed else _ZERO
+            )
+            if stats.gross_loss > 0:
+                pf = stats.gross_profit / stats.gross_loss
+            else:
+                pf = FORWARD_PROFIT_FACTOR_CAP if stats.gross_profit > 0 else _ZERO
+            span = stats.span_days
+            entry: Dict[str, Any] = {
+                "fills": stats.fills,
+                "closed_trades": closed,
+                "winning_trades": stats.winning_trades,
+                "win_rate_pct": win_rate.quantize(Decimal("0.01")),
+                "profit_factor": pf.quantize(Decimal("0.01")),
+                "span_days": span.quantize(Decimal("0.1")),
+                "established": stats.established,
+                "trades_needed": max(0, _fwd.MIN_CLOSED_TRADES - closed),
+                "days_needed": max(_ZERO, Decimal(_fwd.MIN_SPAN_DAYS) - span).quantize(
+                    Decimal("0.1")
+                ),
+                "quality": None,
+            }
+            if stats.established:
+                q = (
+                    _clamp01((pf - PROFIT_FACTOR_FLOOR) / PROFIT_FACTOR_SPAN)
+                    * FORWARD_TERM_WEIGHTS["profit_factor"]
+                    + _clamp01((win_rate - WINRATE_FLOOR_PCT) / WINRATE_SPAN_PCT)
+                    * FORWARD_TERM_WEIGHTS["winrate"]
+                    + _clamp01(pf / max(bt_pf, _ONE)) * FORWARD_TERM_WEIGHTS["agreement"]
+                )
+                entry["quality"] = int(q.quantize(_ONE, rounding=ROUND_HALF_EVEN))
+            out[track] = MappingProxyType(entry)
+    return MappingProxyType(out)
+
+
+def evaluate(
+    conditions: Any, currency: Any, forward: Optional[Mapping[str, Any]] = None
+) -> Evaluation:
+    """Compute the Price_Range and every figure behind it, for one Submission in one currency.
+
+    ``forward`` is ``forward_evidence.summarize(...)`` of the strategy's own execution record,
+    or ``None`` for a backtest-only evaluation. Integer Minor_Units end to end from the
+    quality onward (Requirements 8.1, 8.13)::
+
+        Qb  = quality_score(conditions)                       backtest quality, 0..100
+        F   = blend of the ESTABLISHED tracks' qualities      (TRACK_BLEND_WEIGHT)
+        w   = FORWARD_WEIGHT_PCT[strongest established track]  (0 when none)
+        Q   = round_half_even(((100 - w) * Qb + w * F) / 100)
+        rec = base + (span * Q) // 100
+        min = max(1, (rec * 60) // 100)
+        max = min(100_000_000, (rec * MAXIMUM_RATIO_PCT_BY_EVIDENCE[tier]) // 100)
+
+    So an established forward record can raise the price (it traded as its backtests said)
+    or lower it (it did not), and without one the ceiling is held at 150 %.
 
     Raises:
         MissingEvidenceInputs: If the evidence is absent or lacks a Requirement 8.2 input.
@@ -610,13 +763,29 @@ def price_range(conditions: Any, currency: Any) -> PriceRange:
     """
     rows = _as_rows(conditions)
     _require(rows, PRICING_INPUTS)
-
     base, span = _anchor(currency)
-    quality = quality_score(rows)
+    backtest_quality = quality_score(rows)
+    tracks = forward_components(forward, rows)
+    tier = evidence_tier(forward)
 
+    established = [(t, e["quality"]) for t, e in tracks.items() if e["established"]]
+    if established:
+        total_weight = sum(TRACK_BLEND_WEIGHT[t] for t, _ in established)
+        blended = sum(TRACK_BLEND_WEIGHT[t] * q for t, q in established)
+        # Integer half-even division: exact, and the same on every platform.
+        forward_quality = _div_half_even(blended, total_weight)
+        weight = FORWARD_WEIGHT_PCT[tier]
+        quality = _div_half_even(
+            (100 - weight) * backtest_quality + weight * forward_quality, 100
+        )
+    else:
+        forward_quality, weight, quality = None, 0, backtest_quality
+    _invariant(0 <= quality <= 100, f"final quality {quality} escaped 0..100")
+
+    max_ratio = MAXIMUM_RATIO_PCT_BY_EVIDENCE[tier]
     recommended = base + (span * quality) // _HUNDRED
     minimum = max(1, (recommended * MINIMUM_RATIO_PCT) // _HUNDRED)
-    maximum = min(ABSOLUTE_MAX_MINOR, (recommended * MAXIMUM_RATIO_PCT) // _HUNDRED)
+    maximum = min(ABSOLUTE_MAX_MINOR, (recommended * max_ratio) // _HUNDRED)
 
     # The closing invariant of Requirement 8.4, stated once, at the only place a Price_Range
     # is produced. A raise rather than a bare ``assert``: ``python -O`` strips ``assert``,
@@ -627,7 +796,37 @@ def price_range(conditions: Any, currency: Any) -> PriceRange:
         f"price range out of order or out of bounds: {minimum}, {recommended}, {maximum} "
         f"for quality {quality} in {currency}",
     )
-    return PriceRange(minimum, recommended, maximum)
+    return Evaluation(
+        price_range=PriceRange(minimum, recommended, maximum),
+        backtest_quality=backtest_quality,
+        forward_quality=forward_quality,
+        quality=quality,
+        tier=tier,
+        forward_weight_pct=weight,
+        maximum_ratio_pct=max_ratio,
+        forward=tracks,
+    )
+
+
+def price_range(
+    conditions: Any, currency: Any, forward: Optional[Mapping[str, Any]] = None
+) -> PriceRange:
+    """The Price_Range alone - :func:`evaluate` without the breakdown.
+
+    Returns:
+        A :class:`PriceRange` of three ``int`` Minor_Unit amounts satisfying
+        ``1 <= minimum <= recommended <= maximum <= 100_000_000`` (Requirement 8.4).
+    """
+    return evaluate(conditions, currency, forward).price_range
+
+
+def _div_half_even(numerator: int, denominator: int) -> int:
+    """``numerator / denominator`` rounded half-to-even, in integers only."""
+    quotient, remainder = divmod(numerator, denominator)
+    doubled = 2 * remainder
+    if doubled > denominator or (doubled == denominator and quotient % 2 == 1):
+        quotient += 1
+    return quotient
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -635,7 +834,7 @@ def price_range(conditions: Any, currency: Any) -> PriceRange:
 # ══════════════════════════════════════════════════════════════════════════
 
 
-def inputs_digest(conditions: Any) -> str:
+def inputs_digest(conditions: Any, forward: Optional[Mapping[str, Any]] = None) -> str:
     """Return the canonical SHA-256 digest of a Backtest_Evidence set.
 
     The digest answers exactly one question: is this the same evidence the stored evaluation
@@ -668,7 +867,13 @@ def inputs_digest(conditions: Any) -> str:
 
     entries = [_digest_entry(row) for row in rows]
     entries.sort(key=lambda entry: (entry["id"], _canonical_json(entry)))
-    return hashlib.sha256(_canonical_json(entries).encode("utf-8")).hexdigest()
+    backtest = hashlib.sha256(_canonical_json(entries).encode("utf-8")).hexdigest()
+    if forward is None:
+        return backtest
+    # PRICE-FWD-01: the forward record is part of the evidence. A new fill on any track
+    # changes the digest, so ``POST .../price`` recomputes against the record as it stands.
+    combined = '{"backtest":"' + backtest + '","forward":' + _fwd.canonical(forward) + "}"
+    return hashlib.sha256(combined.encode("utf-8")).hexdigest()
 
 
 def missing_evidence_inputs(

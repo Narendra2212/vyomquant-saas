@@ -667,12 +667,6 @@ REGISTER: Tuple[Reviewed, ...] = (
              "library_subscriptions the authoritative table for the second and it is not the plan "
              "table. Neither calls the other and neither could. Shape similarity 0.20."),
     # ── cross-surface (Python vs the browser API client) ──────────────────
-    Reviewed("price_range", "price_range", f"{_MP}/pricing_evaluator.py",
-             "priceRange", f"{_JS}/library.js", Signal.CROSS_SURFACE,
-             "opposite sides of the wire: library.js's priceRange builds the query string for a "
-             "price-filtered Listing request, and this is the server-side admissible-price-range "
-             "evaluation the endpoint applies (Requirement 7.1). A browser client calling an "
-             "endpoint is the reuse Requirement 30.2 wants, not a duplicate of it."),
     Reviewed("reject", "ReferenceLedger.reject", f"{_PP}/paper_replay.py",
              "reject", f"{_JS}/library.js", Signal.CROSS_SURFACE,
              "library.js's reject posts an admin submission rejection; ReferenceLedger.reject is "

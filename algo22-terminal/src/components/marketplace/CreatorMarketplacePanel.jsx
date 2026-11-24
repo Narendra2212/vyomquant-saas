@@ -362,7 +362,8 @@ export default function CreatorMarketplacePanel({ strategy }) {
         ) : (
           <div style={{ display: 'grid', gap: 8 }}>
             <div style={body}>
-              The allowed range is computed from your submitted backtest evidence. Subscribers pay monthly; you receive 90%.
+              The allowed range is computed from your submitted backtests and from how this strategy has
+              actually traded in paper, testnet and live. Subscribers pay monthly; you receive 90%.
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <select aria-label="Currency" value={currency} onChange={(e) => { setCurrency(e.target.value); setRange(null); }} style={inputStyle}>
@@ -379,6 +380,7 @@ export default function CreatorMarketplacePanel({ strategy }) {
                 {minorToText(range.maximum_price_minor, range.currency)}
               </div>
             )}
+            {range?.breakdown && <PriceEvidence breakdown={range.breakdown} />}
             {range && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
@@ -398,6 +400,52 @@ export default function CreatorMarketplacePanel({ strategy }) {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+const TRACK_LABEL = { paper: 'Paper trading', testnet: 'Testnet', live: 'Live (real money)' };
+const TIER_TEXT = {
+  backtest: 'Backtests only. The maximum is held at 150% of the recommended price until a paper, testnet or live record is established.',
+  paper: 'Backtests plus an established paper record (maximum up to 200% of recommended).',
+  testnet: 'Backtests plus an established testnet record (maximum up to 250% of recommended).',
+  live: 'Backtests plus an established real-money record (maximum up to 250% of recommended).',
+};
+
+/**
+ * PRICE-FWD-01: why the range is what it is. Every figure comes from the server's
+ * `breakdown`; nothing is recomputed here.
+ */
+export function PriceEvidence({ breakdown }) {
+  const tracks = breakdown.tracks || {};
+  const rule = breakdown.establish_rule || {};
+  return (
+    <div data-testid="price-evidence" style={{ ...body, display: 'grid', gap: 4 }}>
+      <div>
+        Quality {breakdown.quality}/100 · backtests {breakdown.backtest_quality}/100
+        {breakdown.forward_quality !== null && breakdown.forward_quality !== undefined
+          ? ` · forward record ${breakdown.forward_quality}/100 (counts ${breakdown.forward_weight_pct}%)`
+          : ''}
+      </div>
+      <div>{TIER_TEXT[breakdown.evidence_tier] || ''}</div>
+      {['paper', 'testnet', 'live'].map((track) => {
+        const t = tracks[track];
+        if (!t) return null;
+        if (!t.fills) return <div key={track}>{TRACK_LABEL[track]}: no trades yet.</div>;
+        const facts = `${t.closed_trades} closed trades over ${t.span_days} days, win rate ${t.win_rate_pct}%, profit factor ${t.profit_factor}`;
+        if (t.established) {
+          return <div key={track}>{TRACK_LABEL[track]}: {facts} — quality {t.quality}/100.</div>;
+        }
+        const needs = [
+          t.trades_needed > 0 ? `${t.trades_needed} more closed trades` : null,
+          Number(t.days_needed) > 0 ? `${t.days_needed} more days` : null,
+        ].filter(Boolean).join(' and ');
+        return (
+          <div key={track}>
+            {TRACK_LABEL[track]}: {facts} — not counted yet (needs {needs}; the rule is {rule.min_closed_trades} trades over {rule.min_span_days} days).
+          </div>
+        );
+      })}
     </div>
   );
 }
