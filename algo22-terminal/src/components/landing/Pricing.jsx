@@ -186,23 +186,26 @@ const PLANS = [
  * lifetime total is the single most misleading thing a capacity table can do.
  */
 const COMPARISON = [
+  // PRICING-MARGIN-01 (2026-11-24): paper/live strategies, backtests, ML and optimization runs were
+  // cut so a subscriber using ALL of a plan still leaves 50% margin after GST, gateway, AWS and fixed
+  // costs. The model is scripts/unit_economics.py; these must equal subscription_engine.py.
   { label: 'Active strategies', values: [1, 3, 10, 25, 'Custom'] },
-  { label: 'Paper strategies', values: [1, 3, 10, 25, 'Custom'] },
+  { label: 'Paper strategies', values: [1, 1, 2, 5, 'Custom'] },
   // LIVE-DISC-01: the count is enforced, but the WORD "live" promises something the platform
   // does not currently do. `VYOMQUANT_LIVE_SANDBOX_ONLY=true` in production makes
   // `core/live_execution_gate.assert_sandbox_only_policy` refuse every venue write that is not
   // proven to address an exchange testnet, so a Trader subscriber who buys "3 live strategies"
   // and connects real keys has every order refused. The qualifier is on the row because this
   // table is the last thing read before a purchase.
-  { label: 'Live strategies', values: [0, 3, 10, 25, 'Custom'], note: 'sandbox venues today' },
+  { label: 'Live strategies', values: [0, 1, 3, 10, 'Custom'], note: 'sandbox venues today' },
   { label: 'Exchange connections', values: [1, 2, 5, 8, 'Custom'] },
   { label: 'Trading accounts', values: [1, 1, 3, 5, 'Custom'] },
-  { label: 'Backtests', values: [10, 100, 500, 1500, 'Custom'], monthly: true },
+  { label: 'Backtests', values: [10, 100, 300, 1000, 'Custom'], monthly: true },
   { label: 'Custom indicators', values: [3, 10, 30, 75, 'Custom'] },
   { label: 'Strategy versions', values: [3, 10, 25, 50, 'Custom'], perStrategy: true },
-  { label: 'ML models', values: [0, 0, 5, 15, 'Custom'] },
-  { label: 'ML training runs', values: [0, 0, 50, 200, 'Custom'], monthly: true },
-  { label: 'Optimization runs', values: [0, 25, 100, 400, 'Custom'], monthly: true },
+  { label: 'ML models', values: [0, 0, 3, 10, 'Custom'] },
+  { label: 'ML training runs', values: [0, 0, 6, 10, 'Custom'], monthly: true },
+  { label: 'Optimization runs', values: [0, 3, 20, 20, 'Custom'], monthly: true },
   { label: 'Marketplace browsing', values: [true, true, true, true, true] },
   { label: 'Marketplace subscriptions', values: [0, 3, 10, 25, 'Custom'] },
   { label: 'Marketplace listings', values: [0, 0, 5, 15, 'Custom'] },
@@ -901,6 +904,15 @@ export default function Pricing() {
                 Marketplace publishing is available to Pro Quant and Business. &ldquo;Custom&rdquo;
                 means capacity agreed per contract and recorded on the account, not an open-ended
                 allowance.
+              </p>
+              {/* PRICING-MARGIN-01. The per-run compute ceilings in `ml_training_policy`
+                  (ML_TIER_CAPS / ML_TIER_SEARCH_CAPS) are part of what a plan buys, so they are
+                  stated where the run counts are. */}
+              <p className="mt-3 text-body text-content-secondary">
+                Each run is time-limited: an optimization search runs for up to 30 minutes, an ML
+                training run for up to 15 minutes on Pro Quant and 30 minutes on Business. Live and
+                paper strategies keep running around the clock and count against the plan while
+                they are deployed.
               </p>
               {/* LIVE-DISC-01. The capacity table above is accurate to the row — every figure
                   matches `core/subscription_engine.PLAN_LIMITS`. What it could not say is that

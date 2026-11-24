@@ -2809,7 +2809,8 @@ ML_TIER_CAPS: Mapping[TenantPlan, TierTrainingCaps] = {
         max_epochs=300,
         max_rows=200_000,
         max_feature_columns=200,
-        max_duration_seconds=1_800,
+        # PRICING-MARGIN-01: was 1,800 s. See scripts/unit_economics.py.
+        max_duration_seconds=900,
         max_memory_mb=2_048,
         max_model_size_mb=256,
         min_concurrent_jobs_per_user=1,
@@ -2818,7 +2819,8 @@ ML_TIER_CAPS: Mapping[TenantPlan, TierTrainingCaps] = {
         max_epochs=3_000,
         max_rows=2_000_000,
         max_feature_columns=200,
-        max_duration_seconds=3_600,
+        # PRICING-MARGIN-01: was 3,600 s. See scripts/unit_economics.py.
+        max_duration_seconds=1_800,
         max_memory_mb=4_096,
         max_model_size_mb=1_024,
         min_concurrent_jobs_per_user=2,
@@ -3740,15 +3742,15 @@ def resolve_budget(
 # WHAT IS NOT DUPLICATED HERE
 # ---------------------------
 # How many SEARCHES a month an account may run is already decided and already enforced:
-# ``Resource.OPTIMIZATIONS`` in ``SubscriptionEngine`` (Free 0, Trader 25, Pro Quant 100,
-# Business 400) metered by ``check_optimization_quota``. Nothing below re-decides that.
+# ``Resource.OPTIMIZATIONS`` in ``SubscriptionEngine`` (Free 0, Trader 3, Pro Quant 20,
+# Business 20 - PRICING-MARGIN-01) metered by ``check_optimization_quota``. Nothing below re-decides that.
 # What is missing - and what this adds - is a bound on how much compute ONE search may
 # spend, which no existing table carries.
 #
 # WHY A SEPARATE TIER TABLE RATHER THAN REUSING ML_TIER_CAPS
 # ---------------------------------------------------------
 # Because the entitlements genuinely differ. ``ML_TIER_CAPS`` is zero for BASIC, because
-# Trader includes no ML training - but Trader DOES include 25 optimizations a month.
+# Trader includes no ML training - but Trader DOES include 3 optimizations a month.
 # Deriving a search budget from the ML wall clock would give an entitled Trader account
 # zero seconds of search, which is a refusal of something they paid for.
 
@@ -3786,11 +3788,13 @@ ML_TIER_SEARCH_CAPS: Mapping[TenantPlan, TierSearchCaps] = {
     TenantPlan.BASIC: TierSearchCaps(
         max_trials=50, max_concurrent_trials=1, max_total_seconds=1_800
     ),
+    # PRICING-MARGIN-01: one search is bounded so the plan's monthly allowance cannot cost more
+    # than its 50% margin allows (scripts/unit_economics.py). Was 3,600 s x 2 and 10,800 s x 4.
     TenantPlan.PROFESSIONAL: TierSearchCaps(
-        max_trials=200, max_concurrent_trials=2, max_total_seconds=3_600
+        max_trials=200, max_concurrent_trials=1, max_total_seconds=1_800
     ),
     TenantPlan.ENTERPRISE: TierSearchCaps(
-        max_trials=500, max_concurrent_trials=4, max_total_seconds=10_800
+        max_trials=500, max_concurrent_trials=2, max_total_seconds=1_800
     ),
 }
 
@@ -3900,7 +3904,15 @@ def resolve_search_budget(
         floor_trials = 0
     else:
         floor_trials = min(MIN_MEANINGFUL_SEARCH_TRIALS, tier.max_trials)
-        approved = min(tier.max_trials, by_duration) if by_duration > 0 else tier.max_trials
+        # "No time limit configured" and "the time limit allows zero trials" are different, and
+        # the old `by_duration > 0` test read the second as the first: a trial estimated longer
+        # than the whole search limit was granted the tier's FULL trial count, unwarned. Only an
+        # unset limit is unbounded; a limit that fits no trial falls to the floor below.
+        approved = (
+            tier.max_trials
+            if tier.max_total_seconds <= 0
+            else min(tier.max_trials, by_duration)
+        )
         if approved < floor_trials:
             approved = floor_trials
             warnings.append(

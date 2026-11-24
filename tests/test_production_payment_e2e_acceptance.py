@@ -258,8 +258,8 @@ class TestPlanEntitlementsAPIEnforcement:
         assert await require_marketplace_browse(user, sb) is True
         assert await require_marketplace_subscribe(user, sb) is True
         assert await require_marketplace_publish(user, sb) is True
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BOTS.value) == 25
-        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_TRAININGS.value) == 200
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.BOTS.value) == 10
+        assert SubscriptionEngine.get_quota_limit("enterprise", Resource.ML_TRAININGS.value) == 10
         assert (
             SubscriptionEngine.get_quota_limit("enterprise", Resource.MARKETPLACE_PUBLISHED.value)
             == 15
