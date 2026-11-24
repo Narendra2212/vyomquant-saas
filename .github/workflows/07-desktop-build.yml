@@ -493,7 +493,7 @@ jobs:
       # not assumed. The screenshot is evidence, not a gate; the liveness check is the gate.
       - name: Install Linux smoke-test dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y xvfb imagemagick xdotool tesseract-ocr
+        run: sudo apt-get install -y xvfb imagemagick xdotool x11-utils tesseract-ocr
 
       - name: Launch smoke test
         shell: bash
@@ -586,7 +586,7 @@ jobs:
           for i in $(seq 1 45); do
             sleep 2
             WID=$(xdotool search --class algo22-terminal 2>/dev/null | while read -r w; do
-                    xwininfo -id "$w" | grep -q 'Width: 1280' && echo "$w"; done | head -n 1)
+                    xwininfo -id "$w" | grep -q 'Width: 1280' && echo "$w"; done | head -n 1) || true
             [ -n "$WID" ] || continue
             import -window "$WID" smoke/linux-window.png
             # Variation, not brightness: a blank window is uniform whether it is black or
