@@ -40,6 +40,15 @@ describe('PageHeader: the reserved block is the same height whatever it holds', 
     expect(PAGE_HEADER_HEIGHT_PX).toBe(64);
   });
 
+  it('never shrinks in a flex column, so a short (zoomed-in) viewport cannot collapse it', () => {
+    // Every page renders this as the first child of a `flex-col` scroll container, and
+    // `overflow: hidden` lets a flex item shrink below its height. Without `flex-shrink: 0`
+    // a 960x600 viewport (150% zoom on 1440x900) squeezed it to 0px and the title vanished.
+    render(<PageHeader title="Portfolio" />);
+    expect(header().style.flexShrink).toBe('0');
+    expect(header().style.height).toBe('64px');
+  });
+
   it('reserves the same 64px with a breadcrumb, an environment badge and actions', () => {
     render(
       <MemoryRouter>
