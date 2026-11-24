@@ -8,7 +8,6 @@ processes), and the readiness credential probe 956. The Free-plan instance froze
 import asyncio
 import time
 
-import pytest
 
 from backend_app.core import cluster_lease
 
