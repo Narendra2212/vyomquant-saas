@@ -444,7 +444,7 @@ import { CommandButton } from '../components/ds/CommandButton';
 import { MfaStepUpDialog } from '../components/MfaStepUpDialog';
 import { isMfaStepUpRequired } from '../lib/mfaStepUp';
 import { SUBSCRIPTION_CONTROL, subscriptionControlFor } from '../lib/billingControls';
-import { resolveTrialState } from '../lib/trialState';
+import { planOffersTrial, resolveTrialState, trialOfferCopy } from '../lib/trialState';
 import { DataTable } from '../components/ds/DataTable';
 import { Metric, NotAvailableMarker } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
@@ -979,6 +979,7 @@ export default function Billing() {
   );
   const readEntitlements = useCallback(() => api.billing.getEntitlements(), []);
   const readInvoices = useCallback(() => api.billing.getInvoices(), []);
+  const readTrialEligibility = useCallback(() => api.billing.getTrialEligibility(), []);
   /*
     NO `readMethods`. REMOVED BY BILL-HIST-02, with the *Payment methods* panel that was its
     only reader.
@@ -998,6 +999,41 @@ export default function Billing() {
   const plans = usePanelState(readPlans, { deps: [] });
   const entitlements = usePanelState(readEntitlements, { deps: [], intervalMs: REFRESH.SLOW });
   const invoices = usePanelState(readInvoices, { deps: [], intervalMs: REFRESH.SLOW });
+
+  /*
+    BILL-TRIAL-01: whether THIS ACCOUNT may still take a trial.
+
+    A FOURTH READ, and deliberately not folded into the entitlements one even though that
+    payload carries `trial_consumed`. Entitlements are cached server-side and refreshed on a
+    SLOW interval; this answer changes at one instant — when a trial is authenticated — and a
+    stale "eligible" leaves a trial button on screen for somebody who just used theirs.
+    Pressing it would produce a full charge where they expected the trial price, which is the
+    one mistake this surface must not make.
+
+    It is NOT on an interval for the same reason it is separate: it is read when the page
+    loads and re-read after a checkout, and nothing else changes it.
+
+    A FAILED READ MEANS NO TRIAL IS OFFERED, not "offer it anyway". `planOffersTrial` treats a
+    null eligibility as "show the catalogue offer", which is right for the anonymous pricing
+    page and wrong here, so the failure case passes an explicit `{eligible: false}` rather
+    than letting the absence read as permission.
+  */
+  const trialEligibility = usePanelState(readTrialEligibility, { deps: [] });
+  const refetchTrialEligibility = trialEligibility.refetch;
+  /*
+    `{eligible: false}` when the read has not landed or failed, NOT the raw absence.
+
+    `planOffersTrial` treats a null eligibility as "show the catalogue offer", which is the
+    right default for the anonymous pricing page — a visitor has no account to check — and the
+    wrong one here. On this page an absent answer would advertise a trial to an account that
+    may already have used it, and the button would then open a full-price checkout.
+
+    So the absence is converted into an explicit refusal rather than passed through. The cost
+    is that a failed read hides the offer from someone genuinely eligible until they reload;
+    the alternative cost is charging someone ₹999 under a button that said ₹1.
+  */
+  const trialEligibilityBody = (trialEligibility.data?.data ?? trialEligibility.data)
+    ?? { eligible: false };
 
   // Stable by `usePanelState`'s second inversion, so the socket effect below can depend on
   // them without being torn down and rebuilt on every render.
@@ -1039,6 +1075,19 @@ export default function Billing() {
     refetchInvoices();
     refetchPlans();
     /*
+      BILL-TRIAL-01. Trial eligibility is re-read here, and this is the line that stops the
+      worst stale-state bug this surface can have: a trader authenticates a trial, the socket
+      fires, the page refreshes everything EXCEPT eligibility, and the "Start 10-day trial"
+      button is still on screen for a trial they have just used. Pressing it would open a
+      checkout at the full price — the server correctly refuses to issue a second trial — so
+      the button would charge them ₹999 where it had just said ₹1.
+
+      The server is the authority either way (`_trial_eligibility` plus the
+      one-trial-per-account index), so the worst case is a refused trial rather than a second
+      one. But being refused is not the point: the point is not offering it.
+    */
+    refetchTrialEligibility();
+    /*
       And the SHARED entitlement snapshot every gate in the app reads
       (`hooks/useEntitlements.js`). Without this line a plan change would be visible on this page
       and nowhere else until the snapshot went stale on its own — the sidebar, the account menu and
@@ -1047,7 +1096,7 @@ export default function Billing() {
       the app has to be told.
     */
     refreshEntitlements();
-  }, [refetchEntitlements, refetchInvoices, refetchPlans]);
+  }, [refetchEntitlements, refetchInvoices, refetchPlans, refetchTrialEligibility]);
 
   /*
     Real-time subscription updates, over the one session socket.
@@ -1661,6 +1710,21 @@ export default function Billing() {
 
       return {
         id: plan?.id ?? `plan-${index}`,
+        /*
+          BILL-TRIAL-01: the server's own entry, unprojected.
+
+          Everything else on this object is a `reported()` wrapper around a single figure,
+          which is what the renderer needs and what makes an unreadable value render its
+          marker rather than a fabricated default. The trial terms are a nested RECORD rather
+          than a figure — two amounts, two currencies, a day count and an interval, which
+          `trialOfferCopy` reads together and refuses to render partially — so projecting them
+          field by field would mean reimplementing that refusal here, in the one place it must
+          not be got wrong.
+
+          Kept narrow on purpose: nothing but the trial logic reads this, and it is not a
+          licence to bypass the projection for figures that have one.
+        */
+        raw: plan && typeof plan === 'object' ? plan : null,
         recommended: plan?.recommended === true,
         name: fromNullable(plan?.name, FIELD.cataloguePlanName.reason),
         description: fromNullable(plan?.description, FIELD.cataloguePlanDescription.reason),
@@ -2400,6 +2464,27 @@ export default function Billing() {
               while labelling another; Free and the custom tier simply stay on their own line.
             */
             const showsAnnual = checkoutInterval === 'year' && plan.hasAnnual;
+            /*
+              BILL-TRIAL-01: the trial offer for THIS card, or null.
+
+              Two independent conditions, both the server's: the plan must carry trial terms
+              (`trial_terms` returns null for Free and the sales-led tier) AND this account
+              must still be eligible. `planOffersTrial` takes the eligibility payload for the
+              second half — passing it is what makes this different from the public pricing
+              page, where there is no account to check.
+
+              Read off `plan.raw` rather than `plan`, because `cataloguePlans` projects the
+              server payload into `reported()` wrappers for rendering and the trial terms are
+              a nested record rather than a single figure. The raw entry is the server's own
+              object, which is what `trialOfferCopy` is written against.
+
+              Not offered on the plan the account is already on: there is nothing to trial.
+            */
+            const planTrial = isCurrent
+              ? null
+              : planOffersTrial(plan.raw, trialEligibilityBody, checkoutInterval)
+                ? trialOfferCopy(plan.raw, checkoutInterval)
+                : null;
             const checkoutBlockedReason = isCurrent
               ? 'This is already your plan, so there is nothing to change.'
               : plan.isCustomPriced
@@ -2545,9 +2630,57 @@ export default function Billing() {
                 {/* fontSize: 12 → `ds/CommandButton`'s own step, and `color: "#000"` with it.
                     `disabledReason` replaces a `title` attribute that no keyboard or screen
                     reader path reached (Requirement 15.3). */}
-                <div className="mt-5">
+                {/* ── BILL-TRIAL-01: the trial offer on the card ─────────────────────────
+                    THIS IS THE ONLY PLACE A SIGNED-IN TRADER CAN START A TRIAL. The landing
+                    page advertises it, but a visitor who already has an account lands here,
+                    and without this the offer is invisible to exactly the people most likely
+                    to take it.
+
+                    Both figures in one sentence, from `trialOfferCopy`, for the reason that
+                    function refuses to return a partial answer: "₹1 for 10 days" without the
+                    renewal price beside it is the dark pattern this feature is shaped against,
+                    and it is no more acceptable on the billing page than on the pricing page.
+
+                    Rendered only when the server says BOTH that the plan offers a trial and
+                    that this account is still eligible — `planOffersTrial` takes the
+                    eligibility payload for that second half, so a trader who has used their
+                    trial sees the ordinary Subscribe button rather than an offer that would
+                    silently fall back to a full charge. */}
+                {planTrial ? (
+                  <p
+                    className="mt-3 text-body font-semibold text-brand"
+                    data-testid={`billing-trial-offer-${plan.id}`}
+                  >
+                    {planTrial.sentence}
+                  </p>
+                ) : null}
+
+                {/* fontSize: 12 → `ds/CommandButton`'s own step, and `color: "#000"` with it.
+                    `disabledReason` replaces a `title` attribute that no keyboard or screen
+                    reader path reached (Requirement 15.3). */}
+                <div className="mt-5 flex flex-col gap-2">
+                  {/* The trial is the PRIMARY action when it is on offer, and the full-price
+                      purchase stays available beside it as a secondary. Two buttons rather
+                      than one that changes meaning: `handleCheckout`'s third argument is what
+                      decides whether a standing mandate is registered, and a single control
+                      whose behaviour depended on state is how a trader ends up with an autopay
+                      instruction they did not ask for. */}
+                  {planTrial ? (
+                    <CommandButton
+                      intent="primary"
+                      onClick={() => handleCheckout(plan.id, plan.denomination, true)}
+                      loading={checkoutInFlight === plan.id}
+                      loadingLabel="Opening checkout"
+                      disabled={checkoutBlockedReason !== null}
+                      disabledReason={checkoutBlockedReason ?? undefined}
+                      className="w-full"
+                      data-testid={`billing-trial-cta-${plan.id}`}
+                    >
+                      {`Start ${planTrial.days}-day trial — ${planTrial.trialLabel}`}
+                    </CommandButton>
+                  ) : null}
                   <CommandButton
-                    intent={isCurrent ? 'secondary' : 'primary'}
+                    intent={isCurrent || planTrial ? 'secondary' : 'primary'}
                     icon={isCurrent ? CheckCircle : undefined}
                     onClick={() => handleCheckout(plan.id, plan.denomination)}
                     loading={checkoutInFlight === plan.id}
@@ -2559,8 +2692,17 @@ export default function Billing() {
                     {/* The server's own CTA wording when it sent one ("Start Automating",
                         "Scale to Business", "Talk to Sales"), so the button a trader presses is
                         labelled by the same catalogue that prices it. `Subscribe` remains the
-                        fallback for a plan that carries no label. */}
-                    {isCurrent ? 'Current plan' : (plan.ctaLabel ?? 'Subscribe')}
+                        fallback for a plan that carries no label.
+
+                        When a trial is offered above, this one says what it does plainly
+                        instead — "Subscribe at full price" — because next to "Start 10-day
+                        trial — ₹1.00" the catalogue's marketing label would not tell a trader
+                        which of the two charges them ₹999 today. */}
+                    {isCurrent
+                      ? 'Current plan'
+                      : planTrial
+                        ? `Subscribe at full price — ${planTrial.renewalLabel}`
+                        : (plan.ctaLabel ?? 'Subscribe')}
                   </CommandButton>
                 </div>
               </div>
