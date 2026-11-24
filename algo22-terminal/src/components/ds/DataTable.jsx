@@ -519,9 +519,23 @@ function groupDecimal(text) {
   return fraction === undefined ? `${sign}${grouped}` : `${sign}${grouped}.${fraction}`;
 }
 
-/** `2024-03-11 12:04:00Z`. UTC, to the second, in the order a trader scans. */
+const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+
+/**
+ * `11 Mar 2024, 12:04:00 UTC`. Still UTC and still to the second, so two rows on two
+ * screens read identically and a fill is not rounded to its minute.
+ *
+ * It used to be `2024-03-11 12:04:00Z` — exact, but an ISO stamp with a bare `Z` is a
+ * machine format, and on a trader's screen it read as raw data. The month is named so
+ * day and month cannot be swapped, and `UTC` is spelled out. Built by hand rather than
+ * with `Intl.DateTimeFormat` for the same reason {@link groupDecimal} is: a locale
+ * default would render one table differently on two machines.
+ */
 function formatTimestamp(epochMs) {
-  return `${new Date(epochMs).toISOString().slice(0, 19).replace('T', ' ')}Z`;
+  const d = new Date(epochMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, `
+    + `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
 }
 
 /**

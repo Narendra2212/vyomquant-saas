@@ -93,6 +93,12 @@ const FIXED_BLOCK = Object.freeze({
   boxSizing: 'border-box',
   // The backstop for a caller's own `actions` node. See the docblock.
   overflow: 'hidden',
+  // Never shrink. Every page renders this as the first child of a `flex-col` scroll
+  // container, and `overflow: hidden` drops a flex item's automatic minimum height to 0 —
+  // so on a short viewport (a zoomed-in browser: 150% on a 1440×900 screen is 960×600)
+  // the column squeezed the header to ZERO height and the page title disappeared under
+  // the app bar. A fixed block has to be fixed in the flex axis too.
+  flexShrink: 0,
 });
 
 /**
