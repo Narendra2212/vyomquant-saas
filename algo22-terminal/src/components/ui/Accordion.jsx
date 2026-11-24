@@ -46,7 +46,7 @@ export function Accordion({ items, defaultOpen = [] }) {
               className="overflow-hidden transition-all duration-300 ease-in-out" 
               style={{ maxHeight: isOpen ? '600px' : '0', opacity: isOpen ? 1 : 0 }}
             >
-              <div className="px-5 pb-5 pt-1 text-content-secondary text-sm leading-relaxed font-mono border-t border-line-default/40 mt-1">
+              <div className="px-5 pb-5 pt-1 text-content-secondary text-sm leading-relaxed border-t border-line-default/40 mt-1">
                 {item.answer}
               </div>
             </div>

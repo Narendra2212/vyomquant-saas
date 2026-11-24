@@ -307,6 +307,30 @@ describe('LiveTrading tier 1 (task 20.1)', () => {
     expect(badge.textContent).not.toContain('LIVE');
   });
 
+  it('says "testnet, no real funds" only when the server reports live is sandbox-only', async () => {
+    // LIVE-SBX-UI. Production confines live orders to exchange testnets; the strip said
+    // "real funds, real orders". Only an explicit `true` from the server softens it.
+    bothRead({ dashboard: { ...dashboardBody(), execution_policy: { live_sandbox_only: true } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-environment-variant="strip"]')).not.toBeNull());
+    const strip = document.querySelector('[data-environment-variant="strip"]');
+    await waitFor(() => expect(strip.textContent).toContain('exchange testnet orders, no real funds'));
+    expect(strip.textContent).not.toContain('real funds, real orders');
+    // The four axes never change: still the LIVE badge.
+    expect(strip.getAttribute('data-environment')).toBe('LIVE');
+  });
+
+  it('keeps the real-money warning when the policy is absent or false', async () => {
+    for (const policy of [undefined, { live_sandbox_only: false }, { live_sandbox_only: null }]) {
+      cleanup();
+      bothRead({ dashboard: { ...dashboardBody(), ...(policy ? { execution_policy: policy } : {}) } });
+      mount();
+      await waitFor(() => expect(tierOneContainer()).not.toBeNull());
+      const strip = document.querySelector('[data-environment-variant="strip"]');
+      expect(strip.textContent).toContain('real funds, real orders');
+    }
+  });
+
   it('renders the LIVE strip under the page header (Requirement 1.3)', async () => {
     bothRead();
 

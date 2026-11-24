@@ -148,9 +148,12 @@ export default function Hero() {
               </span>
             </span>
 
+            {/* Two deliberate lines. Left to the browser it broke as "Build It. Trade It. Earn
+                From / It." (and, balanced, as "Build It. Trade / It. Earn From It."): the slogan
+                is three beats, and the third — the gradient one — reads as its own line. */}
             <h1 className="text-4xl font-black leading-[1.05] tracking-tight text-content-primary sm:text-5xl lg:text-6xl">
-              Build It. Trade It.{' '}
-              <span className="text-gradient-cyan">Earn From It.</span>
+              <span className="block">Build It. Trade It.</span>{' '}
+              <span className="block text-gradient-cyan">Earn From It.</span>
             </h1>
 
             <p className="mt-6 max-w-2xl text-lg leading-relaxed text-content-secondary sm:text-xl">
@@ -193,7 +196,9 @@ export default function Hero() {
               ))}
             </ul>
 
-            <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-7 gap-y-2.5">
+            {/* Two by two, not a wrapping row: four items in a 768px column broke as three and a
+                lone "Cancel any time". */}
+            <ul className="mt-8 grid grid-cols-1 justify-items-start gap-x-10 gap-y-2.5 sm:grid-cols-2">
               {REASSURANCES.map((item) => (
                 <li key={item} className="flex items-center gap-2 text-sm text-content-secondary">
                   <Check className="h-4 w-4 shrink-0 text-status-profit" aria-hidden="true" />

@@ -85,8 +85,10 @@ const PLANS = [
       'Visual Strategy Builder',
       'VectorBT Backtesting',
       'Paper Trading',
-      'Strategy Templates',
-      'Historical & tick data',
+      // CLAIM-03: 'Strategy Templates' and 'Historical & tick data' were listed here. There is
+      // no template feature (no endpoint, no picker) and no tick-data product — `tick_data` is
+      // a plan flag nothing reads. Only what a Free account can actually open is listed.
+      'Historical market data',
       'Browse the Strategy Marketplace',
     ],
   },
@@ -209,10 +211,12 @@ const COMPARISON = [
 
 /** Available on every plan, so stated once instead of repeated down a column. */
 const EVERY_PLAN = [
+  // CLAIM-03: 'Tick data' and 'Alerts & webhooks' are gone. There is no tick-data product and
+  // no user webhook (the only webhooks are the payment gateway's own); alerts are delivered as
+  // in-app notifications, which is what this now says.
   'Historical data',
-  'Tick data',
   'Standard market data',
-  'Alerts & webhooks',
+  'Alerts & notifications',
   'Strategy analytics',
   'Marketplace browsing',
 ]
@@ -423,6 +427,19 @@ export default function Pricing() {
   const isConverted = currency !== BASE_CURRENCY
 
   /**
+   * What the note under the selector may truthfully say, read from the SERVER, not inferred.
+   *
+   * It used to infer everything from "is this INR?", which was wrong three ways once fixed
+   * dollar, euro and pound prices existed (MC-01): USD/EUR/GBP were described as "published in
+   * Indian Rupees and shown at today's exchange rate"; converted currencies were said to be
+   * converted from rupees (they are converted from US dollars, `fx_rate_base`); and a
+   * display-only currency such as JPY said "You are charged in JPY" when checkout charges USD.
+   */
+  const isPublishedPrice = Object.values(serverPlans).some((plan) => plan?.price_source === 'published')
+  const chargeCurrency = typeof catalogue?.checkout_currency === 'string' ? catalogue.checkout_currency : currency
+  const fxBase = typeof catalogue?.fx_rate_base === 'string' ? catalogue.fx_rate_base : 'USD'
+
+  /**
    * The options in the selector: the server's own list when it sent one.
    *
    * The visitor's current pick is appended when the list does not carry it, because a `<select>`
@@ -604,13 +621,20 @@ export default function Pricing() {
             <p className="mt-4 text-xs text-content-secondary" role="status">
               {awaitingCurrency ? (
                 <>Converting prices to {selected}&hellip;</>
-              ) : isConverted ? (
+              ) : !isConverted ? (
+                <>All prices in Indian Rupees ({RUPEE}).</>
+              ) : isPublishedPrice ? (
+                <>Fixed prices in {currency}. You are charged in {currency}.</>
+              ) : chargeCurrency !== currency ? (
                 <>
-                  Prices are published in Indian Rupees ({RUPEE}) and shown in {currency} at
-                  today&rsquo;s exchange rate. You are charged in {currency}.
+                  Shown in {currency} at today&rsquo;s exchange rate, for reference only. You are
+                  charged in {chargeCurrency}.
                 </>
               ) : (
-                <>All prices in Indian Rupees ({RUPEE}).</>
+                <>
+                  Converted from {fxBase} at today&rsquo;s exchange rate. You are charged in{' '}
+                  {currency}.
+                </>
               )}
             </p>
           </div>

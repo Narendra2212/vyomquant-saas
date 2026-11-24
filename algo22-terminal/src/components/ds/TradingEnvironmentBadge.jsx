@@ -203,6 +203,7 @@ export function TradingEnvironmentBadge({
   isSimulated = false,
   variant = 'chip',
   announce = false,
+  detail = null,
   className = '',
   ...rest
 }) {
@@ -215,6 +216,10 @@ export function TradingEnvironmentBadge({
   const resolvedVariant = known ? variant : 'chip';
 
   const badge = environmentBadge(environment, isSimulated);
+  // `detail` lets a caller that KNOWS more than the environment name say it — Live Trading
+  // passes the server's own "live orders go to exchange testnets" policy. It replaces only the
+  // long sentence; the label, icon, colour and border (the four axes) never change.
+  const longForm = typeof detail === 'string' && detail.trim() !== '' ? detail : badge.long;
   const Icon = ENVIRONMENT_ICONS[badge.icon] ?? HelpCircle;
 
   return (
@@ -226,7 +231,7 @@ export function TradingEnvironmentBadge({
       data-environment-icon={badge.icon}
       data-environment-variant={resolvedVariant}
       role={announce === true ? 'status' : undefined}
-      title={badge.long}
+      title={longForm}
       // ═══ ONE TREATMENT AXIS, NOT FOUR (retail-ui-simplification Requirement 9.1) ═══
       //
       // This line used to read `font-mono font-bold uppercase tracking-wide`, stacked on
@@ -276,7 +281,7 @@ export function TradingEnvironmentBadge({
         // override still doing work: keeping the other three would tell the next reader
         // this badge still bolds and uppercases, which it no longer does.
         <span className="font-sans text-content-secondary">
-          {badge.long}
+          {longForm}
         </span>
       ) : null}
     </span>

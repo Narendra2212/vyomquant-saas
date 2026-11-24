@@ -556,6 +556,20 @@ def _dashboard_run_state(status: Any) -> str:
     return "idle"
 
 
+
+def _execution_policy() -> dict:
+    """What the order path will do with a LIVE order, for screens that must describe it.
+
+    ``live_sandbox_only`` is ``None`` (unknown) rather than a guessed boolean if the gate cannot
+    be read, so a client keeps its conservative real-money wording in that case.
+    """
+    try:
+        from backend_app.core.live_execution_gate import live_sandbox_only
+
+        return {"live_sandbox_only": bool(live_sandbox_only())}
+    except Exception:  # noqa: BLE001 - a display field must never fail the dashboard read
+        return {"live_sandbox_only": None}
+
 class DashboardAggregationService:
     """
     Single source of truth for all Dashboard data.
@@ -2282,6 +2296,11 @@ class DashboardAggregationService:
                     "lifetime_earnings": referral.get("lifetime_earnings", 0.0)
                 },
                 "health": health,
+                # LIVE-SBX-UI: whether live orders are confined to exchange TESTNETS
+                # (VYOMQUANT_LIVE_SANDBOX_ONLY). Read from the same function the order path
+                # enforces, so the Live Trading strip can say "testnet, no real funds" exactly
+                # when that is true, and keep its real-money warning otherwise.
+                "execution_policy": _execution_policy(),
                 "exchange": {
                     "total_exchanges": exchange.get("total_exchanges", 0),
                     "connected_exchanges": exchange.get("connected_exchanges", 0),

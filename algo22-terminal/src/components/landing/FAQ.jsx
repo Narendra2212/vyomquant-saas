@@ -38,6 +38,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 
 import { Accordion } from '../ui/Accordion'
+import { DESKTOP_RELEASE } from '../../design/desktopReleases'
 
 /**
  * NO PRICE FIGURE APPEARS IN ANY ANSWER BELOW.
@@ -70,12 +71,13 @@ const gettingStarted = [
   },
   {
     question: 'Is the desktop app available?',
-    // "In development", not "in final testing", and no per-OS list. Measured in
-    // `algo22-terminal/releases/`: only the Windows installer is a real build; the macOS and
-    // Linux files are 64-69 byte text placeholders. `design/pageFields.js` states the same
-    // per artifact.
+    // DESKTOP-FAQ-01. This said "Not yet, on any operating system … none is published for
+    // download" while `DownloadSection`, three screens up, offered the 0.1.4 beta for all four
+    // targets — every file confirmed live (HTTP 200, real sizes) on 2026-11-24. The version is
+    // read from `design/desktopReleases.js`, the same source the download section uses, so the
+    // two cannot drift apart again.
     answer:
-      'Not yet, on any operating system. The web platform is complete and is what you should start on today — it runs in any current browser on Windows, macOS and Linux. Native desktop terminals are in development on Tauri and none is published for download; the platforms section on this page reports each artifact\u2019s status. Your account and strategies will carry across, so nothing you build now is wasted.',
+      `Yes, as an early beta (version ${DESKTOP_RELEASE.version}) for Windows, macOS and Linux — the platforms section above has the downloads and their checksums. The builds are not code-signed yet, so your operating system will warn you on first launch; each download says exactly what to click. The desktop terminal signs in to the same account as the web platform, so your strategies and history are in both. The web platform needs no install and is the most complete way to start.`,
   },
   {
     question: 'How much does it cost to start?',
@@ -124,7 +126,7 @@ const platformAndRisk = [
   {
     question: 'What counts against my monthly limits?',
     answer:
-      'Backtests, optimization runs and ML training runs are monthly allowances that reset at the start of each month, and a run counts whether it succeeds or fails — the compute is spent either way. Everything else is a live count of what exists right now: strategies, exchange connections, ML models, marketplace listings and marketplace subscriptions. Delete one and the capacity comes back immediately. Historical data, tick data, alerts and marketplace browsing carry no limit on any plan.',
+      'Backtests, optimization runs and ML training runs are monthly allowances that reset at the start of each month, and a run counts whether it succeeds or fails — the compute is spent either way. Everything else is a live count of what exists right now: strategies, exchange connections, ML models, marketplace listings and marketplace subscriptions. Delete one and the capacity comes back immediately. Historical data, alerts and marketplace browsing carry no limit on any plan.',
   },
 ]
 

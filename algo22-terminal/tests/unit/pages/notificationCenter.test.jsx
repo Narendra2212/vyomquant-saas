@@ -120,9 +120,11 @@ describe('Notification Center: the route renders, and says what the read returne
 
     await waitFor(() => expect(screen.getByText('No Notifications')).toBeDefined());
 
-    // A successful empty read is the ONE case where the reassurance is earned, so it is pinned
-    // here — the fix below must not remove it from this path.
-    expect(document.body.textContent).toMatch(/running normally/);
+    // An empty feed says it is empty, and nothing more. It used to say the trading systems and
+    // risk engines were "running normally" — a health claim this component has no evidence for,
+    // even on a successful read.
+    expect(document.body.textContent).toMatch(/You have no notifications yet/);
+    expect(document.body.textContent).not.toMatch(/running normally/);
     expect(document.body.textContent).not.toMatch(/Failed to load notifications/);
   });
 
