@@ -441,8 +441,6 @@ import {
 
 import { Alert } from '../components/ds/Alert';
 import { CommandButton } from '../components/ds/CommandButton';
-import { MfaStepUpDialog } from '../components/MfaStepUpDialog';
-import { isMfaStepUpRequired } from '../lib/mfaStepUp';
 import { SUBSCRIPTION_CONTROL, subscriptionControlFor } from '../lib/billingControls';
 import { planOffersTrial, resolveTrialState, trialOfferCopy } from '../lib/trialState';
 import { DataTable } from '../components/ds/DataTable';
@@ -927,28 +925,11 @@ export default function Billing() {
    */
   const [checkoutInterval, setCheckoutInterval] = useState('month');
   const [isCancelLoading, setIsCancelLoading] = useState(false);
-  const [isResumeLoading, setIsResumeLoading] = useState(false);
   // BILLING-PORTAL-02: no `isPortalLoading`. Nothing opens a portal from this page any more.
   /** One `{ severity, message }`, where `billingError` and `actionSuccess` were two strings. */
   const [notice, setNotice] = useState(null);
 
-  /*
-    MFA-STEPUP-02. The pending AAL2 step-up: `{ label, operation }` or `null`.
-
-    `POST /api/billing/resume` carries `require_aal2` (`routers/billing.py`, SEC-15), so a
-    session at `aal1` is refused with a 403 the customer CAN clear. Before this, that refusal
-    reached the notice band as a flat failure — the customer was told resuming did not work,
-    with no way to do the thing the server was actually asking for. `pages/ExchangeManager.jsx`
-    already ran the challenge in place for the same refusal; this is that workflow, here.
-
-    `operation` is a thunk, so the retry re-runs the exact request that was refused.
-
-    DELIBERATELY NOT WIRED TO CANCELLATION. `POST /api/billing/cancel` is ungated on purpose
-    and asserted so: gating it would mean a customer who never enrolled a factor could not
-    stop their own billing. There is no refusal to clear there, so a step-up in front of it
-    would be a challenge the server never asks for — see `lib/mfaStepUp.js`.
-  */
-  const [stepUp, setStepUp] = useState(null);
+  // BILL-CANCEL-02: no MFA step-up state. It existed only for Resume, which is gone.
 
   /*
     The currency the catalogue reader asks for, as a ref rather than a dependency.
@@ -1447,39 +1428,8 @@ export default function Billing() {
     }
   };
 
-  const handleResume = async () => {
-    if (isResumeLoading) return;
-    setIsResumeLoading(true);
-    setNotice(null);
-    try {
-      const result = await api.billing.resumeSubscription();
-      setNotice({
-        severity: 'info',
-        message: result?.detail || 'Subscription resumed successfully.',
-      });
-      refetchEntitlements();
-    } catch (err) {
-      /*
-        MFA-STEPUP-02: the refusal a customer can clear is handled here rather than
-        reported as a failure. `require_aal2` answers 403 for an `aal1` session, and
-        resuming is a real action the customer is entitled to take — they just have to
-        confirm it. The step-up runs the challenge and then re-issues THIS request.
-
-        `setIsResumeLoading(false)` still happens in `finally`, so the control is live
-        again behind the dialog and the retry can set its own loading state.
-      */
-      if (isMfaStepUpRequired(err)) {
-        setStepUp({ label: 'resume this subscription', operation: handleResume });
-        return;
-      }
-      setNotice({
-        severity: 'error',
-        message: writeFailureMessage(err, 'Failed to resume subscription.'),
-      });
-    } finally {
-      setIsResumeLoading(false);
-    }
-  };
+  // BILL-CANCEL-02: no `handleResume`. A cancellation is final; continuing is a new
+  // subscription from the plan grid, and `POST /api/billing/resume` refuses every caller.
 
   /*
     BILLING-PORTAL-02 (2026-11-15): `handleOpenPortal` is GONE, and with it the last two
@@ -2341,16 +2291,14 @@ export default function Billing() {
               fontSize: 11 ×2 → `ds/CommandButton`'s own step. */}
           {planIsPaid ? (
             <div className="flex flex-wrap gap-2.5 border-t border-line-default pt-4">
-              {subscriptionControl === SUBSCRIPTION_CONTROL.RESUME ? (
-                <CommandButton
-                  intent="live"
-                  icon={RefreshCw}
-                  onClick={handleResume}
-                  loading={isResumeLoading}
-                  loadingLabel="Resuming your subscription"
-                >
-                  Resume subscription
-                </CommandButton>
+              {/* BILL-CANCEL-02: a cancellation is final -- no Resume. Say what happens next
+                  instead: access to the end of the paid period, then subscribe again below. */}
+              {cancelAtPeriodEnd.available && cancelAtPeriodEnd.value === true ? (
+                <p className="text-body text-content-secondary" data-testid="billing-cancelled-note">
+                  {`Your subscription is cancelled and will not renew. You keep access${
+                    renewalDate.available ? ` until ${renewalDate.value}` : ' until the end of the paid period'
+                  }. To continue after that, choose a plan below.`}
+                </p>
               ) : null}
               {/*
                 BILL-CANCEL-01. SHOWN UNLESS CANCELLATION IS ALREADY SCHEDULED, and the two
@@ -2455,9 +2403,21 @@ export default function Billing() {
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {cataloguePlans.map((plan) => {
-            const isCurrent =
+            const isOwnPlan =
               planName.available
               && String(planName.value).toLowerCase() === String(plan.id).toLowerCase();
+            /*
+              BILL-CANCEL-02: a cancelled plan is not the CURRENT plan. It is the plan whose paid
+              period is running out. Its card says so ("Cancelled — ends <date>") and offers to
+              subscribe again, instead of "Current" with a disabled "Current plan" button that
+              left a cancelled customer no way back but the Resume control, which no longer
+              exists. Re-buying the same plan extends from the current end date (server-side),
+              so nothing paid for is lost.
+            */
+            const planIsEnding =
+              isOwnPlan
+              && (isCancelled || (cancelAtPeriodEnd.available && cancelAtPeriodEnd.value === true));
+            const isCurrent = isOwnPlan && !planIsEnding;
             /*
               Annual is shown only where the server published an annual price for that plan.
               Falling back to the monthly figure under an "Annual" toggle would quote one cycle
@@ -2517,6 +2477,14 @@ export default function Billing() {
                     style={{ background: token.status.profit.fg }}
                   >
                     Current
+                  </span>
+                ) : null}
+                {planIsEnding ? (
+                  <span
+                    data-testid={`billing-plan-ending-${plan.id}`}
+                    className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-surface-panel px-3 py-1 text-micro font-extrabold uppercase tracking-wide text-status-loss"
+                  >
+                    {renewalDate.available ? `Cancelled — ends ${renewalDate.value}` : 'Cancelled'}
                   </span>
                 ) : null}
 
@@ -2700,9 +2668,11 @@ export default function Billing() {
                         which of the two charges them ₹999 today. */}
                     {isCurrent
                       ? 'Current plan'
-                      : planTrial
-                        ? `Subscribe at full price — ${planTrial.renewalLabel}`
-                        : (plan.ctaLabel ?? 'Subscribe')}
+                      : planIsEnding
+                        ? 'Subscribe again'
+                        : planTrial
+                          ? `Subscribe at full price — ${planTrial.renewalLabel}`
+                          : (plan.ctaLabel ?? 'Subscribe')}
                   </CommandButton>
                 </div>
               </div>
@@ -2813,36 +2783,6 @@ export default function Billing() {
         </Panel>
       </div>
 
-      {/*
-        MFA-STEPUP-02. The AAL2 step-up, a sibling of the page rather than something either
-        write handler owns, so no handler holds overlay state — the same shape
-        `pages/ExchangeManager.jsx` uses.
-
-        `onVerified` reads the thunk BEFORE clearing `stepUp`, then runs it. Clearing first
-        and reading after hands `undefined` to the retry, and the operation is silently
-        dropped after a successful challenge: the customer verifies, the dialog closes, and
-        nothing happens. That is the most expensive way this can fail, because it looks like
-        it worked.
-      */}
-      <MfaStepUpDialog
-        open={stepUp !== null}
-        operationLabel={stepUp?.label}
-        onCancel={() => {
-          setStepUp(null);
-          setNotice({
-            severity: 'guidance',
-            message:
-              'Verification was cancelled, so your subscription was not resumed. Nothing '
-              + 'changed — choose Resume again when you are ready to confirm with your '
-              + 'authenticator.',
-          });
-        }}
-        onVerified={() => {
-          const operation = stepUp?.operation;
-          setStepUp(null);
-          if (typeof operation === 'function') operation();
-        }}
-      />
     </div>
   );
 }

@@ -40,6 +40,14 @@
  *
  * A trader must never be unable to stop a mandate from inside the product, so no condition
  * added here may remove Cancel.
+ *
+ * BILL-CANCEL-02: RESUME IS NO LONGER OFFERED AT ALL
+ * --------------------------------------------------
+ * Product decision (2026-11-25): a cancellation is final. The plan stays active until the end of
+ * the paid period, and continuing after that is a new subscription from the plan grid.
+ * `POST /api/billing/resume` now answers `409 SUBSCRIPTION_CANNOT_BE_RESUMED` for every caller,
+ * so a scheduled cancellation offers NONE. `RESUME` stays in the enum so an old caller compares
+ * against a defined value, but this function never returns it.
  */
 
 /** What the panel may show. Mutually exclusive by construction. */
@@ -78,11 +86,11 @@ export function subscriptionControlFor({
   // autopay mandate withdrawn at Razorpay cannot be reinstated, so the server answers
   // `409 SUBSCRIPTION_CANNOT_BE_RESUMED` and the button would be a control whose only
   // outcome is a refusal, implying a reversal the product cannot perform.
-  if (cancellationIsScheduled === true) {
-    return hasGatewaySubscription === true
-      ? SUBSCRIPTION_CONTROL.NONE
-      : SUBSCRIPTION_CONTROL.RESUME;
-  }
+  // BILL-CANCEL-02: nothing is offered once a cancellation is scheduled -- it is final, and
+  // re-subscribing is done from the plan grid. `hasGatewaySubscription` no longer changes the
+  // answer; it is still accepted so existing callers need not change.
+  void hasGatewaySubscription;
+  if (cancellationIsScheduled === true) return SUBSCRIPTION_CONTROL.NONE;
 
   // An already-`cancelled` subscription gets neither, which is the behaviour this panel has
   // always had. Resume is NOT offered here on purpose: that endpoint reverses a pending

@@ -667,13 +667,14 @@ class TestBillingJsxUI:
             "comment that quotes the old title-cased label is stripped before this runs)"
         )
 
-    def test_billing_jsx_has_resume_button(self):
+    def test_billing_jsx_offers_no_resume_after_cancelling(self):
+        """BILL-CANCEL-02: a cancellation is final, so the page has no Resume control."""
         code = _billing_jsx_code()
 
-        assert "resumeSubscription" in code
-        assert "resume subscription" in code.lower(), (
-            "Billing.jsx has no Resume subscription control in its CODE"
+        assert "resume subscription" not in code.lower(), (
+            "Billing.jsx still renders a Resume subscription control"
         )
+        assert "handleResume" not in code
 
     def test_billing_jsx_payment_failure_card(self):
         """Billing.jsx must show payment failure card when status is past_due."""
@@ -796,11 +797,12 @@ class TestRealtimeSync:
         assert "RealtimeSync.sync_subscription_change" in cancel_section
         assert "subscription_cancelled" in cancel_section
 
-    def test_resume_broadcasts_ws(self):
-        """Resume endpoint must broadcast resumption via RealtimeSync."""
+    def test_resume_refuses_and_broadcasts_nothing(self):
+        """BILL-CANCEL-02: resume reverses nothing, so it writes and broadcasts nothing."""
         resume_section = _handler_source("resume_subscription")
-        assert "RealtimeSync.sync_subscription_change" in resume_section
-        assert "cancellation_reversed" in resume_section
+        assert "SUBSCRIPTION_CANNOT_BE_RESUMED" in resume_section
+        assert "RealtimeSync.sync_subscription_change" not in resume_section
+        assert ".update(" not in resume_section
 
     def test_the_helper_reads_a_whole_handler_not_a_fixed_window(self):
         """Negative control for the fix above: prove the extracted text is the function's
