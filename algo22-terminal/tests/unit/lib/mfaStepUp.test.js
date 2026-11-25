@@ -94,8 +94,9 @@ describe('where Billing wires the step-up', () => {
     return next === -1 ? rest : rest.slice(0, next);
   };
 
-  it('offers the step-up when resuming is refused for AAL2', () => {
-    expect(handler('handleResume')).toContain('isMfaStepUpRequired');
+  it('has no resume handler at all (BILL-CANCEL-02: a cancellation is final)', () => {
+    // The step-up existed on this page only for Resume, which is removed.
+    expect(source).not.toContain('const handleResume = async () => {');
   });
 
   it('never offers it for cancellation, so a customer can always stop billing', () => {

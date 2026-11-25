@@ -92,7 +92,7 @@ def test_the_webhook_downgrades_a_trial_revoked_from_the_bank_or_upi_app():
         assert state in block
     assert '"active"' not in block, "a converted subscription must keep its paid period"
     assert '"subscription_tier": "free"' in block
-    assert '"cancel_at_period_end": not trial_never_converted' in block
+    assert "if trial_never_converted:" in block
 
 
 def test_the_terms_were_re_versioned_for_the_change():

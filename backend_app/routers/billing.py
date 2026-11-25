@@ -4025,21 +4025,35 @@ async def razorpay_webhook(
                 trial_never_converted = bool(sub_row.get("is_trial")) and ledger_state in (
                     "created", "authenticated", "trialing",
                 )
-                profile_patch: Dict[str, Any] = {
-                    "subscription_status": SubscriptionStatus.CANCELLED,
-                    "cancel_at_period_end": not trial_never_converted,
-                    "gateway_subscription_id": None,
-                    "autopay_state": terminal,
-                }
                 if trial_never_converted:
-                    profile_patch.update({"subscription_tier": "free", "next_billing_date": None})
                     logger.info(
                         "[TRIAL] Subscription %s withdrawn during the trial for user %s "
                         "(ledger state %r): plan ends now, account moved to Free.",
                         subscription_id, user_id, ledger_state,
                     )
                 try:
-                    sb_sub.table("profiles").update(profile_patch).eq("id", user_id).execute()
+                    # Two literal writes rather than one built dict, so the schema-reference
+                    # guard can check every column named here.
+                    if trial_never_converted:
+                        sb_sub.table("profiles").update(
+                            {
+                                "subscription_tier": "free",
+                                "subscription_status": SubscriptionStatus.CANCELLED,
+                                "cancel_at_period_end": False,
+                                "next_billing_date": None,
+                                "gateway_subscription_id": None,
+                                "autopay_state": terminal,
+                            }
+                        ).eq("id", user_id).execute()
+                    else:
+                        sb_sub.table("profiles").update(
+                            {
+                                "subscription_status": SubscriptionStatus.CANCELLED,
+                                "cancel_at_period_end": True,
+                                "gateway_subscription_id": None,
+                                "autopay_state": terminal,
+                            }
+                        ).eq("id", user_id).execute()
                 except Exception as exc:  # noqa: BLE001
                     logger.critical(
                         "[TRIAL] Subscription %s is %s at the gateway but user %s's profile "
