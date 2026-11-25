@@ -198,3 +198,35 @@ describe('Billing page — a cancelled plan (BILL-CANCEL-02)', () => {
     expect(createCheckout.mock.calls[0][0]).toMatchObject({ tier: 'pro' });
   });
 });
+
+describe('Billing page — Free after a cancelled trial (BILL-CANCEL-03)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.setItem('token', 'test-token');
+    getPlans.mockResolvedValue(PLANS);
+    // What the account looks like once a trial cancellation moved it to Free: the plan is free,
+    // and the status still records that the last subscription was cancelled.
+    getEntitlements.mockResolvedValue({
+      ...CANCELLED_PRO,
+      plan: 'free',
+      display_name: 'Free',
+      cancel_at_period_end: false,
+      renewal_date: null,
+    });
+    getInvoices.mockResolvedValue([]);
+    getTrialEligibility.mockResolvedValue({ eligible: false, reason: 'TRIAL_ALREADY_USED' });
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  it('shows Free as the current plan, not "Cancelled", with no "Subscribe again"', async () => {
+    mount();
+    await waitFor(() => screen.getByText('Current'));
+    expect(screen.queryByTestId('billing-plan-ending-free')).toBeNull();
+    expect(screen.queryByText('Subscribe again')).toBeNull();
+    expect(screen.queryByTestId('billing-cancelled-note')).toBeNull();
+    expect(screen.queryByText(/^cancelled$/i)).toBeNull();
+  });
+});

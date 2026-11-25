@@ -2127,7 +2127,9 @@ export default function Billing() {
                     group and `past_due` is calm rather than being coloured by a decision made
                     on this page. It used to default to `"ACTIVE"` in three places. */}
                 {subscriptionStatus.available ? (
-                  <StatusBadge state={String(subscriptionStatus.value)} dot />
+                  // BILL-CANCEL-03: the Free plan is always active, whatever status the last
+                  // paid subscription left behind.
+                  <StatusBadge state={planIsPaid ? String(subscriptionStatus.value) : 'active'} dot />
                 ) : (
                   <span className="inline-flex items-center gap-1 text-micro uppercase tracking-wide text-content-muted">
                     {FIELD.subscriptionStatus.label}
@@ -2414,8 +2416,12 @@ export default function Billing() {
               exists. Re-buying the same plan extends from the current end date (server-side),
               so nothing paid for is lost.
             */
+            // BILL-CANCEL-03: never on Free. Free has nothing to cancel and is open to everyone;
+            // an account moved to Free after cancelling keeps `subscription_status: cancelled`
+            // (the record of what happened), and that must not badge the Free card "Cancelled".
             const planIsEnding =
               isOwnPlan
+              && planIsPaid
               && (isCancelled || (cancelAtPeriodEnd.available && cancelAtPeriodEnd.value === true));
             const isCurrent = isOwnPlan && !planIsEnding;
             /*
