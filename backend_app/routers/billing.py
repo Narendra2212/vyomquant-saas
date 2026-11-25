@@ -4011,20 +4011,35 @@ async def razorpay_webhook(
                 # now can, because clearing `gateway_subscription_id` removes the exemption that
                 # kept the sweep off gateway-owned rows.
                 #
-                # A CANCELLATION INSIDE THE TRIAL keeps the tier to the trial end on purpose:
-                # the customer paid for exactly those ten days and asked only not to be charged
-                # again. What must NOT happen is `cancel_at_period_end: false`, which would read
-                # as a live subscription.
+                # BILL-TRIAL-02: A MANDATE WITHDRAWN DURING THE ₹1 TRIAL ENDS THE PAID PLAN NOW.
+                # This is the cancellation made OUTSIDE the product -- from the customer's UPI
+                # app or bank -- so `POST /api/billing/cancel` never ran. The ledger row says
+                # whether the full price was ever collected: an `is_trial` subscription still in
+                # `created` / `authenticated` / `trialing` never converted, so the customer has
+                # paid only the trial amount and keeps nothing past this point (Terms §6A,
+                # LEGAL_VERSION 2026-11-25). A converted subscription (`active` and after)
+                # keeps its paid period exactly as before. A row the in-product cancel already
+                # moved to `cancelled` was downgraded there; this branch leaves its tier alone.
                 terminal = "cancelled" if event_name == "subscription.cancelled" else "completed"
+                ledger_state = str(sub_row.get("state") or "").strip().lower()
+                trial_never_converted = bool(sub_row.get("is_trial")) and ledger_state in (
+                    "created", "authenticated", "trialing",
+                )
+                profile_patch: Dict[str, Any] = {
+                    "subscription_status": SubscriptionStatus.CANCELLED,
+                    "cancel_at_period_end": not trial_never_converted,
+                    "gateway_subscription_id": None,
+                    "autopay_state": terminal,
+                }
+                if trial_never_converted:
+                    profile_patch.update({"subscription_tier": "free", "next_billing_date": None})
+                    logger.info(
+                        "[TRIAL] Subscription %s withdrawn during the trial for user %s "
+                        "(ledger state %r): plan ends now, account moved to Free.",
+                        subscription_id, user_id, ledger_state,
+                    )
                 try:
-                    sb_sub.table("profiles").update(
-                        {
-                            "subscription_status": SubscriptionStatus.CANCELLED,
-                            "cancel_at_period_end": True,
-                            "gateway_subscription_id": None,
-                            "autopay_state": terminal,
-                        }
-                    ).eq("id", user_id).execute()
+                    sb_sub.table("profiles").update(profile_patch).eq("id", user_id).execute()
                 except Exception as exc:  # noqa: BLE001
                     logger.critical(
                         "[TRIAL] Subscription %s is %s at the gateway but user %s's profile "
@@ -4557,9 +4572,15 @@ async def cancel_subscription(
         # If a recurring gateway is ever added back, the provider-first ordering has to come
         # back WITH it. Do not treat this as licence to cancel locally on a provider that
         # recurs.
+        # BILL-TRIAL-02: CANCELLING DURING THE ₹1 TRIAL ENDS THE PAID PLAN NOW. Product decision
+        # 2026-11-25 (Terms §6A, LEGAL_VERSION 2026-11-25): the trial is an offer to try the
+        # plan on the way to paying for it. Keeping the tier for the rest of the ten days after
+        # the customer has withdrawn the mandate let anyone take ten days of a paid plan for ₹1
+        # and cancel straight away. Outside the trial nothing changes: a customer who paid the
+        # full price keeps the period they paid for (cancel at period end), as before.
         result = await BillingLifecycle.cancel_subscription(
             user_id=user_id,
-            cancel_at_period_end=True,
+            cancel_at_period_end=not in_trial,
             supabase=sb,
             # Only once the mandate is actually gone. On the local-only path there was never a
             # gateway subscription to clear.
@@ -4575,7 +4596,12 @@ async def cancel_subscription(
         # Broadcast via WebSocket
         await RealtimeSync.sync_subscription_change(
             user_id, "subscription_cancelled",
-            {"cancel_at_period_end": True, "status": "cancelled", "was_in_trial": in_trial}
+            {
+                "cancel_at_period_end": not in_trial,
+                "status": "cancelled",
+                "was_in_trial": in_trial,
+                **({"plan": "free"} if in_trial else {}),
+            },
         )
         # Dispatch cancellation notification
         try:
@@ -4592,11 +4618,10 @@ async def cancel_subscription(
                 message=(
                     # The thing a trial canceller most needs confirmed, said first.
                     "Your trial is cancelled and the scheduled automatic payment has been "
-                    "stopped. You will not be charged. Your access continues until the end "
-                    "of the trial period."
+                    "stopped. You will not be charged. Your account is now on the Free plan."
                     if in_trial else
                     "Your subscription will be cancelled at the end of the current billing "
-                    "period and will not renew. You can resume anytime before then."
+                    "period and will not renew. You keep access until then."
                 ),
                 metadata={"action_url": "/app/billing"},
             )
@@ -4605,11 +4630,11 @@ async def cancel_subscription(
         return {
             "status": "ok",
             "detail": (
-                "Trial cancelled. The scheduled automatic payment has been stopped and you "
-                "will not be charged."
+                "Trial cancelled. The scheduled automatic payment has been stopped, you will "
+                "not be charged, and your account is now on the Free plan."
                 if in_trial else result.get("message", "Cancellation scheduled")
             ),
-            "cancel_at_period_end": True,
+            "cancel_at_period_end": not in_trial,
             "was_in_trial": in_trial,
             # Positively confirms the mandate is gone, so the UI can state it rather than
             # implying it. False on the one-time path, where there was never one.
