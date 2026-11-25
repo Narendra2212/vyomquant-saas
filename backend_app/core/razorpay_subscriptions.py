@@ -44,9 +44,10 @@ which means they keep working if this server is down on day 10.
 -----------------------------------------------------
 Razorpay requires the number of billing cycles up front. It is NOT how long the trial runs and
 NOT how long the subscription lasts in days — it is how many times the mandate may debit before
-the subscription completes on its own. :data:`_TOTAL_COUNT` is set high enough to read as
-"until cancelled" (see its note), because a subscription that silently stops billing after N
-cycles would drop a paying customer to Free with no event anyone looked at.
+the subscription completes on its own. :data:`TOTAL_CYCLES` sets a ten-year mandate (see its
+note) -- long enough to read as "until cancelled", short enough that a bank or UPI app will
+register it -- and ``subscription.completed`` tells the customer to renew rather than letting
+the plan lapse silently.
 
 WHY A LOCAL PLAN REGISTRY
 =========================
@@ -101,15 +102,25 @@ GATEWAY = "razorpay"
 #: string the gateway rejects.
 _RAZORPAY_PERIOD = {"month": "monthly", "year": "yearly"}
 
-#: Billing cycles a subscription is authorised for.
+#: Billing cycles a subscription is authorised for, per interval: TEN YEARS of either.
 #:
 #: Razorpay requires ``total_count`` and will COMPLETE the subscription once it is reached,
-#: after which the mandate stops debiting. There is no "unlimited" value. 1200 months is a
-#: hundred years and 1200 years is absurd on its face, which is the point: both read as "until
-#: somebody cancels" rather than as a term anybody chose. The alternative — a realistic figure
-#: like 36 — would silently drop a paying customer to Free on a date nobody is watching, with a
-#: ``subscription.completed`` event as the only notice.
-_TOTAL_COUNT = 1200
+#: after which the mandate stops debiting. There is no "unlimited" value.
+#:
+#: BILL-MANDATE-01. This used to be 1200 for both intervals -- meant to read as "until somebody
+#: cancels". 1200 MONTHS is a 100-year mandate, which is exactly Razorpay's documented maximum
+#: subscription length (and the ten-day trial pushes the end past the creation date + 100
+#: years), and the checkout told the customer "₹499 every month until 9 Nov 2126". Banks and UPI
+#: apps register the mandate with that end date, and a century-long debit authority is refused
+#: or abandoned at the authentication step -- the ₹1 payment fails and no trial starts. 1200
+#: YEARS on the yearly interval was worse: twelve centuries.
+#:
+#: Ten years is the common ceiling for Indian recurring mandates, still reads as "until
+#: cancelled" to a customer, and stays an order of magnitude inside every documented limit. The
+#: cost is that a ten-year subscriber's mandate completes; ``subscription.completed`` is handled
+#: in ``routers/billing.py`` by keeping the paid period and NOTIFYING the customer to renew, so
+#: it is never silent.
+TOTAL_CYCLES: Dict[str, int] = {"month": 120, "year": 10}
 
 #: Seconds of headroom added to ``start_at`` beyond the trial window.
 #:
@@ -546,7 +557,7 @@ async def create_trial_subscription(
 
     payload: Dict[str, Any] = {
         "plan_id": gateway_plan_id,
-        "total_count": _TOTAL_COUNT,
+        "total_count": TOTAL_CYCLES[interval],
         # The trial window: the cycle starts here, so nothing is debited before it.
         "start_at": int(start.timestamp()),
         # Razorpay emails its own authentication/charge notices when this is on. Left ON
