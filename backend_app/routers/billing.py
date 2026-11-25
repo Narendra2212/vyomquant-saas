@@ -3704,7 +3704,7 @@ async def razorpay_webhook(
             #   subscription.pending        a debit failed; Razorpay is retrying.
             #   subscription.halted         Razorpay has given up. Customer action needed.
             #   subscription.cancelled      the mandate is withdrawn.
-            #   subscription.completed      total_count reached. See `_TOTAL_COUNT`.
+            #   subscription.completed      total_count reached. See `TOTAL_CYCLES`.
             #
             # WHY `authenticated` GRANTS AND `activated` IS NOT HANDLED
             # ---------------------------------------------------------
@@ -4054,6 +4054,39 @@ async def razorpay_webhook(
                     await invalidate_plan_cache(user_id)
                 except Exception:  # noqa: BLE001
                     pass
+
+                if terminal == "completed":
+                    # BILL-MANDATE-01: the mandate ran its full term (TOTAL_CYCLES, ten years).
+                    # The customer cancelled nothing, so this must not be silent: the paid period
+                    # stands and they are asked to renew before it ends.
+                    try:
+                        from backend_app.core.notification_dispatcher import (
+                            dispatch_user_notification,
+                        )
+
+                        await dispatch_user_notification(
+                            user_id=user_id,
+                            event_type="subscription_mandate_completed",
+                            category="billing",
+                            severity="warning",
+                            title="Your AutoPay mandate has ended - renew to keep your plan",
+                            message=(
+                                "Your subscription's AutoPay authorisation has reached the end of "
+                                "its term, so no further payments will be taken. Your plan stays "
+                                "active until the end of the period you have paid for; subscribe "
+                                "again from Billing to continue without a break."
+                            ),
+                            metadata={
+                                "action_url": "/app/billing",
+                                "subscription_id": subscription_id,
+                                "idempotency_key": f"sub_completed:{subscription_id}",
+                            },
+                        )
+                    except Exception as notif_err:  # noqa: BLE001
+                        logger.warning(
+                            "[TRIAL] mandate-completed notification error for %s: %s",
+                            subscription_id, notif_err,
+                        )
 
             else:
                 # A subscription event this build does not act on (`activated`, `paused`,

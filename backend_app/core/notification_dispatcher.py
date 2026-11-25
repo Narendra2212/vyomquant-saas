@@ -230,6 +230,8 @@ EVENT_PREFERENCE_MAP: Dict[str, Optional[str]] = {
     # are money/access facts like the four above -- never suppressible.
     "payment_failed": None,
     "trial_started": None,
+    # BILL-MANDATE-01: the autopay mandate reached its ten-year term; the customer must renew.
+    "subscription_mandate_completed": None,
     # Account state the customer themselves just changed; suppressing the
     # confirmation would make the action look like it did not happen.
     "profile_updated": None,
