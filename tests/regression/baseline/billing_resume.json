@@ -1,5 +1,6 @@
 {
   "capture": "billing_resume",
+  "_baseline_note_bill_cancel02_resume_removed": "AUTHORISED RE-RECORD (BILL-CANCEL-02). Product decision 2026-11-25: a cancellation is final -- the plan stays active to the end of the paid period and continuing is a new subscription. POST /api/billing/resume keeps its route, 5/minute limit and require_aal2 gate, but now answers 409 SUBSCRIPTION_CANNOT_BE_RESUMED for every caller and writes nothing, so its success body {status, detail, cancel_at_period_end} is REMOVED from `returns` -- a real removal, not a rename. Billing.jsx no longer offers a Resume control or calls resumeSubscription (api/modules/billing.js still exports it), so the /resume route also leaves the Billing page's recorded surface (api_call_count 10 -> 9). Pinned by tests/test_billing_e2e.py, tests/unit/lib/billingControls.test.js and tests/unit/pages/billingCancelledPlan.test.jsx.",
   "frontend_bindings": {
     "resumeSubscription": [
       {
@@ -35,13 +36,7 @@
             }
           },
           "raises": [],
-          "returns": [
-            {
-              "cancel_at_period_end": "bool",
-              "detail": "str",
-              "status": "str"
-            }
-          ],
+          "returns": [],
           "route_path": "/api/billing/resume"
         }
       ],

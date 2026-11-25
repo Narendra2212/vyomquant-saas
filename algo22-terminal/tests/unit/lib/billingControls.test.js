@@ -41,10 +41,10 @@ describe('subscriptionControlFor', () => {
     expect(subscriptionControlFor(ACTIVE)).toBe(SUBSCRIPTION_CONTROL.CANCEL);
   });
 
-  it('offers the undo once a cancellation is scheduled', () => {
+  it('offers no undo once a cancellation is scheduled (BILL-CANCEL-02: cancelling is final)', () => {
     expect(
       subscriptionControlFor({ ...ACTIVE, cancellationIsScheduled: true }),
-    ).toBe(SUBSCRIPTION_CONTROL.RESUME);
+    ).toBe(SUBSCRIPTION_CONTROL.NONE);
   });
 
   it('offers nothing on a free plan, which has no billing to stop', () => {
@@ -150,17 +150,13 @@ describe('subscriptionControlFor', () => {
     ).toBe(SUBSCRIPTION_CONTROL.CANCEL);
   });
 
-  it('leaves resume available when the flag is absent or not a true boolean', () => {
-    // The condition may only remove a control the page POSITIVELY knows cannot work. An
-    // entitlements response that predates the field, or carries a truthy non-boolean, must
-    // behave exactly as it did before BILL-TRIAL-01.
+  it('never offers resume, whatever the gateway flag says (BILL-CANCEL-02)', () => {
+    // A cancellation is final for every subscriber: the server refuses POST /api/billing/resume
+    // for all of them, so no input may produce a Resume control.
     const pending = { planIsPaid: true, cancellationIsScheduled: true };
-    expect(subscriptionControlFor(pending)).toBe(SUBSCRIPTION_CONTROL.RESUME);
-    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: undefined }))
-      .toBe(SUBSCRIPTION_CONTROL.RESUME);
-    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: 'yes' }))
-      .toBe(SUBSCRIPTION_CONTROL.RESUME);
-    expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: 1 }))
-      .toBe(SUBSCRIPTION_CONTROL.RESUME);
+    for (const flag of [undefined, true, false, 'yes', 1]) {
+      expect(subscriptionControlFor({ ...pending, hasGatewaySubscription: flag }))
+        .toBe(SUBSCRIPTION_CONTROL.NONE);
+    }
   });
 });

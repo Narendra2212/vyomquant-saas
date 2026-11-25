@@ -4653,100 +4653,25 @@ async def resume_subscription(
 
     Regression: tests/test_sec15_billing_mutations_require_aal2.py
     """
-    user_id = user["id"]
-    try:
-        sb = _background_sb()
-        # BILL-TRIAL-01: A WITHDRAWN RAZORPAY MANDATE CANNOT BE REINSTATED, AND THIS ROUTE
-        # MUST NOT PRETEND OTHERWISE.
-        # ------------------------------------------------------------------------------
-        # Cancelling a Razorpay Subscription is TERMINAL -- there is no un-cancel API, and the
-        # subscription id is dead once the gateway has processed it. So for a subscriber whose
-        # mandate `cancel_subscription` withdrew, clearing `cancel_at_period_end` here would
-        # produce a profile that says "active, renewing" with nothing at the gateway to renew
-        # it. The customer would then simply stop having a plan on their next billing date,
-        # having been told their subscription was resumed.
-        #
-        # That is the mirror image of the defect the provider-first cancel ordering prevents,
-        # and just as expensive: a false statement about billing state that the customer has no
-        # reason to re-check. So this route refuses and names re-subscribing as the path --
-        # which is honest, and is one checkout away.
-        #
-        # The local-only path (a one-time-order subscriber) is unchanged and still resumes
-        # exactly as before: there was no standing instruction to withdraw, so there is none to
-        # reinstate, and `cancel_at_period_end` was the whole of the cancellation.
-        try:
-            _resume_rows = (
-                sb.table("profiles")
-                .select("gateway_subscription_id")
-                .eq("id", user_id)
-                .limit(1)
-                .execute()
-            ).data or []
-            had_gateway_subscription = bool(
-                _resume_rows and _resume_rows[0].get("gateway_subscription_id")
-            )
-        except Exception as read_err:  # noqa: BLE001
-            logger.error(
-                "[BILLING] Resume refused for %s: subscription state unreadable (%s).",
-                user_id, read_err,
-            )
-            raise HTTPException(
-                503,
-                {
-                    "error": "RESUME_STATE_UNREADABLE",
-                    "message": (
-                        "Your subscription state could not be read just now, so nothing was "
-                        "changed. Please try again in a moment."
-                    ),
-                },
-            ) from read_err
-
-        if had_gateway_subscription:
-            # The column is still populated, which means the mandate was NOT withdrawn -- this
-            # is a cancel-at-period-end on a converted subscription that Razorpay has not yet
-            # processed, so there is nothing local to reverse either. Refused with the reason,
-            # rather than writing a status the gateway will contradict.
-            raise HTTPException(
-                409,
-                {
-                    "error": "SUBSCRIPTION_CANNOT_BE_RESUMED",
-                    "message": (
-                        "This subscription is scheduled to stop at the payment provider and "
-                        "cannot be reinstated. Your plan stays active until the end of the "
-                        "period you have paid for; to continue after that, subscribe again."
-                    ),
-                },
-            )
-
-        # No provider call on this path: a Razorpay ORDER carries no standing instruction to
-        # reinstate. Clearing `cancel_at_period_end` locally is the whole operation.
-        sb.table("profiles").update({
-            "cancel_at_period_end": False,
-            "subscription_status": "active",
-        }).eq("id", user_id).execute()
-        await invalidate_profile_cache(user_id)
-        # Broadcast via WebSocket
-        await RealtimeSync.sync_subscription_change(
-            user_id, "cancellation_reversed",
-            {"cancel_at_period_end": False, "status": "active"}
-        )
-        # Dispatch resumption notification
-        try:
-            from backend_app.core.notification_dispatcher import dispatch_user_notification
-            await dispatch_user_notification(
-                user_id=user_id,
-                event_type="cancellation_reversed",
-                category="billing",
-                severity="info",
-                title="Subscription Resumed",
-                message="Your subscription cancellation has been reversed. Your plan will renew as usual.",
-                metadata={"action_url": "/app/billing"},
-            )
-        except Exception as notif_err:
-            logger.debug(f"[BILLING] resume notification error: {notif_err}")
-        return {"status": "ok", "detail": "Subscription cancellation reversed. Plan is now active.", "cancel_at_period_end": False}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Failed to resume subscription for user {user_id}: {e}")
-        raise HTTPException(500, f"Resume failed: {str(e)}")
+    # BILL-CANCEL-02: A CANCELLATION IS FINAL. Product decision (2026-11-25): once a customer
+    # cancels, the product offers no "Resume" -- the plan stays active until the end of the
+    # period already paid for, and continuing after that is a new subscription from Billing.
+    #
+    # Before this, Resume reversed a pending cancellation for a one-time-order subscriber by
+    # clearing `cancel_at_period_end` locally, while an autopay subscriber (whose Razorpay
+    # mandate cannot be reinstated) was refused. Two behaviours for one button, behind an MFA
+    # step-up, for an action the product no longer offers. Every caller is now answered the
+    # same way, with nothing written. The route, its rate limit and its AAL2 gate stay, so an
+    # old client gets this explanation rather than a 404, and SEC-15's gate inventory holds.
+    logger.info("[BILLING] Resume refused for %s: cancellations are final.", user["id"])
+    raise HTTPException(
+        409,
+        {
+            "error": "SUBSCRIPTION_CANNOT_BE_RESUMED",
+            "message": (
+                "A cancelled subscription cannot be resumed. Your plan stays active until the "
+                "end of the period you have paid for; to continue after that, subscribe again "
+                "from Billing."
+            ),
+        },
+    )

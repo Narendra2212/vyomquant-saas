@@ -111,8 +111,13 @@ describe('BILLING-PORTAL-02: the provider integration is intact', () => {
     expect(code(BILLING_PAGE)).toMatch(/\bhandleCheckout\b/);
   });
 
-  it.each(['handleCancel', 'handleResume'])('the page still offers %s', (handler) => {
-    expect(code(BILLING_PAGE)).toMatch(new RegExp(`\\b${handler}\\b`));
+  it('the page still offers handleCancel', () => {
+    expect(code(BILLING_PAGE)).toMatch(/\bhandleCancel\b/);
+  });
+
+  it('the page offers no Resume (BILL-CANCEL-02: cancelling is final)', () => {
+    expect(code(BILLING_PAGE)).not.toMatch(/\bhandleResume\b/);
+    expect(code(BILLING_PAGE)).not.toMatch(/Resume subscription/);
   });
 });
 
