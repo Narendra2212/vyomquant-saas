@@ -73,7 +73,7 @@ postgrest==0.16.8
 # backend_app/core/credential_vault.py, and the smaller jump is the smaller behavioural
 # risk. See .kiro/specs/production-launch-hardening/tasks.md task 13.24.
 # (python-jose was named in this list too, and is no longer installed - see below.)
-cryptography==50.0.0
+cryptography==50.0.2
 # python-jose IS REMOVED, NOT PINNED, and this is the follow-up
 # .kiro/specs/production-launch-hardening/dependency-triage.md section 1 named and
 # deferred: "the stronger fix is to drop the `python-jose[cryptography]` pin entirely,
