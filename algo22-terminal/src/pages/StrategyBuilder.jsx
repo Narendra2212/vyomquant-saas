@@ -102,6 +102,7 @@
  * primitive. Every rendered string is character-for-character what it was.
  */
 
+import { isIdle } from '../hooks/useAutoRefresh';
 import React, {
   createContext,
   useCallback,
@@ -3437,7 +3438,13 @@ function StrategyBuilderCanvas({
 
     readFeedNowRef.current = read;
     read();
-    const timer = setInterval(read, FEED_READ_INTERVAL_MS);
+    // REFRESH-02: no reads while the tab is hidden or the trader is idle; nobody is looking,
+    // and the reading is taken again on the next tick after they return.
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (isIdle()) return;
+      read();
+    }, FEED_READ_INTERVAL_MS);
     return () => {
       cancelled = true;
       readFeedNowRef.current = null;
