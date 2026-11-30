@@ -98,6 +98,8 @@ const socket = vi.hoisted(() => {
   const handlers = new Map();
   return {
     handlers,
+    // REFRESH-02: the refresh scheduler slows to a safety net while the socket is connected.
+    status: 'connected',
     subscribe: (eventType, callback) => {
       if (!handlers.has(eventType)) handlers.set(eventType, new Set());
       handlers.get(eventType).add(callback);
@@ -112,7 +114,10 @@ const socket = vi.hoisted(() => {
       for (const callback of Array.from(set)) callback(frame);
       return set.size;
     },
-    reset: () => handlers.clear(),
+    reset() {
+      handlers.clear();
+      this.status = 'connected';
+    },
   };
 });
 
@@ -121,7 +126,7 @@ vi.mock('../../../src/websocketClient', () => ({
     subscribe: (eventType, callback) => socket.subscribe(eventType, callback),
     onOpen: () => () => {},
     onStatusChange: () => () => {},
-    getStatus: () => 'connected',
+    getStatus: () => socket.status,
     send: () => {},
   },
 }));
@@ -595,6 +600,10 @@ describe('Dashboard tick isolation — no interval is torn down and rebuilt', ()
      */
     const reader = vi.fn().mockResolvedValue({ rows: [1] });
     const intervalMs = 20;
+    // REFRESH-02: with the socket connected the timer is a 2-minute safety net; down, the
+    // panel keeps its own cadence, which is what lets this test observe polls in 3 s.
+    socket.status = 'disconnected';
+    const addListenerSpy = vi.spyOn(document, 'addEventListener');
 
     render(<PollingProbe reader={reader} intervalMs={intervalMs} />);
 
@@ -602,7 +611,9 @@ describe('Dashboard tick isolation — no interval is torn down and rebuilt', ()
     // Two polls beyond the first read, each of which resolves and writes state.
     await waitFor(() => expect(reader.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 3000 });
 
-    const intervals = setIntervalSpy.mock.calls.filter(([, delay]) => delay === intervalMs);
-    expect(intervals.length).toBe(1);
+    // The scheduler is a chained timeout (REFRESH-02), so "installed once" is counted by the
+    // visibility listener it installs alongside it, not by setInterval.
+    const installs = addListenerSpy.mock.calls.filter(([name]) => name === 'visibilitychange');
+    expect(installs.length).toBe(1);
   });
 });

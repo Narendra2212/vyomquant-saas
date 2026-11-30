@@ -589,7 +589,9 @@ describe('usePanelState — refetch identity and the interval', () => {
 
   it('sets the interval once, however many reads succeed', async () => {
     vi.useFakeTimers();
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    // REFRESH-02: the scheduler is a chained timeout now (it slows down while the socket is up),
+    // so 'installed once' is counted by its visibility listener rather than by setInterval.
+    const setIntervalSpy = vi.spyOn(document, 'addEventListener');
     const reader = vi.fn().mockResolvedValue([{ id: 1 }]);
 
     const { result } = renderHook(() => usePanelState(reader, { intervalMs: 5000 }));
@@ -603,7 +605,7 @@ describe('usePanelState — refetch identity and the interval', () => {
     // Four reads: the first plus three ticks. `usePolling` would have re-created the interval
     // after each of them, because `data` is in its callback's dependency array.
     expect(reader).toHaveBeenCalledTimes(4);
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(setIntervalSpy.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(1);
     expect(result.current.state).toBe(PANEL_STATES.READY);
   });
 
@@ -621,7 +623,9 @@ describe('usePanelState — refetch identity and the interval', () => {
 
   it('skips the tick while the document is hidden, without tearing the interval down', async () => {
     vi.useFakeTimers();
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    // REFRESH-02: the scheduler is a chained timeout now (it slows down while the socket is up),
+    // so 'installed once' is counted by its visibility listener rather than by setInterval.
+    const setIntervalSpy = vi.spyOn(document, 'addEventListener');
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const reader = vi.fn().mockResolvedValue([{ id: 1 }]);
 
@@ -639,7 +643,7 @@ describe('usePanelState — refetch identity and the interval', () => {
     });
     // The same interval is still installed, so the panel resumes without a remount.
     expect(reader).toHaveBeenCalledTimes(2);
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(setIntervalSpy.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(1);
   });
 
   it('stops the interval when the panel unmounts', async () => {
@@ -673,7 +677,9 @@ describe('usePanelState — refetch identity and the interval', () => {
 describe('usePanelState — a read that keeps failing backs off (ORD-01b)', () => {
   it('lengthens the effective interval as failures accumulate', async () => {
     vi.useFakeTimers();
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    // REFRESH-02: the scheduler is a chained timeout now (it slows down while the socket is up),
+    // so 'installed once' is counted by its visibility listener rather than by setInterval.
+    const setIntervalSpy = vi.spyOn(document, 'addEventListener');
     const reader = vi.fn().mockRejectedValue(
       apiError(502, envelope('EXCHANGE_UNAVAILABLE', 'binance did not answer.')),
     );
@@ -702,7 +708,7 @@ describe('usePanelState — a read that keeps failing backs off (ORD-01b)', () =
     // Four reads in 70 s where the old behaviour issued eight. The interval itself was
     // never re-created — the tick is gated, so `subscribeAutoRefresh` keeps owning the
     // cadence and the hidden-tab rule.
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(setIntervalSpy.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(1);
   });
 
   it('caps the growth, so a venue that recovers is still noticed without a reload', () => {

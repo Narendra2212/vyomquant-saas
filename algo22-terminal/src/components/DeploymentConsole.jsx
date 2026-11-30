@@ -18,6 +18,7 @@
  * - Stop
  */
 
+import { useAutoRefresh, REFRESH } from "../hooks/useAutoRefresh";
 import React, { useState, useEffect } from "react";
 import { Play, Pause, Square, RotateCcw, Server, Activity, Cpu, Zap, AlertTriangle, CheckCircle, Clock, ChevronDown, ChevronRight } from "lucide-react";
 import { Tag2, PanelTitle } from "../components/common/primitives";
@@ -115,9 +116,10 @@ const DeploymentConsole = ({ strategyId, versionId }) => {
   
   useEffect(() => {
     loadDeployments();
-    const interval = setInterval(loadDeployments, 5000); // Poll every 5 seconds
-    return () => clearInterval(interval);
   }, [strategyId]);
+  // REFRESH-02: re-read when the backend pushes a bot/order change, when the trader comes
+  // back, and on the shared safety-net timer -- not every 5 s while the tab is hidden.
+  useAutoRefresh(() => loadDeployments(), REFRESH.LIVE);
   
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, height: "100%" }}>
