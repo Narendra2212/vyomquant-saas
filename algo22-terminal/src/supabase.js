@@ -29,6 +29,33 @@ export function fetchWithAuthTimeout(input, init = {}) {
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+/**
+ * AUTH-OUTAGE-01. Google sign-in NAVIGATES the browser to `<project>.supabase.co/auth/v1/
+ * authorize`; it is not a fetch this page can catch. When the auth service is down
+ * (2026-11-30/12-01: Cloudflare "522 Connection timed out" for hours) that navigation
+ * leaves the trader on a raw Cloudflare error page, off our site. A short reachability
+ * check first lets the sign-in page say what is happening and keep them here.
+ *
+ * Resolves true when the service answered 2xx, false on a gateway error, a timeout or a
+ * network failure. With no configuration it resolves true, so the existing
+ * "not configured" handling is what reports that case.
+ */
+export const AUTH_PREFLIGHT_TIMEOUT_MS = 8_000;
+
+export async function authServiceReachable(fetchImpl = (...a) => fetch(...a)) {
+  if (!supabaseUrl || !supabaseAnonKey) return true;
+  try {
+    const init = { headers: { apikey: supabaseAnonKey } };
+    if (typeof AbortSignal?.timeout === 'function') {
+      init.signal = AbortSignal.timeout(AUTH_PREFLIGHT_TIMEOUT_MS);
+    }
+    const res = await fetchImpl(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/health`, init);
+    return Boolean(res && res.ok);
+  } catch {
+    return false;
+  }
+}
+
 // Production-grade env validation
 const validateSupabaseConfig = () => {
   const errors = [];

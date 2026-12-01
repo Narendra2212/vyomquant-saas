@@ -111,6 +111,8 @@ vi.mock('../../../src/supabase', () => ({
   supabase: supabaseStub,
   default: supabaseStub,
   createUnconfiguredClient: () => supabaseStub,
+  // AUTH-OUTAGE-01: Google sign-in checks the auth service answers before navigating.
+  authServiceReachable: async () => true,
 }));
 
 const callsTo = (method) => supabaseCalls.filter((entry) => entry.method === method);

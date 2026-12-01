@@ -331,7 +331,7 @@ import { Field } from "../components/ds/Field";
 import { StatusBadge } from "../components/ds/StatusBadge";
 import { statusToken } from "../design/semantic";
 import { token } from "../design/tokens";
-import { supabase } from "../supabase";
+import { supabase, authServiceReachable } from "../supabase";
 // ONE origin derivation for every auth link this page can cause Supabase to email.
 // Omitting the redirect made Supabase fall back to the dashboard Site URL
 // (a developer's laptop), so production users clicking a verification link got
@@ -351,7 +351,7 @@ import {
   validateReferralCode,
 } from "../lib/pendingReferral";
 
-import { isNetworkFailure, NETWORK_FAILURE_MESSAGE } from "../lib/networkFailure";
+import { isNetworkFailure, NETWORK_FAILURE_MESSAGE, outageMessage, SERVICE_UNAVAILABLE_MESSAGE } from "../lib/networkFailure";
 
 // LEGAL-01: mirrored here only to refuse early in the form. The SERVER holds the
 // authoritative list (backend_app/core/restricted_jurisdictions.py) and refuses
@@ -830,7 +830,7 @@ export default function AuthPage({ mode = "signin" }) {
       if (msg.toLowerCase().includes("invalid login credentials") || msg.toLowerCase().includes("invalid credentials")) {
         setError("Invalid email or password. Please check your credentials and try again.");
       } else if (isNetworkFailure(err)) {
-        setError(NETWORK_FAILURE_MESSAGE);
+        setError(outageMessage(err) || NETWORK_FAILURE_MESSAGE);
       } else {
         setError(msg || "Authentication failed. Please check your inputs.");
       }
@@ -922,7 +922,9 @@ export default function AuthPage({ mode = "signin" }) {
     } catch (err) {
       setAuthState(AUTH_STATES.OTP_REQUIRED);
       const msg = err.message || "";
-      if (msg.toLowerCase().includes("expired")) {
+      if (outageMessage(err)) {
+        setError(outageMessage(err));
+      } else if (msg.toLowerCase().includes("expired")) {
         setError("The verification code has expired. Please request a new code.");
       } else if (msg.toLowerCase().includes("invalid") || msg.toLowerCase().includes("token")) {
         setError("Invalid verification code. Please check your email or request a new code.");
@@ -959,7 +961,7 @@ export default function AuthPage({ mode = "signin" }) {
       setSuccess("A new 6-digit verification code has been dispatched.");
     } catch (err) {
       setOtpDispatched(false);
-      setError(err.message || "Failed to resend verification code. Please try again later.");
+      setError(outageMessage(err) || err.message || "Failed to resend verification code. Please try again later.");
     } finally {
       setLoadingAction("");
     }
@@ -1072,7 +1074,9 @@ export default function AuthPage({ mode = "signin" }) {
       const msg = err.message || "";
       // Supabase rate-limits recovery dispatch per address. Saying so is more useful than
       // "failed", because the action for the user is to wait rather than to retry.
-      if (msg.toLowerCase().includes("rate limit") || msg.toLowerCase().includes("too many")) {
+      if (outageMessage(err)) {
+        setError(outageMessage(err));
+      } else if (msg.toLowerCase().includes("rate limit") || msg.toLowerCase().includes("too many")) {
         setError("Too many reset requests for that address. Wait a few minutes and try again.");
       } else {
         setError(msg || "Could not send a reset link. Please try again.");
@@ -1090,6 +1094,13 @@ export default function AuthPage({ mode = "signin" }) {
     clearStatus();
     setLoadingAction("google");
     try {
+      // AUTH-OUTAGE-01: this call navigates away to the auth service; check it answers
+      // first, or an outage strands the trader on a raw gateway error page.
+      if (!(await authServiceReachable())) {
+        setError(SERVICE_UNAVAILABLE_MESSAGE);
+        setLoadingAction("");
+        return;
+      }
       const { error: oAuthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -1105,7 +1116,7 @@ export default function AuthPage({ mode = "signin" }) {
       });
       if (oAuthError) throw oAuthError;
     } catch (err) {
-      setError(err.message || "Google authentication failed.");
+      setError(outageMessage(err) || err.message || "Google authentication failed.");
       setLoadingAction("");
     }
   };
