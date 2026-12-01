@@ -83,11 +83,18 @@ class DependencyReport:
     state: str
     required: bool
     detail: str = ""
+    #: READY-STORM-01: a SHARED required dependency that this process has already reached
+    #: at least once and that is now down. See :data:`SHARED_DEPENDENCIES`.
+    held_in_rotation: bool = False
 
     @property
     def blocks_readiness(self) -> bool:
-        """REQUIRED and not UP. ``UNKNOWN`` blocks too -- fail closed."""
-        return self.required and self.state != UP
+        """REQUIRED and not UP. ``UNKNOWN`` blocks too -- fail closed.
+
+        Except a shared dependency held in rotation (READY-STORM-01): it is reported, not
+        gating.
+        """
+        return self.required and self.state != UP and not self.held_in_rotation
 
 
 @dataclass(frozen=True)
@@ -111,15 +118,28 @@ class ReadinessReport:
     def blocking(self) -> Tuple[str, ...]:
         return tuple(d.name for d in self.dependencies if d.blocks_readiness)
 
+    @property
+    def degraded(self) -> Tuple[str, ...]:
+        """Shared dependencies that are down but held in rotation (READY-STORM-01)."""
+        return tuple(d.name for d in self.dependencies if d.held_in_rotation)
+
     def to_dict(self) -> Dict[str, Any]:
+        if not self.ready:
+            status = "NOT_READY"
+        elif self.degraded:
+            status = "DEGRADED"
+        else:
+            status = "READY"
         return {
-            "status": "READY" if self.ready else "NOT_READY",
+            "status": status,
             "checked_at": self.checked_at,
             "blocking": list(self.blocking),
+            "degraded": list(self.degraded),
             "dependencies": {
                 d.name: {
                     "state": d.state,
                     "required": d.required,
+                    "held_in_rotation": d.held_in_rotation,
                     # Truncated, and never a DSN or credential.
                     "detail": d.detail[:160],
                 }
@@ -296,6 +316,43 @@ async def _probe_credential_vault_keys_uncached(asyncio, cki) -> DependencyRepor
     )
 
 
+#: READY-STORM-01: required dependencies that are SHARED by every task in the fleet.
+#:
+#: Production 2026-11-30 15:00Z -> 2026-12-01: the Supabase database (Free plan, 60
+#: connections) ran out of connections. Every API task's `/health/ready` then returned
+#: 503, the ALB marked every target unhealthy, and ECS replaced them -- a new task every
+#: 10-15 minutes all night. Each replacement opened a fresh burst of connections against
+#: the database that had already run out, so the restart loop fed the outage it was
+#: reacting to, and the API itself went dark on top of it.
+#:
+#: Taking ONE task out of rotation for a dependency only helps when other tasks can still
+#: reach it. A shared database or Redis is down for every task at once, so failing them
+#: all buys nothing and costs a restart storm. Rule: once this process has seen a shared
+#: dependency UP, a later outage of it is REPORTED (status DEGRADED, HTTP 200, the
+#: dependency's own state DOWN) rather than gating. A process that has NEVER reached it --
+#: a wrong DATABASE_URL, a new deploy during an outage -- still answers 503, so INF-01's
+#: "no traffic to a pod that cannot reach its database" still holds for the case it was
+#: written for, and a deploy during an outage fails and keeps the old tasks.
+SHARED_DEPENDENCIES = frozenset({"database", "redis"})
+_SEEN_UP: set = set()
+
+
+def _apply_shared_outage_hold(reports: List[DependencyReport]) -> List[DependencyReport]:
+    out: List[DependencyReport] = []
+    for d in reports:
+        if d.name in SHARED_DEPENDENCIES and d.state == UP:
+            _SEEN_UP.add(d.name)
+        if (d.required and d.state != UP and d.name in SHARED_DEPENDENCIES
+                and d.name in _SEEN_UP):
+            d = DependencyReport(
+                d.name, d.state, d.required,
+                f"shared outage, held in rotation: {d.detail}",
+                held_in_rotation=True,
+            )
+        out.append(d)
+    return out
+
+
 async def evaluate_readiness() -> ReadinessReport:
     """Probe every dependency and decide whether this instance should take traffic.
 
@@ -324,7 +381,14 @@ async def evaluate_readiness() -> ReadinessReport:
         logger.error("Readiness evaluation failed entirely: %s", exc)
         reports.append(DependencyReport("readiness", UNKNOWN, True, _safe_detail(exc)))
 
+    reports = _apply_shared_outage_hold(reports)
     ready = not any(d.blocks_readiness for d in reports)
+    if not ready:
+        logger.warning("Readiness NOT_READY, blocking=%s",
+                       [d.name for d in reports if d.blocks_readiness])
+    elif any(d.held_in_rotation for d in reports):
+        logger.warning("Readiness DEGRADED (shared outage, held in rotation): %s",
+                       [d.name for d in reports if d.held_in_rotation])
     return ReadinessReport(
         ready=ready,
         dependencies=tuple(reports),
@@ -333,7 +397,7 @@ async def evaluate_readiness() -> ReadinessReport:
 
 
 __all__ = [
-    "UP", "DOWN", "UNKNOWN", "PROBE_TIMEOUT_SECONDS",
+    "UP", "DOWN", "UNKNOWN", "PROBE_TIMEOUT_SECONDS", "SHARED_DEPENDENCIES",
     "DependencyReport", "ReadinessReport",
     "probe_redis", "probe_database", "probe_telemetry",
     "probe_credential_vault_keys", "evaluate_readiness",
