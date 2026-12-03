@@ -15,6 +15,19 @@ import { createClient } from '@supabase/supabase-js';
  * library's behaviour, because a large upload can legitimately take longer than this. A
  * request that already carries its own `signal` keeps it.
  */
+/**
+ * The localStorage key supabase-js keeps the session under: `sb-<first hostname label>-auth-token`
+ * (its `defaultStorageKey`). Sign-out removes it by hand as a fallback, so it must be derived the
+ * same way -- not from the whole URL, which names a key that never exists. Null when unparseable.
+ */
+export function supabaseSessionStorageKey(url = import.meta.env.VITE_SUPABASE_URL) {
+  try {
+    return `sb-${new URL(url).hostname.split('.')[0]}-auth-token`;
+  } catch {
+    return null;
+  }
+}
+
 export const AUTH_REQUEST_TIMEOUT_MS = 30_000;
 
 export function fetchWithAuthTimeout(input, init = {}) {

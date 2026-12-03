@@ -8,7 +8,7 @@ import requests
 from playwright.async_api import async_playwright
 
 BASE_URL = "https://d7d88qs4jmch.cloudfront.net"
-SUPABASE_URL = "https://wrkexcjqnidkdrayhlsi.supabase.co"
+SUPABASE_URL = "https://app.vyomquant.in"
 # SEC-06: this used to hardcode a real Supabase anon JWT for this project, committed to
 # git. Read from the environment instead; fail loudly rather than silently falling back
 # to a credential this file would otherwise need to keep carrying.
@@ -146,7 +146,7 @@ async def run_forensic_audit():
             "token_type": "bearer",
             "expires_at": int(time.time()) + 3600
         }
-        sb_key = f"sb-wrkexcjqnidkdrayhlsi-auth-token"
+        sb_key = f"sb-app-auth-token"
         await page.evaluate(f"""() => {{
             localStorage.setItem('{sb_key}', JSON.stringify({json.dumps(session_obj)}));
             localStorage.setItem('supabase.auth.token', JSON.stringify({json.dumps(session_obj)}));

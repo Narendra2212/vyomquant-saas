@@ -64,7 +64,15 @@ const { mockWsClient, mockApi, mockSupabase, mockNavigate } = vi.hoisted(() => {
 
 vi.mock('../../../src/websocketClient', () => ({ default: mockWsClient }));
 vi.mock('../../../src/api', () => ({ api: mockApi, default: mockApi }));
-vi.mock('../../../src/supabase', () => ({ supabase: mockSupabase, default: mockSupabase }));
+vi.mock('../../../src/supabase', async () => {
+  // The real key helper, so sign-out is tested against the key supabase-js actually uses.
+  const actual = await vi.importActual('../../../src/supabase');
+  return {
+    supabase: mockSupabase,
+    default: mockSupabase,
+    supabaseSessionStorageKey: actual.supabaseSessionStorageKey,
+  };
+});
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return { ...actual, useNavigate: () => mockNavigate };
@@ -387,7 +395,8 @@ describe('AccountMenu: sign out', () => {
   it('performs the same three steps the sidebar’s card did, in the same order', async () => {
     sessionStorage.setItem('leftover', 'x');
     vi.stubEnv('VITE_SUPABASE_URL', 'https://project.supabase.co');
-    localStorage.setItem('sb-https://project.supabase.co-auth-token', 'token');
+    // supabase-js keeps the session under `sb-<first hostname label>-auth-token`.
+    localStorage.setItem('sb-project-auth-token', 'token');
 
     renderMenu();
     const open = openMenu();
@@ -397,7 +406,7 @@ describe('AccountMenu: sign out', () => {
 
     expect(mockSupabase.auth.signOut).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem('leftover')).toBeNull();
-    expect(localStorage.getItem('sb-https://project.supabase.co-auth-token')).toBeNull();
+    expect(localStorage.getItem('sb-project-auth-token')).toBeNull();
     expect(mockNavigate).toHaveBeenCalledWith('/signin');
   });
 
@@ -406,6 +415,8 @@ describe('AccountMenu: sign out', () => {
     // sidebar's card had, kept verbatim.
     mockSupabase.auth.signOut.mockRejectedValue(new Error('offline'));
     sessionStorage.setItem('leftover', 'x');
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://app.vyomquant.in');
+    localStorage.setItem('sb-app-auth-token', 'token');
 
     renderMenu();
     const open = openMenu();
@@ -414,6 +425,7 @@ describe('AccountMenu: sign out', () => {
     });
 
     expect(sessionStorage.getItem('leftover')).toBeNull();
+    expect(localStorage.getItem('sb-app-auth-token')).toBeNull();
     expect(mockNavigate).toHaveBeenCalledWith('/signin');
   });
 });
