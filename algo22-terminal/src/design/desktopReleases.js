@@ -141,18 +141,18 @@
  * through Supabase; and `ETag` was not exposed cross-origin, so the block registry could
  * never be revalidated and was refetched in full on every visit.
  *
- * WHY 0.1.5 REPLACED 0.1.4: THE PACKAGED APP CARRIES THE WEB APP AS IT WAS AT BUILD TIME
+ * WHY 0.1.6 REPLACED 0.1.5: THE PACKAGED APP CARRIES ITS SIGN-IN ADDRESS FROM BUILD TIME
  * -------------------------------------------------------------------------------------
- * Nothing in the desktop shell changed. 0.1.4 still shipped the web app of 2026-11-23, so
- * desktop users had the old plan allowances, the old Paper/Live pages, the old Emergency
- * Halt behaviour and a sign-in that waited forever on a network that could not reach
- * Supabase (AUTH-TIMEOUT-01). 0.1.5 is the first release built after `07-desktop-build`
- * started LAUNCHING the packaged app on every platform and, on Linux, completing a sign-in
- * round trip against the live auth service (DESKTOP-SMOKE-01/02).
+ * Auth moved from the hosted Supabase project to the self-hosted stack on AWS on
+ * 2026-12-03 (served from https://app.vyomquant.in/auth/v1). `VITE_SUPABASE_URL` is baked
+ * into the bundle, so 0.1.5 and every earlier installer still sign in against the old
+ * project, whose sessions the backend no longer accepts. 0.1.6 changes nothing in the
+ * desktop shell; it is the first build made after the secret moved. Its Linux sign-in
+ * round trip reached the new service (that request is in the AWS auth log, 16:55:29 UTC).
  *
- * Measured from run 45462618156, built from 7f30c351 with `--locked`. Every byte count and
+ * Measured from run 47154900634, built from d1b84fe7 with `--locked`. Every byte count and
  * digest below was computed from that run's downloaded artifacts and matches
- * `docs/desktop-releases/desktop-v0.1.5/RELEASE-NOTES.txt`, which `13-publish` verifies the
+ * `docs/desktop-releases/desktop-v0.1.6/RELEASE-NOTES.txt`, which `13-publish` verifies the
  * uploaded files against. Rust builds are not bit-reproducible, so these digests belong to
  * that run specifically rather than to the source commit.
  *
@@ -170,21 +170,21 @@
 
 /** The published release. One version is offered at a time. */
 export const DESKTOP_RELEASE = Object.freeze({
-  version: '0.1.5',
-  tag: 'desktop-v0.1.5',
-  publishedOn: '2026-11-24',
+  version: '0.1.6',
+  tag: 'desktop-v0.1.6',
+  publishedOn: '2026-12-03',
   publisher: 'Aerora Dynamics Private Limited',
   // Plain text, same origin, same prefix as the installers. The GitHub release page for
   // this tag exists and is correct, but the repository is private, so linking it would put
   // a 404 behind a "release notes" control on a public page.
-  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.5/RELEASE-NOTES.txt',
+  notesUrl: 'https://www.vyomquant.in/downloads/desktop-v0.1.6/RELEASE-NOTES.txt',
   /** No certificate is configured on any platform. Read by the UI; never hardcoded there. */
   signed: false,
 });
 
 // Version-scoped, so a future release cannot overwrite these bytes and the objects can be
 // cached immutably. Served by the same CloudFront distribution as the SPA.
-const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.5';
+const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.6';
 
 /**
  * Keyed by the SAME platform ids `DownloadPage.jsx` uses for its tabs and `pageFields.js`
@@ -194,10 +194,10 @@ const ASSET_BASE = 'https://www.vyomquant.in/downloads/desktop-v0.1.5';
 export const DESKTOP_ARTIFACTS = Object.freeze({
   windows: Object.freeze({
     platform: 'windows',
-    filename: 'VyomQuant_0.1.5_x64-setup.exe',
-    url: `${ASSET_BASE}/VyomQuant_0.1.5_x64-setup.exe`,
-    bytes: 2737709,
-    sha256: '0022ea4f99b44dd3730024e209d84740731499ae5f29ead1225f0309975a6967',
+    filename: 'VyomQuant_0.1.6_x64-setup.exe',
+    url: `${ASSET_BASE}/VyomQuant_0.1.6_x64-setup.exe`,
+    bytes: 2741054,
+    sha256: 'fe811c04b61bde5bab5746880769b571033b3a98fd5678d9d749fef6751b04f1',
     requires: 'Windows 10 or 11, 64-bit',
     firstRun:
       'Unsigned build: SmartScreen will say "Windows protected your PC". '
@@ -205,10 +205,10 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   macos: Object.freeze({
     platform: 'macos',
-    filename: 'VyomQuant_0.1.5_universal.dmg',
-    url: `${ASSET_BASE}/VyomQuant_0.1.5_universal.dmg`,
-    bytes: 7467449,
-    sha256: '5e5b009626e433d8352168b39d9f432fad692b174327afafa5576490ec1fdf18',
+    filename: 'VyomQuant_0.1.6_universal.dmg',
+    url: `${ASSET_BASE}/VyomQuant_0.1.6_universal.dmg`,
+    bytes: 7470158,
+    sha256: 'a06ad55d68094f6a93bf9bc42b194c1b39a63ca5248583564b2c1fab41f4966f',
     requires: 'macOS 12 or later — universal (Apple silicon and Intel)',
     // The strongest warning of the four, because macOS does not merely warn: Gatekeeper
     // refuses an unnotarized app outright, and a user with no instruction concludes the
@@ -220,21 +220,21 @@ export const DESKTOP_ARTIFACTS = Object.freeze({
   }),
   linuxAppImage: Object.freeze({
     platform: 'linuxAppImage',
-    filename: 'VyomQuant_0.1.5_amd64.AppImage',
-    url: `${ASSET_BASE}/VyomQuant_0.1.5_amd64.AppImage`,
-    bytes: 83180024,
-    sha256: '5dd611809e4c682a1c735b8eb7ad44f390f865b4209e70a2928178e7f4d9d49d',
+    filename: 'VyomQuant_0.1.6_amd64.AppImage',
+    url: `${ASSET_BASE}/VyomQuant_0.1.6_amd64.AppImage`,
+    bytes: 83171832,
+    sha256: '0e8d0d55139801ba5edf0bb788fb6e1feb97df111724a2daef8387a7fcbaebcd',
     requires: 'Any x86_64 desktop with glibc 2.35 or newer — built on Ubuntu 22.04',
-    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.5_amd64.AppImage',
+    firstRun: 'Make it executable first: chmod +x VyomQuant_0.1.6_amd64.AppImage',
   }),
   linuxDeb: Object.freeze({
     platform: 'linuxDeb',
-    filename: 'VyomQuant_0.1.5_amd64.deb',
-    url: `${ASSET_BASE}/VyomQuant_0.1.5_amd64.deb`,
-    bytes: 4907502,
-    sha256: 'e490e85c360df7ba5d11621c27609d6b26533475bcaaa83ae4821adabe0dcdfc',
+    filename: 'VyomQuant_0.1.6_amd64.deb',
+    url: `${ASSET_BASE}/VyomQuant_0.1.6_amd64.deb`,
+    bytes: 4906594,
+    sha256: '839507e7351837f68e37100ef0d06fce45747176bff2894b82103053a852f5fb',
     requires: 'Debian 12, Ubuntu 22.04 or newer',
-    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.5_amd64.deb',
+    firstRun: 'Install with: sudo apt install ./VyomQuant_0.1.6_amd64.deb',
   }),
 });
 
