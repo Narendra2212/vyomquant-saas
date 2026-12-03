@@ -6,7 +6,7 @@ import statistics
 import sys
 
 BASE_URL = "https://d7d88qs4jmch.cloudfront.net"
-SUPABASE_URL = "https://wrkexcjqnidkdrayhlsi.supabase.co"
+SUPABASE_URL = "https://app.vyomquant.in"
 # SEC-06: this used to hardcode a real Supabase anon JWT for this project, committed to
 # git. Read from the environment instead; fail loudly rather than silently falling back
 # to a credential this file would otherwise need to keep carrying.

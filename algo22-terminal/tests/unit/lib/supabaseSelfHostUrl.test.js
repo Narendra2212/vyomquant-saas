@@ -45,3 +45,19 @@ describe('AWS-SELFHOST-01: Supabase URL hostname validation', () => {
     expect(mockCreateClient).not.toHaveBeenCalled();
   });
 });
+
+describe('supabaseSessionStorageKey matches supabase-js defaultStorageKey', () => {
+  it.each([
+    ['https://app.vyomquant.in', 'sb-app-auth-token'],
+    ['https://abcdefghijklmnop.supabase.co', 'sb-abcdefghijklmnop-auth-token'],
+  ])('%s -> %s', async (url, key) => {
+    const { supabaseSessionStorageKey } = await import('../../../src/supabase.js');
+    expect(supabaseSessionStorageKey(url)).toBe(key);
+  });
+
+  it('returns null for a missing or unparseable URL', async () => {
+    const { supabaseSessionStorageKey } = await import('../../../src/supabase.js');
+    expect(supabaseSessionStorageKey('')).toBeNull();
+    expect(supabaseSessionStorageKey(undefined)).toBeNull();
+  });
+});

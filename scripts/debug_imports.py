@@ -9,7 +9,7 @@ os.environ["ENV"] = "test"
 os.environ["DEV_MODE"] = "true"
 os.environ["VYOMQUANT_MODE"] = "paper"
 os.environ["DATABASE_URL"] = os.getenv("DATABASE_URL", "sqlite:///./test.db")
-os.environ["SUPABASE_URL"] = "https://wrkexcjqnidkdrayhlsi.supabase.co"
+os.environ["SUPABASE_URL"] = "https://app.vyomquant.in"
 os.environ["SUPABASE_KEY"] = "dummy"
 
 sys.path.insert(0, os.getcwd())

@@ -138,7 +138,7 @@ import { api } from '../../api';
 import { cssVar } from '../../design/tokens';
 import { collectFocusable, useFocusTrap } from '../../hooks/useFocusTrap';
 import { useUnreadNotifications } from '../../hooks/useUnreadNotifications';
-import { supabase } from '../../supabase';
+import { supabase, supabaseSessionStorageKey } from '../../supabase';
 
 // Straight from the module rather than through `ds/index.js`: the shell is in every route's
 // import graph and the barrel re-exports 26 primitives, so importing it here would pull all
@@ -565,7 +565,8 @@ export default function AccountMenu({ className = '' }) {
       // A failed remote sign-out must not strand the session locally.
     }
     sessionStorage.clear();
-    localStorage.removeItem(`sb-${import.meta.env.VITE_SUPABASE_URL || ''}-auth-token`);
+    const sessionKey = supabaseSessionStorageKey();
+    if (sessionKey) localStorage.removeItem(sessionKey);
     navigate('/signin');
   }, [navigate]);
 

@@ -63,7 +63,7 @@
         },
         {
           "name": "SUPABASE_URL",
-          "value": "https://wrkexcjqnidkdrayhlsi.supabase.co"
+          "value": "http://supabase.vyomquant.internal:8000"
         },
         {
           "name": "REDIS_URL",
