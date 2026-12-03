@@ -24,9 +24,9 @@ def _fresh_memory():
     R._SEEN_UP.clear()
 
 
-def _patch(monkeypatch, db_state, redis_state="UP"):
+def _patch(monkeypatch, db_state, redis_state="UP", db_detail="x"):
     async def db():
-        return R.DependencyReport("database", db_state, True, "x")
+        return R.DependencyReport("database", db_state, True, db_detail)
 
     async def redis():
         return R.DependencyReport("redis", redis_state, True, "x")
@@ -97,3 +97,33 @@ def test_optional_dependencies_are_never_marked_held():
     R._SEEN_UP.add("telemetry")
     out = R._apply_shared_outage_hold([R.DependencyReport("telemetry", R.DOWN, False)])
     assert out[0].held_in_rotation is False
+
+
+# ── READY-STORM-02: a task that STARTED during the outage ──────────────────────
+
+
+@pytest.mark.parametrize("detail", [
+    "probe exceeded 3.0s",
+    "OperationalError: FATAL: sorry, too many clients already",
+    "OperationalError: FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute",
+    "OperationalError: (ECHECKOUTTIMEOUT) unable to check out connection from the pool after 15000ms",
+    "OperationalError: Failed to connect to database: authentication did not complete within 15000ms",
+    "OperationalError: FATAL: the database system is starting up",
+])
+def test_an_outage_shaped_failure_is_held_even_if_never_seen_up(monkeypatch, detail):
+    _patch(monkeypatch, R.DOWN, db_detail=detail)
+    report = _eval()
+    assert report.http_status == 200, detail
+    assert report.to_dict()["status"] == "DEGRADED"
+
+
+@pytest.mark.parametrize("detail", [
+    "OperationalError: FATAL: password authentication failed for user \"postgres\"",
+    "OperationalError: could not translate host name \"db.example\" to address",
+    "ArgumentError: Could not parse SQLAlchemy URL",
+])
+def test_a_misconfiguration_still_fails_readiness(monkeypatch, detail):
+    _patch(monkeypatch, R.DOWN, db_detail=detail)
+    report = _eval()
+    assert report.http_status == 503, detail
+    assert report.blocking == ("database",)

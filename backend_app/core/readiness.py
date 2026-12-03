@@ -336,6 +336,33 @@ async def _probe_credential_vault_keys_uncached(asyncio, cki) -> DependencyRepor
 SHARED_DEPENDENCIES = frozenset({"database", "redis"})
 _SEEN_UP: set = set()
 
+#: READY-STORM-02. The rule above holds only a process that has SEEN the dependency up.
+#: 2026-12-02 13:30Z the database went down again and every task that ECS started after
+#: that had never seen it up, so each one failed readiness and was replaced in turn: the
+#: storm came back. A failure whose SHAPE is an outage -- the probe timed out, or the
+#: server refused for lack of capacity -- is the same for every task, so it is held too,
+#: seen-up or not. A failure shaped like a misconfiguration (bad password, unknown host,
+#: malformed URL) is not in this list and still answers 503 until the dependency has
+#: been reached once, which is the case INF-01 exists for.
+OUTAGE_SHAPED_MARKERS = (
+    "probe exceeded",                 # our own timeout
+    "timeout", "timed out",
+    "too many clients",               # 53300
+    "remaining connection slots",
+    "connection slots are reserved",
+    "server closed the connection",
+    "the database system is starting up",
+    "the database system is shutting down",
+    "the database system is in recovery mode",
+    "echeckouttimeout", "unable to check out connection",
+    "authentication did not complete",  # supavisor: db did not answer its auth in time
+)
+
+
+def _is_outage_shaped(detail: str) -> bool:
+    text = (detail or "").lower()
+    return any(marker in text for marker in OUTAGE_SHAPED_MARKERS)
+
 
 def _apply_shared_outage_hold(reports: List[DependencyReport]) -> List[DependencyReport]:
     out: List[DependencyReport] = []
@@ -343,7 +370,7 @@ def _apply_shared_outage_hold(reports: List[DependencyReport]) -> List[Dependenc
         if d.name in SHARED_DEPENDENCIES and d.state == UP:
             _SEEN_UP.add(d.name)
         if (d.required and d.state != UP and d.name in SHARED_DEPENDENCIES
-                and d.name in _SEEN_UP):
+                and (d.name in _SEEN_UP or _is_outage_shaped(d.detail))):
             d = DependencyReport(
                 d.name, d.state, d.required,
                 f"shared outage, held in rotation: {d.detail}",
