@@ -1,0 +1,107 @@
+VyomQuant Terminal 0.1.6 - desktop (Windows / macOS / Linux, unsigned)
+======================================================================
+
+Published by Aerora Dynamics Private Limited.
+REQUIRED update for everyone on 0.1.5 or earlier: older versions can no
+longer sign in.
+
+
+WHAT 0.1.6 CHANGES
+------------------
+VyomQuant's sign-in service moved to new infrastructure on 3 December 2026.
+The desktop app packages the web application when it is built, including the
+address of the sign-in service, so every installer up to 0.1.5 still points
+at the old one. Those versions can sign in there, but VyomQuant no longer
+accepts the sessions it issues. 0.1.6 signs in against the new service.
+
+It also carries every change made to the web app since 0.1.5, including:
+
+  * Signing out always clears the session stored on this computer, even when
+    the sign-out request cannot reach VyomQuant.
+
+After installing 0.1.6 you will be asked to sign in again. Your account,
+strategies, settings and history are unchanged.
+
+
+HOW THIS BUILD WAS TESTED
+-------------------------
+Each installer below was built and then LAUNCHED on its own operating system:
+
+  Windows   the packaged app started and was still running 30 seconds later.
+  macOS     the same, from the universal app bundle.
+  Linux     the same under a virtual display; then the window was confirmed to
+            have drawn, a sign-in with a nonexistent test account was submitted,
+            and the screen was read back: "Invalid email or password". The new
+            sign-in service's own log shows that request arriving (16:55:29
+            UTC, answered 400), so the packaged app reaches the new service.
+
+Signing in with a real account, and trading, were not automated.
+
+
+KNOWN ADVISORY, UNCHANGED FROM 0.1.5
+------------------------------------
+glib 0.18.5 is affected by RUSTSEC-2024-0429 (fixed upstream in glib 0.20.0).
+It is part of the gtk-rs 0.18 / webkit2gtk 2.0.2 Linux webview stack Tauri 2 is
+built on and cannot move until upstream does. Linux builds only; the defect is
+in an API this application never calls.
+
+
+THESE BUILDS ARE UNSIGNED, AND THE macOS DISK IMAGE IS UNNOTARIZED
+------------------------------------------------------------------
+No Authenticode certificate and no Apple Developer ID is configured for this
+project, so your operating system will warn about or refuse the first launch.
+
+  Windows        SmartScreen says "Windows protected your PC".
+                 Choose More info, then Run anyway.
+
+  macOS          Gatekeeper refuses with "cannot be opened because the
+                 developer cannot be verified". Right-click the app, choose
+                 Open, then Open again.
+
+  Linux AppImage chmod +x VyomQuant_0.1.6_amd64.AppImage
+
+  Debian/Ubuntu  sudo apt install ./VyomQuant_0.1.6_amd64.deb
+
+
+DOWNLOADS
+---------
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant_0.1.6_x64-setup.exe
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant_0.1.6_x64_en-US.msi
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant_0.1.6_universal.dmg
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant_0.1.6_amd64.AppImage
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant_0.1.6_amd64.deb
+  https://www.vyomquant.in/downloads/desktop-v0.1.6/VyomQuant-0.1.6-1.x86_64.rpm
+
+The .msi and .rpm are published for people who need them; the download page
+offers the four primary formats.
+
+
+SHA-256
+-------
+0e8d0d55139801ba5edf0bb788fb6e1feb97df111724a2daef8387a7fcbaebcd  VyomQuant_0.1.6_amd64.AppImage
+839507e7351837f68e37100ef0d06fce45747176bff2894b82103053a852f5fb  VyomQuant_0.1.6_amd64.deb
+a06ad55d68094f6a93bf9bc42b194c1b39a63ca5248583564b2c1fab41f4966f  VyomQuant_0.1.6_universal.dmg
+306f9aff20d4496e52619e678465f5a2077d06ec79ef32ebe512d53147da9d81  VyomQuant_0.1.6_x64_en-US.msi
+fe811c04b61bde5bab5746880769b571033b3a98fd5678d9d749fef6751b04f1  VyomQuant_0.1.6_x64-setup.exe
+1de97d7c7e16b037cfd0b4ffc9a443e62756cbccdef4296ebd7e186df75f7ef8  VyomQuant-0.1.6-1.x86_64.rpm
+
+Verify with:
+  shasum -a 256 <file>                      (macOS / Linux)
+  Get-FileHash <file> -Algorithm SHA256     (Windows PowerShell)
+
+
+PROVENANCE
+----------
+Built from commit d1b84fe79d2c159229fdc32196298a680e034973 by run 47154900634
+of the "07 Desktop Build (native, unsigned)" workflow, on windows-latest,
+macos-latest and ubuntu-22.04 runners. The build enforced the committed
+Cargo.lock with `--locked`, so the dependency versions compiled in are the ones
+that file pins.
+
+Every file passed the build's own checks before upload: a 1 MiB floor, the
+version 0.1.6 in every filename, and the desktop API origin present in the
+frontend bundle. The digests above were computed from the artifacts of that
+run.
+
+Rust builds are not bit-reproducible: these digests belong to run 47154900634
+specifically, not to the source commit in general.
