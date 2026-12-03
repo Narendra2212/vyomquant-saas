@@ -66,8 +66,14 @@ const validateSupabaseConfig = () => {
     // Validate URL format
     try {
       const url = new URL(supabaseUrl);
-      if (!url.hostname.endsWith('.supabase.co')) {
-        errors.push(`VITE_SUPABASE_URL has invalid hostname: ${url.hostname}. Expected *.supabase.co`);
+      // AWS-SELFHOST-01: Auth/REST/Storage run self-hosted on AWS behind the app's own
+      // origin (https://app.vyomquant.in/auth/v1, /rest/v1, /storage/v1), so our own domain
+      // is as valid a Supabase URL as a hosted *.supabase.co project.
+      const host = url.hostname;
+      const isHosted = host.endsWith('.supabase.co');
+      const isSelfHosted = host === 'vyomquant.in' || host.endsWith('.vyomquant.in');
+      if (!isHosted && !isSelfHosted) {
+        errors.push(`VITE_SUPABASE_URL has invalid hostname: ${host}. Expected *.supabase.co or *.vyomquant.in`);
       }
       if (url.protocol !== 'https:') {
         errors.push(`VITE_SUPABASE_URL must use HTTPS protocol`);
