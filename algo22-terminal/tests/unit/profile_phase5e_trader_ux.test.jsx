@@ -177,7 +177,9 @@ describe('Phase 5E Profile Trader UX Test Battery', () => {
     expect(screen.getByLabelText('Multi-factor authentication: not available')).toBeDefined();
     expect(screen.queryByText('PROTECTED')).toBeNull();
     expect(screen.queryByText('Configured')).toBeNull();
-    expect(screen.getByText('MFA Verification Succeeded')).toBeDefined();
+    // The security log is its own request (`getSecurityLogs`), so it can land after the section
+    // heading: wait for it rather than reading the DOM once.
+    expect(await screen.findByText('MFA Verification Succeeded')).toBeDefined();
     expect(screen.getByText(/198.51.100.42/)).toBeDefined();
 
     // Verify MFA navigation
