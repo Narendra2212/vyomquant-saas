@@ -38,6 +38,7 @@ export { libraryApi } from './modules/library';
 export { notificationsApi } from './modules/notifications';
 export { legalApi } from './modules/legal';
 export { securityApi } from './modules/security';
+export { payoutsApi } from './modules/payouts';
 
 // Import all modules for consolidated export
 import { assetsApi } from './modules/assets';
@@ -59,6 +60,7 @@ import { libraryApi } from './modules/library';
 import { notificationsApi } from './modules/notifications';
 import { legalApi } from './modules/legal';
 import { securityApi } from './modules/security';
+import { payoutsApi } from './modules/payouts';
 
 /**
  * Consolidated API object - single entry point for all API calls
@@ -88,6 +90,8 @@ export const api = {
   legal: legalApi,
   // SEC-23: lost-2FA-device recovery via backup codes.
   security: securityApi,
+  // PAY-AUTO-01: payout details (bank/UPI/PAN), payout history, admin payout controls.
+  payouts: payoutsApi,
 };
 
 /**

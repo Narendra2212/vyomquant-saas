@@ -325,6 +325,7 @@ import { PageHeader } from '../components/ds/PageHeader';
 import { Panel } from '../components/ds/Panel';
 import { StatusBadge } from '../components/ds/StatusBadge';
 import { api } from '../api';
+import PayoutDetailsPanel from '../components/payouts/PayoutDetailsPanel';
 import { PAGES, PAGE_FIELDS_BY_PAGE, VERDICT } from '../design/pageFields';
 import { available, fromNullable, unavailable } from '../design/reported';
 // PROFILE-REORG-01: `token` left with `NotificationSwitch`, the only inline-styled construct
@@ -1382,6 +1383,11 @@ export default function Profile() {
             </div>
           </Panel>
         </div>
+      </div>
+
+      {/* PAY-AUTO-01: where marketplace earnings and referral commissions are sent. */}
+      <div className="mt-4">
+        <PayoutDetailsPanel />
       </div>
     </div>
   );

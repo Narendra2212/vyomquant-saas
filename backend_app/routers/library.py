@@ -4721,7 +4721,7 @@ def _mkt06_rpc_error_code(exc: Exception) -> str:
     if code:
         return code
     text = str(exc)
-    for candidate in ("PY001", "PY002", "PY003", "PY004"):
+    for candidate in ("PY001", "PY002", "PY003", "PY004", "PY005"):
         if candidate in text:
             return candidate
     return ""
@@ -4885,6 +4885,13 @@ async def settle_creator_payout_endpoint(
                 status_code=409,
                 detail=f"Payout {payout_id} is already settled and cannot be settled "
                        "again.",
+            ) from rpc_err
+        if code == "PY005":
+            # PAY-AUTO-01: RazorpayX is sending this payout right now.
+            raise HTTPException(
+                status_code=409,
+                detail=f"Payout {payout_id} is being sent automatically and cannot be "
+                       "settled by hand until that attempt finishes.",
             ) from rpc_err
         logger.error("Error settling creator payout %s: %s", payout_id, rpc_err)
         raise HTTPException(

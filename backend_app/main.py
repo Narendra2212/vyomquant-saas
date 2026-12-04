@@ -98,6 +98,8 @@ from backend_app.core.reconciliation_scheduler import (
     start_reconciliation_scheduler, stop_reconciliation_scheduler)
 from backend_app.core.creator_payout_scheduler import (
     start_creator_payout_scheduler, stop_creator_payout_scheduler)
+from backend_app.core.payout_dispatcher import (
+    start_payout_dispatcher, stop_payout_dispatcher)
 from backend_app.core.runtime_env import (deployment_environment,
                                           local_state_is_acceptable)
 #  SYSTEM FREEZE: Import safety config FIRST to block all execution
@@ -109,7 +111,7 @@ from backend_app.core.dependencies import get_admin_user
 #  Router imports 
 from backend_app.routers import (admin, analytics, auth, billing, copilot, dashboard,
                                  exchange, health, health_websocket, legal, library, market, metrics,
-                                 notifications, orders, paper_trading, portfolio, referral, risk, security,
+                                 notifications, orders, paper_trading, payouts, portfolio, referral, risk, security,
                                  signal_trace, signals, strategies, strategy_operations, support, user)
 # DAG task queue
 from backend_app.routers.dag_tasks import router as dag_tasks_router
@@ -650,6 +652,16 @@ async def lifespan(app: FastAPI):
         logger.warning(f" CreatorPayoutScheduler: INACTIVE — {e}")
 
     _mark("creator_payout_scheduler")
+    # ── PAY-AUTO-01: PayoutDispatcher — sends payouts through RazorpayX ──────
+    # Idle unless payout_settings.auto_enabled AND RAZORPAYX_PAYOUTS_ENABLED=true.
+    try:
+        await start_payout_dispatcher()
+        service_status["payout_dispatcher"] = "ACTIVE"
+    except Exception as e:
+        service_status["payout_dispatcher"] = "INACTIVE"
+        logger.warning(f" PayoutDispatcher: INACTIVE — {e}")
+
+    _mark("payout_dispatcher")
     # ── BILL-01: expire lapsed one-time (Razorpay) plan purchases ───────────
     global _plan_expiry_task
     try:
@@ -869,6 +881,11 @@ async def lifespan(app: FastAPI):
         logger.info(" CreatorPayoutScheduler: stopped")
     except Exception as e:
         logger.warning(f" CreatorPayoutScheduler shutdown error: {e}")
+
+    try:
+        await stop_payout_dispatcher()
+    except Exception as e:
+        logger.warning(f" PayoutDispatcher shutdown error: {e}")
 
     # BILL-01: stop the plan-expiry sweep
     try:
@@ -1289,6 +1306,7 @@ app.include_router(dashboard.router, prefix="/api", tags=["Dashboard Aggregation
 app.include_router(strategy_operations.router, prefix="/api", tags=["Strategy Operations"])
 app.include_router(user.router, prefix="/api", tags=["User"])
 app.include_router(referral.router, prefix="/api", tags=["Referral"])
+app.include_router(payouts.router, prefix="/api/payouts", tags=["Payouts"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Admin / God Mode"])
 app.include_router(risk.router, prefix="/api/risk", tags=["Risk Management"])
