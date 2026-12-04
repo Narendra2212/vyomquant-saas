@@ -60,6 +60,7 @@ const DownloadPage   = lazy(() => import('./components/download/DownloadPage'));
 const NotFound       = lazy(() => import('./pages/NotFound'));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
 const AdminMarketplaceReview = lazy(() => import('./pages/AdminMarketplaceReview'));
+const AdminPayouts = lazy(() => import('./pages/AdminPayouts'));
 const LegalPageRoute = lazy(() => import('./components/legal/LegalPage'));
 
 // Auth / onboarding pages (lazy)
@@ -948,6 +949,8 @@ export default function AppWrapper() {
             <Route path="/admin/waitlist" element={<Suspense fallback={PUBLIC_FALLBACK}><AdminDashboard /></Suspense>} />
             {/* MKT-04: the Marketplace submission review queue (admin-only server-side too). */}
             <Route path="/admin/marketplace" element={<Suspense fallback={PUBLIC_FALLBACK}><AdminMarketplaceReview /></Suspense>} />
+            {/* PAY-AUTO-01: payout queue, approve/hold, automatic-payout switch (admin-only server-side too). */}
+            <Route path="/admin/payouts" element={<Suspense fallback={PUBLIC_FALLBACK}><AdminPayouts /></Suspense>} />
           </Route>
 
           {/* Guest-only: redirect to /app/dashboard if already authenticated */}

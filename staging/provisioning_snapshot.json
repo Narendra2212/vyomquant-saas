@@ -8146,6 +8146,556 @@
       "NEVER"
     ],
     [
+      "payout_approvals",
+      "decided_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_approvals",
+      "decided_by",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_approvals",
+      "decision",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_approvals",
+      "note",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_approvals",
+      "payout_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_approvals",
+      "payout_kind",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "account_holder_name",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "bank_account_last4",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "bank_account_number_enc",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "bank_ifsc",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "details_changed_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "method",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "pan_enc",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "pan_last4",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "razorpayx_contact_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "razorpayx_fund_account_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_beneficiaries",
+      "vpa",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "amount_minor",
+      "bigint",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "attempts",
+      "integer",
+      "",
+      "NO",
+      "0",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "currency",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "failure_reason",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "finished_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "fx_rate",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "fx_rate_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "fx_rate_source",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "last_attempt_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "payout_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "payout_kind",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "provider_payout_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "provider_status",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "rail",
+      "text",
+      "",
+      "NO",
+      "'razorpayx'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "source_amount",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "source_currency",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "status",
+      "text",
+      "",
+      "NO",
+      "'queued'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "utr",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "auto_enabled",
+      "boolean",
+      "",
+      "NO",
+      "false",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "hold_days",
+      "integer",
+      "",
+      "NO",
+      "14",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "id",
+      "smallint",
+      "",
+      "NO",
+      "1",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "last_referral_sweep_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "manual_approval_above_minor",
+      "bigint",
+      "",
+      "NO",
+      "1000000",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "min_payout_minor",
+      "jsonb",
+      "",
+      "NO",
+      "'{\"INR\": 10000}'::jsonb",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_settings",
+      "updated_by",
+      "uuid",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "plan_features",
       "created_at",
       "timestamp with time zone",
@@ -15736,6 +16286,11 @@
       "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE RESTRICT"
     ],
     [
+      "payout_beneficiaries",
+      "payout_beneficiaries_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
       "plan_features",
       "plan_features_plan_id_fkey",
       "FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE"
@@ -16073,6 +16628,11 @@
       true
     ],
     [
+      "create_referral_auto_payouts",
+      "p_currency text, p_hold_days integer, p_min_amount numeric",
+      true
+    ],
+    [
       "create_referral_code_for_user",
       "user_uuid uuid",
       true
@@ -16309,6 +16869,31 @@
     ],
     [
       "paper_session_guard",
+      "",
+      false
+    ],
+    [
+      "payout_dispatch_claim",
+      "p_kind text, p_payout_id uuid, p_fx_rate numeric, p_fx_source text, p_fx_at timestamp with time zone",
+      true
+    ],
+    [
+      "payout_dispatch_finish",
+      "p_dispatch_id uuid, p_outcome text, p_reference text, p_reason text, p_provider_status text",
+      true
+    ],
+    [
+      "payout_dispatch_mark_attempt",
+      "p_dispatch_id uuid, p_error text",
+      true
+    ],
+    [
+      "payout_dispatch_mark_sent",
+      "p_dispatch_id uuid, p_provider_payout_id text, p_provider_status text",
+      true
+    ],
+    [
+      "payout_guard_inflight_dispatch",
       "",
       false
     ],
@@ -17803,6 +18388,41 @@
       "payment_methods",
       "payment_methods_pkey",
       "CREATE UNIQUE INDEX payment_methods_pkey ON public.payment_methods USING btree (id)"
+    ],
+    [
+      "payout_approvals",
+      "payout_approvals_pkey",
+      "CREATE UNIQUE INDEX payout_approvals_pkey ON public.payout_approvals USING btree (payout_kind, payout_id)"
+    ],
+    [
+      "payout_beneficiaries",
+      "payout_beneficiaries_pkey",
+      "CREATE UNIQUE INDEX payout_beneficiaries_pkey ON public.payout_beneficiaries USING btree (user_id)"
+    ],
+    [
+      "payout_dispatches",
+      "idx_payout_dispatches_open",
+      "CREATE INDEX idx_payout_dispatches_open ON public.payout_dispatches USING btree (status) WHERE (status = ANY (ARRAY['queued'::text, 'sent'::text]))"
+    ],
+    [
+      "payout_dispatches",
+      "payout_dispatches_pkey",
+      "CREATE UNIQUE INDEX payout_dispatches_pkey ON public.payout_dispatches USING btree (id)"
+    ],
+    [
+      "payout_dispatches",
+      "uq_payout_dispatches_active",
+      "CREATE UNIQUE INDEX uq_payout_dispatches_active ON public.payout_dispatches USING btree (payout_kind, payout_id) WHERE (status <> 'failed'::text)"
+    ],
+    [
+      "payout_dispatches",
+      "uq_payout_dispatches_provider",
+      "CREATE UNIQUE INDEX uq_payout_dispatches_provider ON public.payout_dispatches USING btree (provider_payout_id) WHERE (provider_payout_id IS NOT NULL)"
+    ],
+    [
+      "payout_settings",
+      "payout_settings_pkey",
+      "CREATE UNIQUE INDEX payout_settings_pkey ON public.payout_settings USING btree (id)"
     ],
     [
       "plan_features",
@@ -21290,6 +21910,26 @@
       "id"
     ],
     [
+      "payout_approvals",
+      "payout_approvals_pkey",
+      "payout_id,payout_kind"
+    ],
+    [
+      "payout_beneficiaries",
+      "payout_beneficiaries_pkey",
+      "user_id"
+    ],
+    [
+      "payout_dispatches",
+      "payout_dispatches_pkey",
+      "id"
+    ],
+    [
+      "payout_settings",
+      "payout_settings_pkey",
+      "id"
+    ],
+    [
       "plan_features",
       "plan_features_pkey",
       "id"
@@ -24253,6 +24893,146 @@
     ],
     [
       "payment_methods",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "payout_approvals",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "payout_beneficiaries",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "payout_dispatches",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "payout_settings",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "payout_settings",
       "service_role",
       "UPDATE"
     ],
@@ -27339,6 +28119,11 @@
       "step1"
     ],
     [
+      "migrations/085_pay_auto01_automated_payouts.sql",
+      "f26c02f78f8754c116fe7ff016060e10152583a0ddf8ad16a6bce238521e5f5c",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -27712,6 +28497,26 @@
     ],
     [
       "payment_methods",
+      true,
+      false
+    ],
+    [
+      "payout_approvals",
+      true,
+      false
+    ],
+    [
+      "payout_beneficiaries",
+      true,
+      false
+    ],
+    [
+      "payout_dispatches",
+      true,
+      false
+    ],
+    [
+      "payout_settings",
       true,
       false
     ],
@@ -28192,6 +28997,22 @@
       "postgres"
     ],
     [
+      "payout_approvals",
+      "postgres"
+    ],
+    [
+      "payout_beneficiaries",
+      "postgres"
+    ],
+    [
+      "payout_dispatches",
+      "postgres"
+    ],
+    [
+      "payout_settings",
+      "postgres"
+    ],
+    [
       "plan_features",
       "postgres"
     ],
@@ -28468,6 +29289,11 @@
       "marketplace_touch_updated_at"
     ],
     [
+      "marketplace_creator_payouts",
+      "trg_creator_payout_inflight_guard",
+      "payout_guard_inflight_dispatch"
+    ],
+    [
       "marketplace_listing_disclosures",
       "trg_listing_disclosures_immutable",
       "refuse_published_disclosure_change"
@@ -28666,6 +29492,11 @@
       "referral_commissions",
       "trg_referral_commissions_fill_amounts",
       "referral_ledger_fill_neutral_amounts"
+    ],
+    [
+      "referral_payouts",
+      "trg_referral_payout_inflight_guard",
+      "payout_guard_inflight_dispatch"
     ],
     [
       "referral_payouts",
@@ -29408,6 +30239,90 @@
       "chk_paper_session_state",
       "c",
       "CHECK ((session_state = ANY (ARRAY['CREATED'::text, 'RUNNING'::text, 'PAUSED'::text, 'STOPPED'::text, 'ABANDONED'::text])))"
+    ],
+    [
+      "payout_approvals",
+      "chk_payout_approval_decision",
+      "c",
+      "CHECK ((decision = ANY (ARRAY['approved'::text, 'held'::text])))"
+    ],
+    [
+      "payout_approvals",
+      "chk_payout_approval_kind",
+      "c",
+      "CHECK ((payout_kind = ANY (ARRAY['creator'::text, 'referral'::text])))"
+    ],
+    [
+      "payout_beneficiaries",
+      "chk_payout_beneficiary_method",
+      "c",
+      "CHECK ((method = ANY (ARRAY['bank_account'::text, 'vpa'::text])))"
+    ],
+    [
+      "payout_beneficiaries",
+      "chk_payout_beneficiary_name",
+      "c",
+      "CHECK (((length(btrim(account_holder_name)) >= 3) AND (length(btrim(account_holder_name)) <= 120)))"
+    ],
+    [
+      "payout_beneficiaries",
+      "chk_payout_beneficiary_shape",
+      "c",
+      "CHECK ((((method = 'bank_account'::text) AND (bank_account_number_enc IS NOT NULL) AND (bank_ifsc ~ '^[A-Z]{4}0[A-Z0-9]{6}$'::text) AND (vpa IS NULL)) OR ((method = 'vpa'::text) AND (vpa ~ '^[A-Za-z0-9._-]{2,255}@[A-Za-z]{2,64}$'::text) AND (bank_account_number_enc IS NULL))))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_amount",
+      "c",
+      "CHECK (((amount_minor > 0) AND (source_amount > (0)::numeric)))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_fx",
+      "c",
+      "CHECK ((((source_currency = 'INR'::text) AND (fx_rate IS NULL)) OR ((source_currency <> 'INR'::text) AND (fx_rate > (0)::numeric) AND (fx_rate_source IS NOT NULL) AND (fx_rate_at IS NOT NULL))))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_inr",
+      "c",
+      "CHECK ((currency = 'INR'::text))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_kind",
+      "c",
+      "CHECK ((payout_kind = ANY (ARRAY['creator'::text, 'referral'::text])))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_status",
+      "c",
+      "CHECK ((status = ANY (ARRAY['queued'::text, 'sent'::text, 'processed'::text, 'failed'::text])))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_terminal",
+      "c",
+      "CHECK (((status = ANY (ARRAY['processed'::text, 'failed'::text])) = (finished_at IS NOT NULL)))"
+    ],
+    [
+      "payout_settings",
+      "chk_payout_settings_hold",
+      "c",
+      "CHECK (((hold_days >= 0) AND (hold_days <= 180)))"
+    ],
+    [
+      "payout_settings",
+      "chk_payout_settings_singleton",
+      "c",
+      "CHECK ((id = 1))"
+    ],
+    [
+      "payout_settings",
+      "chk_payout_settings_threshold",
+      "c",
+      "CHECK ((manual_approval_above_minor >= 0))"
     ],
     [
       "plan_features",

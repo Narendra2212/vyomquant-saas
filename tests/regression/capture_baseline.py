@@ -2232,7 +2232,9 @@ _SURFACES: Dict[str, List[str]] = {
     "trade_history": ["pages/TradeHistory.jsx"],
     "billing": ["pages/Billing.jsx"],
     "notifications": ["components/NotificationCenter.jsx"],
-    "profile": ["pages/Profile.jsx"],
+    # PAY-AUTO-01: Profile's payout-details panel is its own component; its calls
+    # (GET/PUT /api/payouts/beneficiary, GET /api/payouts/history) are this surface's.
+    "profile": ["pages/Profile.jsx", "components/payouts/PayoutDetailsPanel.jsx"],
     # SECLOG-REMOVED-01 (2026-11-15): `"security_logs": ["pages/SecurityLogs.jsx"]` stood here.
     #
     # The user-facing Security log page is withdrawn from the product, so there is no surface

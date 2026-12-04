@@ -53,7 +53,7 @@ def _rpc_error_code(exc: Exception) -> str:
     if code:
         return code
     text = str(exc)
-    for candidate in ("RF001", "RF002", "RF003", "RF004"):
+    for candidate in ("RF001", "RF002", "RF003", "RF004", "PY005"):
         if candidate in text:
             return candidate
     return ""
@@ -1066,6 +1066,13 @@ async def settle_payout(
                 status_code=409,
                 detail=f"Payout {payout_id} is already settled and cannot be settled "
                        "again.",
+            ) from rpc_err
+        if code == "PY005":
+            # PAY-AUTO-01: RazorpayX is sending this payout right now.
+            raise HTTPException(
+                status_code=409,
+                detail=f"Payout {payout_id} is being sent automatically and cannot be "
+                       "settled by hand until that attempt finishes.",
             ) from rpc_err
         logger.error(f"Error settling payout {payout_id}: {rpc_err}")
         raise HTTPException(status_code=500, detail="Failed to settle payout") from rpc_err
