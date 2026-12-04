@@ -104,6 +104,19 @@ describe('PayoutDetailsPanel', () => {
     expect(screen.getByLabelText('IFSC').value).toBe('HDFC0001234');
   });
 
+  it('shows the INR amount and rate for a payout owed in another currency', async () => {
+    payouts.getBeneficiary.mockResolvedValue(SAVED_BANK);
+    payouts.getHistory.mockResolvedValue({
+      payouts: [{ kind: 'referral', id: 'r1', amount_minor: 4000, currency: 'EUR', status: 'paid',
+        created_at: '2026-11-20T10:00:00Z', utr: 'UTR9', sent_amount_minor: 365000, sent_currency: 'INR',
+        fx_rate: 91.25, fx_rate_at: '2026-11-20T10:00:00Z' }],
+    });
+    render(<PayoutDetailsPanel />);
+    const fx = await screen.findByTestId('payout-fx-r1');
+    expect(fx.textContent).toMatch(/3,650\.00/);
+    expect(fx.textContent).toMatch(/91\.25 per EUR/);
+  });
+
   it('formats minor units', () => {
     expect(formatMinor(175770, 'INR')).toMatch(/1,757\.70/);
   });

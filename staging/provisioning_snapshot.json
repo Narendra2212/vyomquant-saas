@@ -8433,6 +8433,39 @@
     ],
     [
       "payout_dispatches",
+      "fx_rate",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "fx_rate_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "fx_rate_source",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
       "id",
       "uuid",
       "",
@@ -8504,6 +8537,28 @@
       "",
       "NO",
       "'razorpayx'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "source_amount",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "payout_dispatches",
+      "source_currency",
+      "text",
+      "",
+      "NO",
+      "",
       "NO",
       "",
       "NEVER"
@@ -16819,7 +16874,7 @@
     ],
     [
       "payout_dispatch_claim",
-      "p_kind text, p_payout_id uuid",
+      "p_kind text, p_payout_id uuid, p_fx_rate numeric, p_fx_source text, p_fx_at timestamp with time zone",
       true
     ],
     [
@@ -28065,7 +28120,7 @@
     ],
     [
       "migrations/085_pay_auto01_automated_payouts.sql",
-      "929d1187b28a8fd78537688ae2859bc14bd56f961451732fffcc74f8cd7879b3",
+      "f26c02f78f8754c116fe7ff016060e10152583a0ddf8ad16a6bce238521e5f5c",
       "step1"
     ],
     [
@@ -30219,7 +30274,19 @@
       "payout_dispatches",
       "chk_payout_dispatch_amount",
       "c",
-      "CHECK ((amount_minor > 0))"
+      "CHECK (((amount_minor > 0) AND (source_amount > (0)::numeric)))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_fx",
+      "c",
+      "CHECK ((((source_currency = 'INR'::text) AND (fx_rate IS NULL)) OR ((source_currency <> 'INR'::text) AND (fx_rate > (0)::numeric) AND (fx_rate_source IS NOT NULL) AND (fx_rate_at IS NOT NULL))))"
+    ],
+    [
+      "payout_dispatches",
+      "chk_payout_dispatch_inr",
+      "c",
+      "CHECK ((currency = 'INR'::text))"
     ],
     [
       "payout_dispatches",

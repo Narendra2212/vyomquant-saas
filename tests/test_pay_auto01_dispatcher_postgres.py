@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -250,11 +251,11 @@ def _bank_beneficiary(cur, uid, changed_hours_ago=72):
         (uid, payout_crypto.encrypt("123456789"), changed_hours_ago))
 
 
-def _creator_payout(cur, owner, amount_minor=175770, age_days=15):
+def _creator_payout(cur, owner, amount_minor=175770, age_days=15, currency="INR"):
     cur.execute(
         "INSERT INTO public.marketplace_creator_payouts (owner_id, amount_minor, currency, period_start, "
-        "period_end, created_at) VALUES (%s, %s, 'INR', now() - interval '30 days', now(), "
-        "now() - %s * interval '1 day') RETURNING id", (owner, amount_minor, age_days))
+        "period_end, created_at) VALUES (%s, %s, %s, now() - interval '30 days', now(), "
+        "now() - %s * interval '1 day') RETURNING id", (owner, amount_minor, currency, age_days))
     return str(cur.fetchone()[0])
 
 
@@ -267,10 +268,29 @@ def _run(dispatcher):
     return asyncio.run(dispatcher.run_once())
 
 
-def _dispatcher(pg, rail):
+#: INR per unit. A test FX source, so no test reaches a live rate feed.
+_TEST_RATES = {"INR": "1", "USD": "84.1234567890", "EUR": "91.25"}
+
+
+def _fx(rates=None):
+    from decimal import Decimal
+
+    from backend_app.core.payout_dispatcher import InrQuote
+
+    table = _TEST_RATES if rates is None else rates
+    at = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+
+    async def quote(ccy):
+        r = table.get(ccy)
+        return None if r is None else InrQuote(Decimal(r), "identity" if ccy == "INR" else "test_feed", at)
+
+    return quote
+
+
+def _dispatcher(pg, rail, rates=None):
     from backend_app.core.payout_dispatcher import PayoutDispatcher
 
-    return PayoutDispatcher(db=_PgClient(pg), client=rail)
+    return PayoutDispatcher(db=_PgClient(pg), client=rail, fx=_fx(rates))
 
 
 # ── tests ────────────────────────────────────────────────────────────────────────
@@ -482,3 +502,109 @@ def test_mode_selection():
     assert choose_mode("vpa", 100) == "UPI"
     assert choose_mode("bank_account", 5_00_000 * 100) == "IMPS"
     assert choose_mode("bank_account", 5_00_000 * 100 + 1) == "NEFT"
+
+
+# ── other currencies: converted to INR, the only currency RazorpayX pays out in ──
+@pg_only
+def test_usd_creator_payout_is_sent_in_inr_at_a_locked_rate(pg):
+    with pg.cursor() as cur:
+        owner = _user(cur)
+        _bank_beneficiary(cur, owner)
+        pid = _creator_payout(cur, owner, amount_minor=1757, currency="USD")  # $17.57
+    rail = _FakeRail(payout_status="processed")
+    stats = _run(_dispatcher(pg, rail))
+    assert stats["processed"] == 1
+    # 17.57 x 84.1234567890 = 1478.0491357... -> 147804 paise, rounded DOWN
+    assert [c[2] for c in rail.calls if c[0] == "payout"] == [147804]
+    with pg.cursor() as cur:
+        cur.execute("SELECT amount_minor, currency, source_amount, source_currency, fx_rate, fx_rate_source "
+                    "FROM public.payout_dispatches WHERE payout_id=%s", (pid,))
+        amount, ccy, src_amount, src_ccy, rate, source = cur.fetchone()
+        assert (amount, ccy, float(src_amount), src_ccy) == (147804, "INR", 17.57, "USD")
+        assert str(rate) == "84.1234567890" and source == "test_feed"
+        # the payout itself stays a USD payout, settled with the bank reference
+        cur.execute("SELECT status, currency, amount_minor FROM public.marketplace_creator_payouts WHERE id=%s",
+                    (pid,))
+        assert cur.fetchone() == ("completed", "USD", 1757)
+
+
+@pg_only
+def test_no_live_rate_means_the_payout_waits(pg):
+    with pg.cursor() as cur:
+        owner = _user(cur)
+        _bank_beneficiary(cur, owner)
+        pid = _creator_payout(cur, owner, amount_minor=5000, currency="USD")
+    rail = _FakeRail(payout_status="processed")
+    stats = _run(_dispatcher(pg, rail, rates={"INR": "1"}))
+    assert stats["skipped"] >= 1
+    assert [c for c in rail.calls if c[0] == "payout"] == []
+    with pg.cursor() as cur:
+        assert _status(cur, pid)[0] == "pending"
+        cur.execute("SELECT count(*) FROM public.payout_dispatches WHERE payout_id=%s", (pid,))
+        assert cur.fetchone()[0] == 0
+
+
+@pg_only
+def test_minimum_and_approval_threshold_apply_to_the_inr_amount(pg):
+    with pg.cursor() as cur:
+        owner = _user(cur)
+        _bank_beneficiary(cur, owner)
+        small = _creator_payout(cur, owner, amount_minor=100, currency="USD")      # $1 = Rs 84 < Rs 100 min
+        big = _creator_payout(cur, owner, amount_minor=12000, currency="USD")      # $120 = Rs 10,094 > Rs 10,000
+    rail = _FakeRail(payout_status="processed")
+    _run(_dispatcher(pg, rail))
+    assert [c for c in rail.calls if c[0] == "payout"] == []
+    with pg.cursor() as cur:
+        assert _status(cur, small)[0] == "pending" and _status(cur, big)[0] == "pending"
+        cur.execute("INSERT INTO public.payout_approvals (payout_kind, payout_id, decision, decided_by) "
+                    "VALUES ('creator', %s, 'approved', %s)", (big, owner))
+    _run(_dispatcher(pg, rail))
+    assert [c[2] for c in rail.calls if c[0] == "payout"] == [1009481]  # 120 x 84.1234567890, floored
+
+
+@pg_only
+def test_eur_referral_wallet_is_swept_and_paid_in_inr(pg):
+    with pg.cursor() as cur:
+        cur.execute("UPDATE public.payout_settings SET last_referral_sweep_at=NULL WHERE id=1")
+        cur.execute("UPDATE public.referral_wallets SET approved_balance=0 WHERE approved_balance > 0")
+        uid = _user(cur)
+        tiny = _user(cur)
+        for u in (uid, tiny):
+            cur.execute("INSERT INTO public.payout_beneficiaries (user_id, method, account_holder_name, vpa, "
+                        "details_changed_at) VALUES (%s, 'vpa', 'Eva Referrer', 'eva@okicici', "
+                        "now() - interval '3 days')", (u,))
+        cur.execute("INSERT INTO public.referral_wallets (user_id, currency, approved_balance, lifetime_earnings) "
+                    "VALUES (%s, 'EUR', 40, 40), (%s, 'EUR', 1, 1)", (uid, tiny))
+    rail = _FakeRail(payout_status="processed")
+    stats = _run(_dispatcher(pg, rail))
+    # Rs 100 minimum = EUR 1.10 at 91.25, so the EUR 1 wallet waits.
+    assert stats["created_referral"] == 1
+    assert [c[2] for c in rail.calls if c[0] == "payout"] == [365000]  # EUR 40 x 91.25
+    with pg.cursor() as cur:
+        cur.execute("SELECT approved_balance, paid_balance FROM public.referral_wallets "
+                    "WHERE user_id=%s AND currency='EUR'", (uid,))
+        a, p = cur.fetchone()
+        assert float(a) == 0 and float(p) == 40, "the EUR wallet is settled in EUR"
+        cur.execute("SELECT approved_balance FROM public.referral_wallets WHERE user_id=%s AND currency='EUR'",
+                    (tiny,))
+        assert float(cur.fetchone()[0]) == 1
+
+
+@pg_only
+def test_failed_conversion_payout_returns_money_in_its_own_currency(pg):
+    with pg.cursor() as cur:
+        cur.execute("UPDATE public.payout_settings SET last_referral_sweep_at=NULL WHERE id=1")
+        cur.execute("UPDATE public.referral_wallets SET approved_balance=0 WHERE approved_balance > 0")
+        uid = _user(cur)
+        cur.execute("INSERT INTO public.payout_beneficiaries (user_id, method, account_holder_name, vpa, "
+                    "details_changed_at) VALUES (%s, 'vpa', 'Eva Referrer', 'eva@okicici', "
+                    "now() - interval '3 days')", (uid,))
+        cur.execute("INSERT INTO public.referral_wallets (user_id, currency, approved_balance, lifetime_earnings) "
+                    "VALUES (%s, 'EUR', 40, 40)", (uid,))
+    rail = _FakeRail(fail_with="Invalid VPA")
+    _run(_dispatcher(pg, rail))
+    with pg.cursor() as cur:
+        cur.execute("SELECT approved_balance, paid_balance FROM public.referral_wallets "
+                    "WHERE user_id=%s AND currency='EUR'", (uid,))
+        a, p = cur.fetchone()
+        assert float(a) == 40 and float(p) == 0

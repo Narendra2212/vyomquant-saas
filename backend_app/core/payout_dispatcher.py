@@ -5,7 +5,7 @@ WHAT A TICK DOES (every POLL_INTERVAL_SECONDS, leader only)
      RAZORPAYX_* environment is configured (see core/razorpayx_client.py).
   1. Weekly: creates referral payouts (create_referral_auto_payouts) for each
      referrer's approved balance minus commissions still inside the hold period.
-  2. Picks payable INR payouts:
+  2. Picks payable payouts in ANY currency:
        creator  -- pending, created at least `hold_days` ago (so every earning in it
                    is at least that old), owner has payout details on file.
        referral -- pending, created by the automatic sweep.
@@ -17,6 +17,13 @@ WHAT A TICK DOES (every POLL_INTERVAL_SECONDS, leader only)
   4. Retries dispatches whose send outcome was unknown (same idempotency key, so a
      retry can never pay twice) and reconciles sent ones the webhook has not
      finished.
+
+CURRENCIES. RazorpayX pays out only in INR. A payout owed in another currency is
+converted at claim time with a LIVE rate (core/fx_service.py, cross-rated through
+USD); the claim stores the rate, its source and time on the dispatch and sends the
+INR amount rounded down to the paisa. If only the emergency fallback table has a
+rate, the payout is skipped this tick rather than converted at a guessed rate.
+The minimum and the approval threshold are applied to the INR amount.
 
 Finishing always goes through payout_dispatch_finish, which calls the existing
 settle_creator_payout / settle_referral_payout: success marks the payout completed
@@ -34,7 +41,8 @@ import inspect
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from decimal import ROUND_FLOOR, Decimal
+from typing import Any, Awaitable, Callable, Dict, List, NamedTuple, Optional
 
 from backend_app.core import payout_crypto
 from backend_app.core.razorpayx_client import (
@@ -57,7 +65,41 @@ MAX_SEND_ATTEMPTS = 10
 MAX_PAYOUTS_PER_TICK = 200
 LEADER_LOCK_KEY = "leader:payout_dispatcher"
 LEADER_LOCK_TTL_SECONDS = POLL_INTERVAL_SECONDS * 3
-AUTO_CURRENCY = "INR"
+RAIL_CURRENCY = "INR"
+
+
+class InrQuote(NamedTuple):
+    """INR per 1 unit of a currency, and where and when that rate came from."""
+    rate: Decimal
+    source: str
+    at: datetime
+
+
+async def live_inr_quote(currency: str) -> Optional[InrQuote]:
+    """A LIVE INR rate for `currency`, or None. Never the emergency fallback table:
+    this rate decides how much real money is sent."""
+    from backend_app.core.fx_service import FXService
+
+    ccy = (currency or "").strip().upper()
+    if ccy == RAIL_CURRENCY:
+        return InrQuote(Decimal(1), "identity", _now())
+    try:
+        inr = await FXService.get_fx_rate(RAIL_CURRENCY)
+        src = await FXService.get_fx_rate(ccy)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[PayoutDispatcher] FX lookup for {ccy} failed: {exc}")
+        return None
+    if inr.is_fallback or src.is_fallback or not FXService.is_valid_rate(inr.rate) \
+            or not FXService.is_valid_rate(src.rate):
+        return None
+    rate = (Decimal(str(inr.rate)) / Decimal(str(src.rate))).quantize(Decimal("1e-10"))
+    stamps = [t for t in (_parse_ts(inr.timestamp), _parse_ts(src.timestamp)) if t is not None]
+    return InrQuote(rate, f"{src.source}:{ccy}/USD/INR", min(stamps) if stamps else _now())
+
+
+def inr_paise(major: Decimal, quote: InrQuote) -> int:
+    """Same arithmetic as payout_dispatch_claim: rounded DOWN to the paisa."""
+    return int((major * quote.rate * 100).to_integral_value(rounding=ROUND_FLOOR))
 
 
 def _now() -> datetime:
@@ -85,9 +127,12 @@ async def _exec(query):
 
 class PayoutDispatcher:
     def __init__(self, db=None, client: Optional[RazorpayXClient] = None,
-                 poll_interval: int = POLL_INTERVAL_SECONDS):
+                 poll_interval: int = POLL_INTERVAL_SECONDS,
+                 fx: Optional[Callable[[str], Awaitable[Optional[InrQuote]]]] = None):
         self._db = db
         self._client = client
+        self._fx = fx or live_inr_quote
+        self._quotes: Dict[str, Optional[InrQuote]] = {}
         self._poll_interval = poll_interval
         self._task: Optional[asyncio.Task] = None
         self._running = False
@@ -153,6 +198,15 @@ class PayoutDispatcher:
     async def _rpc(self, name: str, params: Dict[str, Any]):
         return await _exec(self._svc().rpc(name, params))
 
+    async def _quote(self, currency: str) -> Optional[InrQuote]:
+        """One rate per currency per tick, so every payout in a tick uses the same one."""
+        ccy = (currency or "").strip().upper()
+        if ccy not in self._quotes:
+            self._quotes[ccy] = await self._fx(ccy)
+            if self._quotes[ccy] is None:
+                logger.warning(f"[PayoutDispatcher] no live INR rate for {ccy}; its payouts wait")
+        return self._quotes[ccy]
+
     # ── one tick ──────────────────────────────────────────────────────────────
     async def run_once(self) -> Dict[str, int]:
         """One full pass. Returns counters (for logs and tests)."""
@@ -173,8 +227,9 @@ class PayoutDispatcher:
                            "RazorpayX is not configured; nothing sent")
             return stats
 
+        self._quotes = {}
         hold_days = int(settings.get("hold_days") or 0)
-        min_minor = int((settings.get("min_payout_minor") or {}).get(AUTO_CURRENCY, 0) or 0)
+        min_minor = int((settings.get("min_payout_minor") or {}).get(RAIL_CURRENCY, 0) or 0)
         threshold = int(settings.get("manual_approval_above_minor") or 0)
 
         stats["created_referral"] = await self._maybe_sweep_referrals(settings, hold_days, min_minor)
@@ -196,40 +251,53 @@ class PayoutDispatcher:
         last = _parse_ts(settings.get("last_referral_sweep_at"))
         if last is not None and _now() - last < REFERRAL_SWEEP_INTERVAL:
             return 0
-        rows = await self._rpc("create_referral_auto_payouts", {
-            "p_currency": AUTO_CURRENCY, "p_hold_days": hold_days,
-            "p_min_amount": round(min_minor / 100, 2),
-        }) or []
+        wallets = await _exec(self._svc().table("referral_wallets").select("currency")
+                              .gt("approved_balance", 0)) or []
+        created = 0
+        for ccy in sorted({str(w["currency"]).upper() for w in wallets if w.get("currency")}):
+            quote = await self._quote(ccy)
+            if quote is None:
+                continue
+            # The INR minimum, expressed in this wallet's currency.
+            min_amount = (Decimal(min_minor) / 100 / quote.rate).quantize(Decimal("0.01"))
+            rows = await self._rpc("create_referral_auto_payouts", {
+                "p_currency": ccy, "p_hold_days": hold_days, "p_min_amount": float(min_amount),
+            }) or []
+            created += len(rows) if isinstance(rows, list) else 1
         await _exec(self._svc().table("payout_settings")
                     .update({"last_referral_sweep_at": _now().isoformat()}).eq("id", 1))
-        return len(rows)
+        return created
 
     async def _candidates(self, hold_days: int) -> List[tuple]:
         db = self._svc()
         cutoff = (_now() - timedelta(days=hold_days)).isoformat()
         creator = await _exec(
             db.table("marketplace_creator_payouts").select("*")
-            .eq("status", "pending").eq("currency", AUTO_CURRENCY)
+            .eq("status", "pending")
             .lte("created_at", cutoff).order("created_at").limit(MAX_PAYOUTS_PER_TICK)) or []
         referral = await _exec(
             db.table("referral_payouts").select("*")
-            .eq("status", "pending").eq("currency", AUTO_CURRENCY)
+            .eq("status", "pending")
             .like("payout_method", "razorpayx_%").order("created_at")
             .limit(MAX_PAYOUTS_PER_TICK)) or []
         return [("creator", p) for p in creator] + [("referral", p) for p in referral]
 
     @staticmethod
-    def _amount_minor(kind: str, payout: dict) -> int:
+    def _amount_major(kind: str, payout: dict) -> Decimal:
         if kind == "creator":
-            return int(payout["amount_minor"])
-        return int(round(float(payout["amount"]) * 100))
+            return Decimal(int(payout["amount_minor"])) / 100  # 059: USD or INR, 2 decimals
+        return Decimal(str(payout["amount"]))
 
     async def _dispatch_one(self, rail, kind: str, payout: dict, threshold: int,
                             min_minor: int, stats: Dict[str, int]) -> None:
         db = self._svc()
         payout_id = payout["id"]
         user_id = payout.get("owner_id") if kind == "creator" else payout.get("user_id")
-        amount = self._amount_minor(kind, payout)
+        quote = await self._quote(payout.get("currency") or "")
+        if quote is None:
+            stats["skipped"] += 1
+            return
+        amount = inr_paise(self._amount_major(kind, payout), quote)
 
         approval = (await _exec(db.table("payout_approvals").select("decision")
                                 .eq("payout_kind", kind).eq("payout_id", payout_id).limit(1)) or [None])[0]
@@ -257,7 +325,12 @@ class PayoutDispatcher:
             stats["skipped"] += 1
             return
 
-        dispatch = await self._rpc("payout_dispatch_claim", {"p_kind": kind, "p_payout_id": payout_id})
+        is_inr = str(payout.get("currency") or "").upper() == RAIL_CURRENCY
+        dispatch = await self._rpc("payout_dispatch_claim", {
+            "p_kind": kind, "p_payout_id": payout_id,
+            "p_fx_rate": None if is_inr else str(quote.rate),
+            "p_fx_source": None if is_inr else quote.source,
+            "p_fx_at": None if is_inr else quote.at.isoformat()})
         if isinstance(dispatch, list):
             dispatch = dispatch[0] if dispatch else None
         if not dispatch or not dispatch.get("id"):

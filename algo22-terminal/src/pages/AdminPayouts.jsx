@@ -20,7 +20,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Tag2 } from '../components/common/primitives';
 import { token } from '../design/tokens';
-import { formatMinor } from '../components/payouts/PayoutDetailsPanel';
+import { formatMinor, formatRate } from '../components/payouts/PayoutDetailsPanel';
 
 const body = { color: token.content.secondary, fontSize: token.text.body };
 const cell = { padding: '6px 8px', borderTop: `1px solid ${token.line.default}`, textAlign: 'left', verticalAlign: 'top' };
@@ -224,7 +224,15 @@ export default function AdminPayouts() {
                       <td style={cell}>{fmt(p.created_at)}</td>
                       <td style={cell}>{p.kind === 'creator' ? 'Creator' : 'Referral'}</td>
                       <td style={cell} title={p.user_id}>{String(p.user_id).slice(0, 8)}…</td>
-                      <td style={cell}>{formatMinor(p.amount_minor, p.currency)}</td>
+                      <td style={cell}>
+                        {formatMinor(p.amount_minor, p.currency)}
+                        {p.dispatch && p.dispatch.status !== 'failed' && p.dispatch.currency && p.dispatch.currency !== p.currency && (
+                          <div style={{ color: token.content.muted }}>
+                            Sent {formatMinor(p.dispatch.amount_minor, p.dispatch.currency)}
+                            {p.dispatch.fx_rate ? ` at ${formatRate(p.dispatch.fx_rate)} per ${p.currency}` : ''}
+                          </div>
+                        )}
+                      </td>
                       <td style={cell}>{p.beneficiary?.destination ?? '—'}</td>
                       <td style={cell}>
                         <Tag2 c={colour}>{text}</Tag2>

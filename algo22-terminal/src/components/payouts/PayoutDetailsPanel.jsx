@@ -49,6 +49,9 @@ export const formatMinor = (minor, currency) => {
   }
 };
 
+export const formatRate = (rate) =>
+  `₹${Number(rate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+
 const fmtDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '—');
 
 const errorText = (err, fallback) =>
@@ -136,8 +139,9 @@ export default function PayoutDetailsPanel() {
         )}
       </div>
       <p style={{ ...muted, marginTop: 0 }}>
-        Marketplace earnings and referral commissions in INR are paid here automatically each week,
-        after a 14-day hold. Payouts in other currencies are paid by hand.
+        Marketplace earnings and referral commissions are paid here automatically each week, after a
+        14-day hold. Payouts are sent in Indian rupees: earnings in other currencies are converted at
+        the live exchange rate on the day they are sent, and the rate is shown below.
       </p>
 
       {notice && (
@@ -247,7 +251,15 @@ export default function PayoutDetailsPanel() {
                 <tr key={`${p.kind}-${p.id}`}>
                   <td style={cell}>{fmtDate(p.created_at)}</td>
                   <td style={cell}>{KIND_TEXT[p.kind] ?? p.kind}</td>
-                  <td style={cell}>{formatMinor(p.amount_minor, p.currency)}</td>
+                  <td style={cell}>
+                    {formatMinor(p.amount_minor, p.currency)}
+                    {p.sent_amount_minor != null && p.sent_currency && p.sent_currency !== p.currency && (
+                      <div style={muted} data-testid={`payout-fx-${p.id}`}>
+                        Sent {formatMinor(p.sent_amount_minor, p.sent_currency)}
+                        {p.fx_rate ? ` at ${formatRate(p.fx_rate)} per ${p.currency}` : ''}
+                      </div>
+                    )}
+                  </td>
                   <td style={cell}>{STATUS_TEXT[p.status] ?? p.status}</td>
                   <td style={cell}>{p.utr || '—'}</td>
                 </tr>

@@ -70,6 +70,14 @@ describe('AdminPayouts', () => {
     expect(screen.queryByRole('button', { name: 'Hold' })).toBeNull();
   });
 
+  it('shows what was sent in INR for a USD payout', async () => {
+    admin.getQueue.mockResolvedValue({ payouts: [{ ...ROW, currency: 'USD', amount_minor: 1757, payout_status: 'completed',
+      dispatch: { status: 'processed', amount_minor: 147804, currency: 'INR', fx_rate: 84.1234567890, utr: 'UTR1' } }] });
+    renderPage();
+    const row = await screen.findByTestId('payout-row-pay-1');
+    expect(row.textContent).toMatch(/Sent ₹1,478\.04 at ₹84\.1235 per USD/);
+  });
+
   it('saves the limits as numbers', async () => {
     admin.saveSettings.mockResolvedValue({ ...SETTINGS, hold_days: 21 });
     renderPage();

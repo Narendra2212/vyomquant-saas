@@ -155,9 +155,24 @@ async def _dispatch_map(db, kind: str, ids: list) -> dict:
     if not ids:
         return {}
     rows = await _exec(db.table("payout_dispatches").select(
-        "payout_id,status,provider_status,utr,failure_reason,created_at,finished_at")
+        "payout_id,status,provider_status,utr,failure_reason,created_at,finished_at,"
+        "amount_minor,currency,fx_rate,fx_rate_source,fx_rate_at")
         .eq("payout_kind", kind).in_("payout_id", ids).order("created_at")) or []
     return {r["payout_id"]: r for r in rows}
+
+
+def _sent_fields(dispatch: Optional[dict]) -> dict:
+    """What actually went to the bank: always INR (RazorpayX pays out only in INR), and
+    the rate used when the payout was owed in another currency. Empty until sent."""
+    if not dispatch or dispatch.get("status") == "failed":
+        return {"sent_amount_minor": None, "sent_currency": None, "fx_rate": None, "fx_rate_at": None}
+    rate = dispatch.get("fx_rate")
+    return {
+        "sent_amount_minor": dispatch.get("amount_minor"),
+        "sent_currency": dispatch.get("currency"),
+        "fx_rate": float(rate) if rate is not None else None,
+        "fx_rate_at": dispatch.get("fx_rate_at"),
+    }
 
 
 def _display_status(payout_status: str, dispatch: Optional[dict]) -> str:
@@ -184,11 +199,13 @@ async def payout_history(limit: int = Query(50, ge=1, le=200),
         "kind": "creator", "id": p["id"], "amount_minor": p["amount_minor"], "currency": p["currency"],
         "status": _display_status(p["status"], cmap.get(p["id"])), "created_at": p["created_at"],
         "settled_at": p.get("settled_at"), "utr": (cmap.get(p["id"]) or {}).get("utr"),
+        **_sent_fields(cmap.get(p["id"])),
     } for p in creator] + [{
         "kind": "referral", "id": p["id"], "amount_minor": int(round(float(p["amount"]) * 100)),
         "currency": p["currency"], "status": _display_status(p["status"], rmap.get(p["id"])),
         "created_at": p["created_at"], "settled_at": p.get("processed_at"),
         "utr": (rmap.get(p["id"]) or {}).get("utr"),
+        **_sent_fields(rmap.get(p["id"])),
     } for p in referral]
     items.sort(key=lambda i: i["created_at"] or "", reverse=True)
     return {"payouts": items[:limit]}

@@ -264,3 +264,34 @@ def test_settings_singleton_defaults_off():
     with _cursor() as cur:
         cur.execute("SELECT auto_enabled, hold_days FROM public.payout_settings WHERE id = 1")
         assert cur.fetchone() == (False, 14)
+
+
+@pg_only
+def test_non_inr_claim_needs_a_rate_and_locks_it():
+    import psycopg2
+
+    with _cursor() as cur:
+        owner = _user(cur)
+        pid = _creator_payout(cur, owner, amount_minor=1757, currency="USD")
+        with pytest.raises(psycopg2.Error) as exc:
+            cur.execute("SELECT * FROM public.payout_dispatch_claim('creator', %s)", (pid,))
+        assert exc.value.pgcode == "PY006", "a USD payout is never claimed without an INR rate"
+        cur.execute("SELECT * FROM public.payout_dispatch_claim('creator', %s, 84.1234567890, 'test_feed', "
+                    "'2026-12-01T12:00:00Z')", (pid,))
+        rec = dict(zip([d[0] for d in cur.description], cur.fetchone()))
+        assert rec["amount_minor"] == 147804 and rec["currency"] == "INR"          # floored to the paisa
+        assert float(rec["source_amount"]) == 17.57 and rec["source_currency"] == "USD"
+        cur.execute("SELECT public.payout_dispatch_finish(%s, 'processed', 'UTR-FX')", (rec["id"],))
+        cur.execute("SELECT status, currency, amount_minor FROM public.marketplace_creator_payouts WHERE id=%s",
+                    (pid,))
+        assert cur.fetchone() == ("completed", "USD", 1757)
+
+
+@pg_only
+def test_inr_claim_ignores_a_stray_rate():
+    with _cursor() as cur:
+        owner = _user(cur)
+        pid = _creator_payout(cur, owner, amount_minor=50000)
+        cur.execute("SELECT * FROM public.payout_dispatch_claim('creator', %s, 2, 'x', now())", (pid,))
+        rec = dict(zip([d[0] for d in cur.description], cur.fetchone()))
+        assert rec["amount_minor"] == 50000 and rec["fx_rate"] is None
