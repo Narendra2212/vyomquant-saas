@@ -142,7 +142,7 @@ jobs:
       # ListSecretVersionIds, ecs:DescribeClusters + DescribeServices and
       # logs:DescribeLogGroups. All of those were simulated against this role.
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::273709947018:role/VyomQuantGithubActionsDeploy-production
           role-session-name: GitHubActions-03-validate
@@ -188,7 +188,7 @@ jobs:
       # fanned out across every vyomquant-worker-* service plus the mds sidecar -- not
       # just the api service the env block names.
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::273709947018:role/VyomQuantGithubActionsDeploy-production
           role-session-name: GitHubActions-03-deploy
