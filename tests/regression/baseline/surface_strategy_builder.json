@@ -6,6 +6,48 @@
       "handlers": [
         {
           "decorators": [
+            "router.delete('/{indicator_id}')",
+            "limiter.limit('30/minute')"
+          ],
+          "handler": "delete_custom_indicator",
+          "module": "backend_app.routers.custom_indicators",
+          "parameters": {
+            "indicator_id": {
+              "annotation": "UUID"
+            },
+            "request": {
+              "annotation": "Request"
+            },
+            "supabase": {
+              "annotation": "Any",
+              "depends_on": "get_request_supabase"
+            },
+            "user": {
+              "annotation": "dict",
+              "depends_on": "get_current_user"
+            }
+          },
+          "raises": [],
+          "returns": [
+            {
+              "deleted": "bool",
+              "id": "str"
+            }
+          ],
+          "route_path": "/api/custom-indicators/{indicator_id}"
+        }
+      ],
+      "method": "DELETE",
+      "path": "/api/custom-indicators/{expr}",
+      "path_template": "/api/custom-indicators/{expr}",
+      "resolved": true,
+      "via": "api.customIndicators.remove"
+    },
+    {
+      "handler_count": 1,
+      "handlers": [
+        {
+          "decorators": [
             "router.get('')",
             "limiter.limit('60/minute')"
           ],
@@ -585,12 +627,6 @@
       "path_template": "/api/strategies/{id}",
       "resolved": true,
       "via": "api.strategies.update"
-    },
-    {
-      "method": "UNKNOWN",
-      "path_template": "<built at runtime>",
-      "resolved": false,
-      "via": "api.customIndicators.remove"
     },
     {
       "method": "UNKNOWN",
