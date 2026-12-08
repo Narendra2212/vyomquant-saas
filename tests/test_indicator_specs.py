@@ -47,6 +47,14 @@ ADDED_IND_B2 = [
     "dpo", "coppock", "bop", "elder_ray", "connors_rsi", "smi",
 ]
 
+# IND-B3/B4: trend and volatility.
+ADDED_IND_B3_B4 = [
+    "aroon", "vhf", "stc", "qstick", "linreg_slope", "chandelier_exit",
+    "true_range", "natr", "std_dev", "bb_width", "bb_percent_b",
+    "chaikin_volatility", "mass_index", "ulcer_index", "parkinson_volatility",
+    "garman_klass_volatility",
+]
+
 # Every indicator the task requires to expose one port per output.
 EXPECTED_OUTPUT_PORTS = {
     "macd": ("macd", "signal", "histogram"),
@@ -109,7 +117,7 @@ def test_available_indicators_is_derived_from_specs():
 def test_available_indicators_keeps_every_previously_listed_indicator():
     missing = [name for name in PREVIOUSLY_LISTED if name not in ib.AVAILABLE_INDICATORS]
     assert missing == []
-    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2
+    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2 + ADDED_IND_B3_B4
 
 
 @pytest.mark.parametrize("block_id", ["wma", "hma"])

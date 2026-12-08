@@ -1027,6 +1027,197 @@ def smi(high, low, close, k_window=10, d_window=3, signal=10):
     return line, _ema_after_warmup(line, int(signal))
 
 
+# ---------------------------------------------------------------------------
+# IND-B3: trend
+# ---------------------------------------------------------------------------
+
+
+def aroon(high, low, window=25):
+    """Aroon up/down (0..100) and their difference, over ``window + 1`` bars."""
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    n = len(high)
+    window = int(window)
+    up = _nan_array(n)
+    down = _nan_array(n)
+    for i in range(window, n):
+        h = high[i - window : i + 1]
+        lo = low[i - window : i + 1]
+        # Most recent extreme wins a tie: argmax on the reversed slice.
+        since_high = int(np.argmax(h[::-1]))
+        since_low = int(np.argmin(lo[::-1]))
+        up[i] = 100.0 * (window - since_high) / window
+        down[i] = 100.0 * (window - since_low) / window
+    return up, down, up - down
+
+
+def vhf(close, window=28):
+    """Vertical horizontal filter: range over path length. High = trending."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    abs_diff = np.abs(np.diff(close))
+    for i in range(window, n):
+        seg = close[i - window : i + 1]
+        path = float(np.sum(abs_diff[i - window : i]))
+        out[i] = (seg.max() - seg.min()) / path if path > 0 else 0.0
+    return out
+
+
+def _stoch_smooth(values, cycle, factor=0.5):
+    """One Schaff pass: stochastic of ``values`` over ``cycle``, then smoothed."""
+    n = len(values)
+    out = _nan_array(n)
+    prev_k = None
+    prev = None
+    for i in range(n):
+        if i < cycle - 1 or np.isnan(values[i - cycle + 1 : i + 1]).any():
+            continue
+        seg = values[i - cycle + 1 : i + 1]
+        lo = seg.min()
+        rng = seg.max() - lo
+        k = 100.0 * (values[i] - lo) / rng if rng > 0 else (prev_k if prev_k is not None else 0.0)
+        prev_k = k
+        prev = k if prev is None else prev + factor * (k - prev)
+        out[i] = prev
+    return out
+
+
+def stc(close, fast=23, slow=50, cycle=10):
+    """Schaff trend cycle (0..100): a double-stochastic of the MACD line."""
+    close = _as_float_array(close)
+    m = ema(close, int(fast)) - ema(close, int(slow))
+    return _stoch_smooth(_stoch_smooth(m, int(cycle)), int(cycle))
+
+
+def qstick(open_, close, window=10):
+    return _rolling_mean(_as_float_array(close) - _as_float_array(open_), int(window))
+
+
+def linreg_slope(close, window=14):
+    """Slope per bar of a rolling least-squares line."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 2 or n < window:
+        return out
+    x = np.arange(window, dtype=np.float64)
+    xc = x - x.mean()
+    denom = np.sum(xc**2)
+    for i in range(window - 1, n):
+        y = close[i - window + 1 : i + 1]
+        out[i] = np.sum(xc * (y - y.mean())) / denom
+    return out
+
+
+def chandelier_exit(high, low, close, window=22, multiplier=3.0):
+    """Long and short trailing stops hung from the extreme by ``multiplier`` x ATR."""
+    window = int(window)
+    a = atr(high, low, close, window)
+    hh = _rolling_max(high, window)
+    ll = _rolling_min(low, window)
+    m = float(multiplier)
+    return hh - m * a, ll + m * a
+
+
+# ---------------------------------------------------------------------------
+# IND-B4: volatility
+# ---------------------------------------------------------------------------
+
+
+def true_range(high, low, close):
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    prev = shift_array(_as_float_array(close), 1)
+    return np.fmax(high, prev) - np.fmin(low, prev) + np.where(np.isnan(prev), np.nan, 0.0)
+
+
+def natr(high, low, close, window=14):
+    close = _as_float_array(close)
+    a = atr(high, low, close, int(window))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(close != 0, 100.0 * a / np.where(close != 0, close, 1.0), np.nan)
+
+
+def std_dev(close, window=20):
+    return _rolling_std(close, int(window), ddof=0)
+
+
+def bb_width(close, window=20, num_std=2.0):
+    """Bollinger bandwidth: band spread as a percentage of the middle band."""
+    mid, upper, lower = _bands(close, window, num_std)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(mid != 0, 100.0 * (upper - lower) / np.where(mid != 0, mid, 1.0), np.nan)
+
+
+def bb_percent_b(close, window=20, num_std=2.0):
+    """%B: where the price sits between the bands (0 = lower, 1 = upper)."""
+    close = _as_float_array(close)
+    _mid, upper, lower = _bands(close, window, num_std)
+    width = upper - lower
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = np.where(width > 0, (close - lower) / np.where(width > 0, width, 1.0), 0.5)
+    return np.where(np.isnan(width), np.nan, out)
+
+
+def _bands(close, window, num_std):
+    close = _as_float_array(close)
+    mid = _rolling_mean(close, int(window))
+    std = _rolling_std(close, int(window), ddof=0)
+    return mid, mid + float(num_std) * std, mid - float(num_std) * std
+
+
+def chaikin_volatility(high, low, ema_window=10, roc_window=10):
+    spread = ema(_as_float_array(high) - _as_float_array(low), int(ema_window))
+    return _on_tail(roc, spread, int(roc_window))
+
+
+def mass_index(high, low, ema_window=9, sum_window=25):
+    ema_window = int(ema_window)
+    spread = _as_float_array(high) - _as_float_array(low)
+    single = ema(spread, ema_window)
+    double = _ema_after_warmup(single, ema_window)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ratio = np.where(double > 0, single / np.where(double > 0, double, 1.0), 1.0)
+    ratio = np.where(np.isnan(double), np.nan, ratio)
+    return _on_tail(_rolling_sum, ratio, int(sum_window))
+
+
+def ulcer_index(close, window=14):
+    """Root-mean-square percentage drawdown from the rolling high."""
+    close = _as_float_array(close)
+    window = int(window)
+    peak = _rolling_max(close, window)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        dd = np.where(peak > 0, 100.0 * (close - peak) / np.where(peak > 0, peak, 1.0), 0.0)
+    dd = np.where(np.isnan(peak), np.nan, dd)
+    return np.sqrt(_on_tail(_rolling_mean, dd**2, window))
+
+
+def parkinson_volatility(high, low, window=20, periods_per_year=252):
+    """Annualised range-based volatility (Parkinson, 1980)."""
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        hl = np.log(high / low) ** 2
+    var = _rolling_mean(hl, int(window)) / (4.0 * np.log(2.0))
+    return np.sqrt(var * float(periods_per_year))
+
+
+def garman_klass_volatility(open_, high, low, close, window=20, periods_per_year=252):
+    """Annualised OHLC volatility (Garman-Klass, 1980)."""
+    open_ = _as_float_array(open_)
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    close = _as_float_array(close)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        term = 0.5 * np.log(high / low) ** 2 - (2.0 * np.log(2.0) - 1.0) * np.log(close / open_) ** 2
+    var = np.maximum(_rolling_mean(term, int(window)), 0.0)
+    return np.sqrt(var * float(periods_per_year))
+
+
 # aliases used by the rest of the codebase
 bb = bollinger_bands
 stochastic_oscillator = stochastic
@@ -1639,6 +1830,53 @@ def _warmup_smi(params: Dict[str, Any]) -> int:
     return _int_param(params, "k_window", 10) + 3 * (
         2 * _int_param(params, "d_window", 3) + _int_param(params, "signal", 10)
     )
+
+
+def _periods_per_year_param() -> ParamSpec:
+    return ParamSpec(
+        key="periods_per_year",
+        label="Periods per year",
+        type=_INT,
+        default=252,
+        min=1,
+        max=525600,
+        step=1,
+        unit="bars/year",
+        example=365,
+        help="Annualisation factor for the timeframe: 252 for daily equities, "
+        "365 for daily crypto, 35040 for 15m crypto.",
+    )
+
+
+def _num_std_param() -> ParamSpec:
+    return ParamSpec(
+        key="num_std",
+        label="Standard deviations",
+        type=_NUM,
+        required=True,
+        default=2.0,
+        min=0.1,
+        max=10.0,
+        step=0.1,
+        example=2.0,
+        help="Band distance from the middle band, in standard deviations.",
+    )
+
+
+def _warmup_stc(params: Dict[str, Any]) -> int:
+    return 3 * _int_param(params, "slow", 50) + 4 * _int_param(params, "cycle", 10)
+
+
+def _validate_stc(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return _order_issue(params, ("fast", "slow"), (23, 50), "The Schaff trend cycle")
+
+
+def _warmup_chaikin_volatility(params: Dict[str, Any]) -> int:
+    return 3 * _int_param(params, "ema_window", 10) + _int_param(params, "roc_window", 10)
+
+
+def _warmup_mass_index(params: Dict[str, Any]) -> int:
+    return 2 * _int_param(params, "ema_window", 9) + _int_param(params, "sum_window", 25)
 
 
 # --- the specs -------------------------------------------------------------
@@ -2656,6 +2894,194 @@ INDICATOR_SPECS: Tuple[IndicatorSpec, ...] = (
         warmup_fn=_warmup_smi,
         description="Close relative to the midpoint of its range, double-smoothed.",
         execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    # --- IND-B3: trend -----------------------------------------------------
+    IndicatorSpec(
+        block_id="aroon",
+        display_name="Aroon",
+        runtime_ref=f"{MODULE_REF}.aroon",
+        inputs=_hl_inputs(),
+        outputs=(
+            Port("up", _SCALAR, description="Aroon up: recency of the highest high, 0..100."),
+            Port("down", _SCALAR, description="Aroon down: recency of the lowest low, 0..100."),
+            Port("oscillator", _SCALAR, description="Aroon up minus Aroon down."),
+        ),
+        params=(_window_param(25, maximum=500),),
+        warmup_fn=_warmup_window(25, extra=1),
+        description="How recently the window's high and low were set; trend onset.",
+    ),
+    IndicatorSpec(
+        block_id="vhf",
+        display_name="Vertical Horizontal Filter",
+        runtime_ref=f"{MODULE_REF}.vhf",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Range over path length; higher means trending."),
+        params=(_window_param(28, maximum=500),),
+        warmup_fn=_warmup_window(28, extra=1),
+        description="Separates trending from ranging markets.",
+    ),
+    IndicatorSpec(
+        block_id="stc",
+        display_name="Schaff Trend Cycle",
+        runtime_ref=f"{MODULE_REF}.stc",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Schaff trend cycle, bounded 0..100."),
+        params=(
+            _window_param(23, key="fast", label="Fast period", maximum=500),
+            _window_param(50, key="slow", label="Slow period", maximum=500),
+            _window_param(10, key="cycle", label="Cycle period", maximum=200),
+        ),
+        warmup_fn=_warmup_stc,
+        validate=_validate_stc,
+        description="Double stochastic of MACD: a faster, bounded trend signal.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="qstick",
+        display_name="QStick",
+        runtime_ref=f"{MODULE_REF}.qstick",
+        inputs=(
+            Port("open", _PRICE, description="Open price series."),
+            Port("close", _PRICE, description="Close price series."),
+        ),
+        outputs=_value_output("Average candle body (close - open)."),
+        params=(_window_param(10, maximum=500),),
+        warmup_fn=_warmup_window(10),
+        description="Average body size; positive when closes beat opens.",
+    ),
+    IndicatorSpec(
+        block_id="linreg_slope",
+        display_name="Linear Regression Slope",
+        runtime_ref=f"{MODULE_REF}.linreg_slope",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Slope of the rolling least-squares line, per bar."),
+        params=(_window_param(14, maximum=1000),),
+        warmup_fn=_warmup_window(14),
+        description="Direction and steepness of the recent trend.",
+    ),
+    IndicatorSpec(
+        block_id="chandelier_exit",
+        display_name="Chandelier Exit",
+        runtime_ref=f"{MODULE_REF}.chandelier_exit",
+        inputs=_hlc_inputs(),
+        outputs=(
+            Port("long_stop", _PRICE, description="Highest high minus N x ATR."),
+            Port("short_stop", _PRICE, description="Lowest low plus N x ATR."),
+        ),
+        params=(_window_param(22, maximum=500), _multiplier_param(3.0)),
+        warmup_fn=_warmup_window(22, factor=3),
+        description="ATR trailing stops hung from the recent extreme.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    # --- IND-B4: volatility -----------------------------------------------
+    IndicatorSpec(
+        block_id="true_range",
+        display_name="True Range",
+        runtime_ref=f"{MODULE_REF}.true_range",
+        inputs=_hlc_inputs(),
+        outputs=_value_output("Greatest of high-low and the gaps to the previous close."),
+        params=(),
+        warmup_fn=_warmup_constant(2),
+        description="Single-bar range including gaps; the input to ATR.",
+    ),
+    IndicatorSpec(
+        block_id="natr",
+        display_name="Normalized ATR",
+        runtime_ref=f"{MODULE_REF}.natr",
+        inputs=_hlc_inputs(),
+        outputs=_value_output("ATR as a percentage of the close."),
+        params=(_window_param(14, maximum=500),),
+        warmup_fn=_warmup_window(14, extra=1),
+        description="ATR divided by price, comparable across instruments.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="std_dev",
+        display_name="Standard Deviation",
+        runtime_ref=f"{MODULE_REF}.std_dev",
+        inputs=_series_input("Series to measure."),
+        outputs=_value_output("Rolling population standard deviation."),
+        params=(_window_param(20, maximum=1000),),
+        warmup_fn=_warmup_window(20),
+        description="Dispersion of the series over the window.",
+    ),
+    IndicatorSpec(
+        block_id="bb_width",
+        display_name="Bollinger Bandwidth",
+        runtime_ref=f"{MODULE_REF}.bb_width",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Band spread as a percentage of the middle band."),
+        params=(_window_param(20, maximum=1000), _num_std_param()),
+        warmup_fn=_warmup_window(20),
+        description="Squeeze detector: narrow bands precede expansions.",
+    ),
+    IndicatorSpec(
+        block_id="bb_percent_b",
+        display_name="Bollinger %B",
+        runtime_ref=f"{MODULE_REF}.bb_percent_b",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("0 at the lower band, 1 at the upper band."),
+        params=(_window_param(20, maximum=1000), _num_std_param()),
+        warmup_fn=_warmup_window(20),
+        description="Where price sits within its Bollinger Bands.",
+    ),
+    IndicatorSpec(
+        block_id="chaikin_volatility",
+        display_name="Chaikin Volatility",
+        runtime_ref=f"{MODULE_REF}.chaikin_volatility",
+        inputs=_hl_inputs(),
+        outputs=_value_output("Rate of change of the smoothed high-low spread, %."),
+        params=(
+            _window_param(10, key="ema_window", label="EMA period", maximum=200),
+            _window_param(10, key="roc_window", label="ROC period", minimum=1, maximum=200),
+        ),
+        warmup_fn=_warmup_chaikin_volatility,
+        description="Widening or narrowing of the trading range.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="mass_index",
+        display_name="Mass Index",
+        runtime_ref=f"{MODULE_REF}.mass_index",
+        inputs=_hl_inputs(),
+        outputs=_value_output("Sum of single/double EMA range ratios."),
+        params=(
+            _window_param(9, key="ema_window", label="EMA period", maximum=100),
+            _window_param(25, key="sum_window", label="Sum period", maximum=200),
+        ),
+        warmup_fn=_warmup_mass_index,
+        description="Range expansion that often precedes reversals (bulge above 27).",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="ulcer_index",
+        display_name="Ulcer Index",
+        runtime_ref=f"{MODULE_REF}.ulcer_index",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("RMS percentage drawdown from the rolling high."),
+        params=(_window_param(14, maximum=1000),),
+        warmup_fn=_warmup_window(14, factor=2),
+        description="Downside volatility: depth and duration of drawdowns.",
+    ),
+    IndicatorSpec(
+        block_id="parkinson_volatility",
+        display_name="Parkinson Volatility",
+        runtime_ref=f"{MODULE_REF}.parkinson_volatility",
+        inputs=_hl_inputs(),
+        outputs=_value_output("Annualised high-low range volatility."),
+        params=(_window_param(20, maximum=1000), _periods_per_year_param()),
+        warmup_fn=_warmup_window(20),
+        description="Volatility from the high-low range; more efficient than close-to-close.",
+    ),
+    IndicatorSpec(
+        block_id="garman_klass_volatility",
+        display_name="Garman-Klass Volatility",
+        runtime_ref=f"{MODULE_REF}.garman_klass_volatility",
+        inputs=(Port("open", _PRICE, description="Open price series."),) + _hlc_inputs(),
+        outputs=_value_output("Annualised OHLC volatility."),
+        params=(_window_param(20, maximum=1000), _periods_per_year_param()),
+        warmup_fn=_warmup_window(20),
+        description="Volatility estimator using open, high, low and close.",
     ),
 )
 
