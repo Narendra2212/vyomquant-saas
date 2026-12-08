@@ -1525,6 +1525,121 @@ class LegacyLogicExecutor(NodeExecutor):
 #: fire on a bar the backtester scored flat, which is Requirement 22.4 broken by a typo.
 ACTION_TRIGGER_THRESHOLD = 0.5
 
+#: RISK-01: the optional per-bar risk inputs of an ENTRY action, mirrored from
+#: ``block_specs.RISK_INPUT_PORTS`` (a test asserts the two agree). Values are fractions.
+ACTION_RISK_PORTS: Tuple[str, ...] = ("stop_loss_pct", "take_profit_pct", "size_pct")
+
+#: A take-profit wider than this is a typo (1000%), not a target.
+MAX_DYNAMIC_TAKE_PROFIT_PCT = 10.0
+
+
+def _usable_fraction(value: Any) -> Optional[float]:
+    """``value`` as a positive finite float, or ``None`` for "use the configured number"."""
+    if value is None or isinstance(value, (bool, np.bool_)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(number) or number <= 0:
+        return None
+    return number
+
+
+def clamp_dynamic_risk_value(port: str, value: Any, configured: Any) -> Optional[float]:
+    """The risk number to apply for one bar, given a block's value and the strategy's.
+
+    The safety rule of RISK-01: a builder block may TIGHTEN the strategy's ``risk`` block
+    but never loosen it.
+
+    * ``stop_loss_pct`` - the smaller of the two. A block cannot widen a stop.
+    * ``size_pct``      - the smaller of the two. A block cannot grow a position.
+    * ``take_profit_pct`` - the block's value, capped at
+      :data:`MAX_DYNAMIC_TAKE_PROFIT_PCT`. A target does not add risk.
+
+    An unusable block value (``None``, ``NaN``, ``<= 0``, not a number) returns the
+    configured number unchanged, so a warm-up bar or an unwired port behaves exactly as
+    before this feature existed. Returns ``None`` only when neither side has a number.
+    """
+    if port not in ACTION_RISK_PORTS:
+        raise ValueError(f"'{port}' is not a risk input port; expected {ACTION_RISK_PORTS}")
+    block = _usable_fraction(value)
+    base = _usable_fraction(configured)
+    if block is None:
+        return base
+    if port == "take_profit_pct":
+        return min(block, MAX_DYNAMIC_TAKE_PROFIT_PCT)
+    return block if base is None else min(block, base)
+
+
+def cap_quantity_by_dynamic_size(
+    quantity: Any, dynamic_risk: Any, *, equity: Any, price: Any
+) -> Any:
+    """RISK-01 on the paper / live path: a ``size_pct`` block can only SHRINK an order.
+
+    ``quantity`` is what the action's own sizing rule produced (base units). When the
+    signal carries a usable ``size_pct`` and equity and price are known, the order is
+    capped at ``equity * size_pct / price``; otherwise ``quantity`` is returned untouched.
+    The cap never raises a quantity and never invents one: ``None`` stays ``None``.
+    """
+    if quantity is None or not isinstance(dynamic_risk, Mapping):
+        return quantity
+    fraction = _usable_fraction(dynamic_risk.get("size_pct"))
+    eq = _usable_fraction(equity)
+    px = _usable_fraction(price)
+    if fraction is None or eq is None or px is None:
+        return quantity
+    from decimal import ROUND_DOWN, Decimal
+
+    try:
+        current = Decimal(str(quantity))
+    except Exception:  # noqa: BLE001 - an unreadable quantity is left to the caller's checks
+        return quantity
+    cap = (Decimal(str(eq)) * Decimal(str(fraction)) / Decimal(str(px))).quantize(
+        Decimal("0.00000001"), rounding=ROUND_DOWN
+    )
+    if cap <= 0:
+        return None
+    if current <= cap:
+        return quantity
+    logger.info(
+        "RISK-01: size_pct=%s caps the order at %s (rule produced %s)",
+        fraction,
+        cap,
+        current,
+    )
+    return float(cap) if isinstance(quantity, float) else cap
+
+
+def resolve_dynamic_risk_arrays(
+    dynamic: Mapping[str, Any],
+    configured: Mapping[str, Any],
+    index: pd.Index,
+) -> Dict[str, Any]:
+    """Per-bar risk for a backtest: :func:`clamp_dynamic_risk_value` applied bar by bar.
+
+    ``dynamic`` maps a risk port to the series the graph produced for it (or ``None``);
+    ``configured`` maps the same port names to the strategy's numbers. A port with no
+    series keeps the configured scalar, so a strategy without risk blocks hands the
+    simulator exactly what it handed it before.
+    """
+    resolved: Dict[str, Any] = {}
+    for port in ACTION_RISK_PORTS:
+        base = configured.get(port)
+        series = dynamic.get(port) if dynamic else None
+        if not isinstance(series, pd.Series) or series.empty:
+            resolved[port] = base
+            continue
+        aligned = series.reindex(index)
+        resolved[port] = np.array(
+            [
+                np.nan if (v := clamp_dynamic_risk_value(port, raw, base)) is None else v
+                for raw in aligned.to_numpy()
+            ],
+            dtype=float,
+        )
+    return resolved
+
 
 class ActionExecutor(NodeExecutor):
     """Execute action nodes (buy, sell, hold)."""
@@ -1554,14 +1669,31 @@ class ActionExecutor(NodeExecutor):
         signal_found = False
         False
         
-        for input_id, value in inputs.items():
-            if isinstance(value, pd.Series):
-                signal = value
-                signal_found = True
-                # Check if input is from a valid signal source
-                # (This would need to be passed through from node metadata)
-                True
-                break
+        # RISK-01: an entry action may also be fed stop / target / size series, which
+        # are numbers, not decisions. When the inputs know their ports, the trigger is
+        # read from the ``signal`` port and nothing else, so a 2% stop series can never
+        # be mistaken for the condition. The legacy id-keyed form (no port wiring) keeps
+        # its first-Series behaviour, minus any input known to land on a risk port.
+        port_signal = (
+            inputs.port(_ACTION_SIGNAL_PORT)
+            if isinstance(inputs, PortInputs) and inputs.has_port(_ACTION_SIGNAL_PORT)
+            else None
+        )
+        if isinstance(port_signal, pd.Series):
+            signal = port_signal
+            signal_found = True
+        else:
+            risk_sources = set()
+            if isinstance(inputs, PortInputs):
+                for risk_port in ACTION_RISK_PORTS:
+                    risk_sources.update(inputs.port_sources.get(risk_port, ()))
+            for input_id, value in inputs.items():
+                if input_id in risk_sources:
+                    continue
+                if isinstance(value, pd.Series):
+                    signal = value
+                    signal_found = True
+                    break
         
         if not signal_found:
             raise DAGExecutionError(
@@ -2853,6 +2985,9 @@ class TradeIntent:
     trigger_price: Any = None
     limit_price: Any = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    #: RISK-01: the current-bar value of each risk input port that is wired, raw (not yet
+    #: clamped - the strategy's ``risk`` block is not known here). Empty when none is.
+    dynamic_risk: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -2872,6 +3007,7 @@ class TradeIntent:
             "trigger_price": self.trigger_price,
             "limit_price": self.limit_price,
             "params": dict(self.params),
+            "dynamic_risk": dict(self.dynamic_risk),
         }
 
 
@@ -2970,6 +3106,24 @@ def build_intent(
     # `NaN > threshold` is False in both numpy and Python, so a warmup bar cannot trigger.
     triggered = signal is not None and bool(signal > ACTION_TRIGGER_THRESHOLD)
 
+    # RISK-01: the risk inputs, read the same way as the signal - one edge, last bar.
+    # A value that is not a usable number is left out rather than guessed.
+    dynamic_risk: Dict[str, float] = {}
+    for risk_port in ACTION_RISK_PORTS:
+        risk_edges = plan.inbound_edges(node_id, risk_port)
+        if len(risk_edges) != 1:
+            continue
+        risk_edge = risk_edges[0]
+        risk_key = (risk_edge.source, risk_edge.source_port)
+        if risk_key in values:
+            risk_value = _usable_fraction(_last_scalar(values[risk_key]))
+        elif risk_edge.source in primaries:
+            risk_value = _usable_fraction(_last_scalar(primaries[risk_edge.source]))
+        else:
+            risk_value = None
+        if risk_value is not None:
+            dynamic_risk[risk_port] = risk_value
+
     side = metadata.get("side")
     return TradeIntent(
         node_id=node_id,
@@ -2995,6 +3149,7 @@ def build_intent(
         trigger_price=params.get("trigger_price"),
         limit_price=params.get("limit_price"),
         params=params,
+        dynamic_risk=dynamic_risk,
     )
 
 
@@ -4336,6 +4491,8 @@ class DAGEngine:
             if node.get("type") == "action":
                 action_nodes.append(node_id)
         
+        dynamic_risk = self._collect_dynamic_risk(nodes, edges, action_nodes)
+
         # Combine action signals (sum for multiple actions)
         final_signals = pd.Series(0, index=market_data.index)
         for action_id in action_nodes:
@@ -4375,7 +4532,41 @@ class DAGEngine:
             "execution_order": execution_order,
             "execution_log": self.execution_log,
             "action_nodes": action_nodes,
+            "dynamic_risk": dynamic_risk,
         }
+
+    def _collect_dynamic_risk(
+        self, nodes: List[Dict], edges: List[Dict], action_nodes: List[str]
+    ) -> Dict[str, Optional[pd.Series]]:
+        """RISK-01: the per-bar stop / target / size the graph wired into entry actions.
+
+        Several entry actions feeding the same risk port are combined bar by bar with the
+        SMALLEST value - the conservative reading, so one block cannot loosen what another
+        tightened. A port nobody wired is ``None``. Values are raw here; the clamp against
+        the strategy's own ``risk`` block happens where that block is known
+        (:func:`resolve_dynamic_risk_arrays`, :func:`clamp_dynamic_risk_value`).
+        """
+        node_map = {node["id"]: node for node in nodes}
+        collected: Dict[str, Optional[pd.Series]] = {port: None for port in ACTION_RISK_PORTS}
+        for action_id in action_nodes:
+            node = node_map.get(action_id) or {}
+            if node.get("action") not in ("buy", "sell"):
+                continue
+            inputs = resolve_node_inputs(
+                action_id, edges, self.node_results, self.node_outputs
+            )
+            for port in ACTION_RISK_PORTS:
+                for value in inputs.port_values(port):
+                    if not isinstance(value, pd.Series):
+                        continue
+                    series = pd.to_numeric(value, errors="coerce").astype(float)
+                    current = collected[port]
+                    collected[port] = (
+                        series
+                        if current is None
+                        else pd.concat([current, series], axis=1).min(axis=1, skipna=True)
+                    )
+        return collected
 
     # ══════════════════════════════════════════════════════════════════════
     # THE RUNTIME READINESS GATE (task 8.4)

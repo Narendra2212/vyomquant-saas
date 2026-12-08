@@ -166,6 +166,30 @@ BACKTEST_PAYLOAD_EMITTED_KEYS = frozenset(
 )
 
 
+
+def _per_bar(value, n):
+    """A risk parameter as VectorBT takes it: a scalar as-is, a per-bar array (RISK-01)
+    aligned to the last ``n`` bars - the same right-alignment the signals get."""
+    if isinstance(value, (np.ndarray, list, tuple, pd.Series)):
+        arr = np.asarray(value, dtype=float).reshape(-1)
+        if len(arr) >= n:
+            return arr[-n:]
+        return np.concatenate([np.full(n - len(arr), np.nan), arr])
+    return value
+
+
+def _describe_fraction(value) -> str:
+    """``5.0%`` for a scalar, ``per-bar 1.2%..5.0%`` for a RISK-01 array."""
+    if isinstance(value, np.ndarray):
+        finite = value[np.isfinite(value)]
+        if finite.size == 0:
+            return "per-bar (no values)"
+        return f"per-bar {finite.min() * 100:.2f}%..{finite.max() * 100:.2f}%"
+    try:
+        return f"{float(value) * 100:.2f}%"
+    except (TypeError, ValueError):
+        return repr(value)
+
 class BacktestEngineUnavailable(RuntimeError):
     """The simulation could not be performed, so no result is returned.
 
@@ -463,7 +487,7 @@ class BacktestEngine:
 
         # ── Position Sizing ───────────────────────────────────────────────
         sizes = np.full(n, np.nan, dtype=float)  # NaN = hold
-        trade_size = params.get("trade_size_pct", 0.10)
+        trade_size = _per_bar(params.get("trade_size_pct", 0.10), n)
 
         # ── THE ML GATE IS NOT IN FORCE WITHOUT A MODEL ───────────────────
         # It used to be applied unconditionally against `ml_predictions = np.ones(n)`,
@@ -533,7 +557,7 @@ class BacktestEngine:
 
         # ── VectorBT Execution ────────────────────────────────────────────
         vbt_freq = params.get("_vbt_freq", "5T")  # validated by caller
-        trade_size_pct = params.get("trade_size_pct", 0.10)
+        trade_size_pct = _per_bar(params.get("trade_size_pct", 0.10), n)
         
         # Fixed capital configuration
         initial_equity = self.initial_capital
@@ -541,7 +565,7 @@ class BacktestEngine:
         
         logger.info(f"[BACKTEST] Starting VectorBT execution with {len(price_data)} bars")
         logger.info(f"[BACKTEST] Initial Equity: ${initial_equity:.2f}")
-        logger.info(f"[BACKTEST] Position Size: {position_fraction:.2%} of equity per trade")
+        logger.info(f"[BACKTEST] Position Size: {_describe_fraction(position_fraction)} of equity per trade")
         logger.info(f"[BACKTEST] Fee rate: {self.fees:.4f} ({self.fees*100:.2f}%)")
         logger.info(f"[BACKTEST] Slippage rate: {self.slippage:.4f} ({self.slippage*100:.2f}%)")
         logger.info(f"[BACKTEST] Spread: {self.spread:.4f} ({self.spread*100:.2f}%)")
@@ -584,11 +608,11 @@ class BacktestEngine:
         logger.info(f"[DEBUG] Total exit signals (sizes < 0): {exits.sum()}")
         logger.info(f"[DEBUG] sizes array sample: {sizes[:10]}")
         
-        sl_stop = params.get("stop_loss_pct", 0.05)
-        tp_stop = params.get("take_profit_pct", 0.15)
+        sl_stop = _per_bar(params.get("stop_loss_pct", 0.05), n)
+        tp_stop = _per_bar(params.get("take_profit_pct", 0.15), n)
         
-        logger.info(f"[DEBUG] Stop Loss: {sl_stop * 100:.1f}%")
-        logger.info(f"[DEBUG] Take Profit: {tp_stop * 100:.1f}%")
+        logger.info(f"[DEBUG] Stop Loss: {_describe_fraction(sl_stop)}")
+        logger.info(f"[DEBUG] Take Profit: {_describe_fraction(tp_stop)}")
         
         logger.info("[VALIDATION] Running portfolio with costs...")
         portfolio = vbt.Portfolio.from_signals(

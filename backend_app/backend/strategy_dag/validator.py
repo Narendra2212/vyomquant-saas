@@ -99,6 +99,7 @@ from typing import (
 
 from backend_app.backend.strategy_dag import registry as _registry
 from backend_app.backend.strategy_dag.block_specs import validate_block_params
+from backend_app.backend.strategy_dag.block_specs import RISK_INPUT_PORTS as _RISK_INPUT_PORTS
 from backend_app.backend.strategy_dag.schema import (
     SEVERITY_ERROR,
     SEVERITY_WARNING,
@@ -2292,7 +2293,12 @@ def _stage_action_provenance(
     node_index = graph.node_index()
 
     for action_id in action_ids:
-        for port_edges in inbound.get(action_id, {}).values():
+        for port_name, port_edges in inbound.get(action_id, {}).items():
+            if port_name in _RISK_INPUT_PORTS:
+                # RISK-01: a stop / target / size input carries a number, not a decision,
+                # so an indicator may feed it. Only what TRIGGERS the order must be a
+                # decision; R4 has already checked the port type.
+                continue
             for edge in port_edges:
                 source = node_index.get(edge.source)
                 if source is None:

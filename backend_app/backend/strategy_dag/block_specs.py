@@ -1230,7 +1230,10 @@ def _math_spec(
     params: Tuple[ParamSpec, ...] = (),
     outputs: Optional[Tuple[Port, ...]] = None,
     predecessors: Tuple[BlockCategory, ...] = _SERIES_PRODUCERS,
-    successors: Tuple[BlockCategory, ...] = _SERIES_CONSUMERS,
+    # RISK-01: a MATH result (e.g. 2 x NATR / 100) may feed an entry action's stop /
+    # target / size port. It still cannot trigger one: validator stage 9 holds the
+    # ``signal`` port to decisions.
+    successors: Tuple[BlockCategory, ...] = _SERIES_CONSUMERS + (BlockCategory.ACTION,),
     warmup_fn: Callable[[Mapping[str, Any]], int] = _warmup_zero,
     validate: Optional[Callable[[Mapping[str, Any]], List[str]]] = None,
 ) -> BlockSpec:
@@ -2215,6 +2218,55 @@ def _client_tag_param() -> ParamSpec:
     )
 
 
+#: The optional per-bar risk inputs an ENTRY action accepts (RISK-01). Each one is a
+#: fraction (``0.02`` = 2%) read on the bar the order fires. They can only TIGHTEN the
+#: strategy's own ``risk`` block, never loosen it: a value above the configured stop or
+#: size is clamped down to it, and an unfed port, ``NaN`` or a non-positive value means
+#: "use the configured number". See :func:`backend_app.backend.dag_engine.clamp_dynamic_risk`.
+RISK_INPUT_PORTS: Tuple[str, ...] = ("stop_loss_pct", "take_profit_pct", "size_pct")
+
+#: Categories that may feed a risk input. A risk port carries a number, not a decision,
+#: so an INDICATOR (an ATR-derived stop) or a MATH block may feed it directly; the
+#: ``signal`` port still accepts only a decision (validator stage 9).
+RISK_INPUT_PREDECESSORS: Tuple[BlockCategory, ...] = (
+    BlockCategory.LOGIC,
+    BlockCategory.INDICATOR,
+    BlockCategory.MATH,
+)
+
+
+def _risk_inputs() -> Tuple[Port, ...]:
+    return (
+        _port(
+            "stop_loss_pct",
+            PortType.SCALAR_SERIES,
+            required=False,
+            description=(
+                "Optional per-bar stop-loss distance as a fraction of entry price "
+                "(0.02 = 2%). Can only tighten the strategy's configured stop."
+            ),
+        ),
+        _port(
+            "take_profit_pct",
+            PortType.SCALAR_SERIES,
+            required=False,
+            description=(
+                "Optional per-bar take-profit distance as a fraction of entry price "
+                "(0.04 = 4%). Capped at 1000%."
+            ),
+        ),
+        _port(
+            "size_pct",
+            PortType.SCALAR_SERIES,
+            required=False,
+            description=(
+                "Optional per-bar position size as a fraction of equity (0.05 = 5%). Can "
+                "only shrink the strategy's configured position size."
+            ),
+        ),
+    )
+
+
 def _action_spec(
     block_id: str,
     display_name: str,
@@ -2232,18 +2284,24 @@ def _action_spec(
     set, carries no traded-asset parameter, and declares ``quantity_type`` / ``quantity`` as
     required with no default. ``BlockSpec.__post_init__`` enforces the first two structurally
     and ``ParamSpec.__post_init__`` the third, so a future edit cannot quietly relax them.
+
+    An ENTRY action (``intent="entry"`` with a buy/sell side) also takes the optional
+    :data:`RISK_INPUT_PORTS`. Exit actions do not: they only ever reduce a position.
     """
+    entry = intent == "entry" and side in ("buy", "sell") and not reduce_only_forced
     return BlockSpec(
         block_id=block_id,
         display_name=display_name,
         category=BlockCategory.ACTION,
         description=description,
-        inputs=(_signal_input(),),
+        inputs=(_signal_input(),) + (_risk_inputs() if entry else ()),
         outputs=(),
         params=params,
         warmup_fn=_warmup_zero,
         runtime_ref="CCXTExchangeExecutor.place_order",
-        allowed_predecessor_categories=(BlockCategory.LOGIC,),
+        allowed_predecessor_categories=(
+            RISK_INPUT_PREDECESSORS if entry else (BlockCategory.LOGIC,)
+        ),
         allowed_successor_categories=(),
         execution_semantics=ExecutionSemantics.TERMINAL,
         capability_flags=("places_order",),
