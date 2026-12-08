@@ -1218,6 +1218,184 @@ def garman_klass_volatility(open_, high, low, close, window=20, periods_per_year
     return np.sqrt(var * float(periods_per_year))
 
 
+# ---------------------------------------------------------------------------
+# IND-B5: volume
+# ---------------------------------------------------------------------------
+#
+# The cumulative lines (A/D, VPT, NVI, PVI) are path-dependent like OBV: their
+# level depends on where the loaded history starts, so strategies should use
+# their slope or crossings rather than an absolute threshold.
+
+
+def _money_flow_multiplier(high, low, close):
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    close = _as_float_array(close)
+    rng = high - low
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(rng > 0, ((close - low) - (high - close)) / np.where(rng > 0, rng, 1.0), 0.0)
+
+
+def ad_line(high, low, close, volume):
+    """Accumulation/distribution line (Chaikin)."""
+    return np.cumsum(_money_flow_multiplier(high, low, close) * _as_float_array(volume))
+
+
+def chaikin_oscillator(high, low, close, volume, fast=3, slow=10):
+    line = ad_line(high, low, close, volume)
+    return ema(line, int(fast)) - ema(line, int(slow))
+
+
+def force_index(close, volume, window=13):
+    close = _as_float_array(close)
+    raw = np.r_[np.nan, np.diff(close)] * _as_float_array(volume)
+    return _ema_after_warmup(raw, int(window))
+
+
+def ease_of_movement(high, low, volume, window=14, volume_divisor=10000.0):
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    volume = _as_float_array(volume)
+    mid = (high + low) / 2.0
+    distance = mid - shift_array(mid, 1)
+    rng = high - low
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raw = np.where(
+            (rng > 0) & (volume > 0),
+            distance * rng / np.where(volume > 0, volume, 1.0) * float(volume_divisor),
+            0.0,
+        )
+    raw = np.where(np.isnan(distance), np.nan, raw)
+    return _on_tail(_rolling_mean, raw, int(window))
+
+
+def vpt(close, volume):
+    """Volume price trend: cumulative volume x percentage price change."""
+    close = _as_float_array(close)
+    out = _nan_array(len(close))
+    if len(close) < 2:
+        return out
+    prev = close[:-1]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        change = np.where(prev != 0, (close[1:] - prev) / np.where(prev != 0, prev, 1.0), 0.0)
+    out[1:] = np.cumsum(change * _as_float_array(volume)[1:])
+    return out
+
+
+def _volume_index(close, volume, on_lower_volume):
+    close = _as_float_array(close)
+    volume = _as_float_array(volume)
+    n = len(close)
+    out = _nan_array(n)
+    if n == 0:
+        return out
+    out[0] = 1000.0
+    for i in range(1, n):
+        moved = volume[i] < volume[i - 1] if on_lower_volume else volume[i] > volume[i - 1]
+        if moved and close[i - 1] != 0:
+            out[i] = out[i - 1] * (close[i] / close[i - 1])
+        else:
+            out[i] = out[i - 1]
+    return out
+
+
+def nvi(close, volume):
+    """Negative volume index: price changes counted only on falling volume."""
+    return _volume_index(close, volume, on_lower_volume=True)
+
+
+def pvi(close, volume):
+    """Positive volume index: price changes counted only on rising volume."""
+    return _volume_index(close, volume, on_lower_volume=False)
+
+
+def pvo(volume, fast=12, slow=26, signal=9):
+    """Percentage volume oscillator: PPO applied to volume."""
+    return ppo(volume, fast, slow, signal)
+
+
+def klinger_oscillator(high, low, close, volume, fast=34, slow=55, signal=13):
+    """Klinger volume oscillator (signed-volume form).
+
+    Volume is signed by the direction of the typical price, then the oscillator
+    is the difference of a fast and a slow EMA of it.
+    """
+    tp = (_as_float_array(high) + _as_float_array(low) + _as_float_array(close)) / 3.0
+    step = np.r_[np.nan, np.diff(tp)]
+    signed = np.where(step >= 0, 1.0, -1.0) * _as_float_array(volume)
+    signed = np.where(np.isnan(step), np.nan, signed)
+    line = _ema_after_warmup(signed, int(fast)) - _ema_after_warmup(signed, int(slow))
+    return line, _ema_after_warmup(line, int(signal))
+
+
+def relative_volume(volume, window=20):
+    """Volume relative to the mean of the previous ``window`` bars."""
+    volume = _as_float_array(volume)
+    n = len(volume)
+    out = _nan_array(n)
+    window = int(window)
+    for i in range(window, n):
+        avg = np.mean(volume[i - window : i])
+        out[i] = volume[i] / avg if avg > 0 else np.nan
+    return out
+
+
+# ---------------------------------------------------------------------------
+# IND-B6: price levels
+# ---------------------------------------------------------------------------
+
+
+def highest(series, window=20):
+    return _rolling_max(series, int(window))
+
+
+def lowest(series, window=20):
+    return _rolling_min(series, int(window))
+
+
+def midprice(high, low, window=14):
+    window = int(window)
+    return (_rolling_max(high, window) + _rolling_min(low, window)) / 2.0
+
+
+def pivot_fibonacci(high, low, close):
+    """Fibonacci pivots from the previous bar: PP +/- 0.382, 0.618, 1.0 x range."""
+    high = shift_array(high, 1)
+    low = shift_array(low, 1)
+    close = shift_array(close, 1)
+    pp = (high + low + close) / 3.0
+    rng = high - low
+    return (
+        pp,
+        pp + 0.382 * rng,
+        pp + 0.618 * rng,
+        pp + rng,
+        pp - 0.382 * rng,
+        pp - 0.618 * rng,
+        pp - rng,
+    )
+
+
+def pivot_woodie(high, low, close):
+    """Woodie pivots from the previous bar (close weighted double)."""
+    high = shift_array(high, 1)
+    low = shift_array(low, 1)
+    close = shift_array(close, 1)
+    pp = (high + low + 2.0 * close) / 4.0
+    rng = high - low
+    return pp, 2.0 * pp - low, pp + rng, 2.0 * pp - high, pp - rng
+
+
+def pivot_demark(open_, high, low, close):
+    """DeMark pivots from the previous bar; the weighting depends on its direction."""
+    o = shift_array(open_, 1)
+    h = shift_array(high, 1)
+    lo = shift_array(low, 1)
+    c = shift_array(close, 1)
+    x = np.where(c < o, h + 2.0 * lo + c, np.where(c > o, 2.0 * h + lo + c, h + lo + 2.0 * c))
+    return x / 4.0, x / 2.0 - lo, x / 2.0 - h
+
+
 # aliases used by the rest of the codebase
 bb = bollinger_bands
 stochastic_oscillator = stochastic
@@ -1877,6 +2055,26 @@ def _warmup_chaikin_volatility(params: Dict[str, Any]) -> int:
 
 def _warmup_mass_index(params: Dict[str, Any]) -> int:
     return 2 * _int_param(params, "ema_window", 9) + _int_param(params, "sum_window", 25)
+
+
+def _validate_fast_slow_volume(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return _order_issue(params, ("fast", "slow"), (3, 10), "The Chaikin oscillator")
+
+
+def _validate_klinger(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return _order_issue(params, ("fast", "slow"), (34, 55), "The Klinger oscillator")
+
+
+def _warmup_chaikin_oscillator(params: Dict[str, Any]) -> int:
+    return 3 * _int_param(params, "slow", 10)
+
+
+def _warmup_klinger(params: Dict[str, Any]) -> int:
+    return 1 + 3 * (_int_param(params, "slow", 55) + _int_param(params, "signal", 13))
+
+
+def _level_ports(names: Sequence[str], what: str) -> Tuple[Port, ...]:
+    return tuple(Port(n, _PRICE, description=f"{what} {n.upper()}.") for n in names)
 
 
 # --- the specs -------------------------------------------------------------
@@ -3082,6 +3280,211 @@ INDICATOR_SPECS: Tuple[IndicatorSpec, ...] = (
         params=(_window_param(20, maximum=1000), _periods_per_year_param()),
         warmup_fn=_warmup_window(20),
         description="Volatility estimator using open, high, low and close.",
+    ),
+    # --- IND-B5: volume ----------------------------------------------------
+    IndicatorSpec(
+        block_id="ad_line",
+        display_name="Accumulation/Distribution Line",
+        runtime_ref=f"{MODULE_REF}.ad_line",
+        inputs=_hlc_inputs() + (_volume_port(),),
+        outputs=_value_output("Cumulative close-location-weighted volume."),
+        params=(),
+        warmup_fn=_warmup_constant(1),
+        description="Running total of volume weighted by where each bar closed in its range.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="chaikin_oscillator",
+        display_name="Chaikin Oscillator",
+        runtime_ref=f"{MODULE_REF}.chaikin_oscillator",
+        inputs=_hlc_inputs() + (_volume_port(),),
+        outputs=_value_output("Fast EMA minus slow EMA of the A/D line."),
+        params=(
+            _window_param(3, key="fast", label="Fast period", maximum=100),
+            _window_param(10, key="slow", label="Slow period", maximum=200),
+        ),
+        warmup_fn=_warmup_chaikin_oscillator,
+        validate=_validate_fast_slow_volume,
+        description="Momentum of accumulation/distribution.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="force_index",
+        display_name="Force Index",
+        runtime_ref=f"{MODULE_REF}.force_index",
+        inputs=(Port("close", _PRICE, description="Close price series."), _volume_port()),
+        outputs=_value_output("EMA of price change times volume."),
+        params=(_window_param(13, minimum=1, maximum=500),),
+        warmup_fn=_warmup_window(13, factor=3, extra=1),
+        description="Strength behind a move: price change weighted by volume.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="ease_of_movement",
+        display_name="Ease of Movement",
+        runtime_ref=f"{MODULE_REF}.ease_of_movement",
+        inputs=_hl_inputs() + (_volume_port(),),
+        outputs=_value_output("SMA of midpoint move per unit of volume-per-range."),
+        params=(
+            _window_param(14, maximum=500),
+            ParamSpec(
+                key="volume_divisor",
+                label="Volume divisor",
+                type=_NUM,
+                required=True,
+                default=10000.0,
+                min=1.0,
+                max=1e12,
+                step=1.0,
+                example=10000.0,
+                help="Scales the result; only the size of the numbers changes.",
+            ),
+        ),
+        warmup_fn=_warmup_window(14, extra=1),
+        description="How easily price moves: large moves on light volume score high.",
+    ),
+    IndicatorSpec(
+        block_id="vpt",
+        display_name="Volume Price Trend",
+        runtime_ref=f"{MODULE_REF}.vpt",
+        inputs=(Port("close", _PRICE, description="Close price series."), _volume_port()),
+        outputs=_value_output("Cumulative volume x percentage price change."),
+        params=(),
+        warmup_fn=_warmup_constant(2),
+        description="Like OBV, but each bar adds volume in proportion to its % change.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="nvi",
+        display_name="Negative Volume Index",
+        runtime_ref=f"{MODULE_REF}.nvi",
+        inputs=(Port("close", _PRICE, description="Close price series."), _volume_port()),
+        outputs=_value_output("Index (base 1000) that moves only on falling volume."),
+        params=(),
+        warmup_fn=_warmup_constant(1),
+        description="Tracks price on quiet days, where informed money is said to act.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="pvi",
+        display_name="Positive Volume Index",
+        runtime_ref=f"{MODULE_REF}.pvi",
+        inputs=(Port("close", _PRICE, description="Close price series."), _volume_port()),
+        outputs=_value_output("Index (base 1000) that moves only on rising volume."),
+        params=(),
+        warmup_fn=_warmup_constant(1),
+        description="Tracks price on busy days, where the crowd is said to act.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="pvo",
+        display_name="Percentage Volume Oscillator",
+        runtime_ref=f"{MODULE_REF}.pvo",
+        inputs=(_volume_port(),),
+        outputs=(
+            Port("pvo", _SCALAR, description="Fast minus slow volume EMA, in % of slow."),
+            Port("signal", _SCALAR, description="EMA of the PVO line."),
+            Port("histogram", _SCALAR, description="PVO line minus signal line."),
+        ),
+        params=(
+            _window_param(12, key="fast", label="Fast period", maximum=500),
+            _window_param(26, key="slow", label="Slow period", maximum=500),
+            _window_param(9, key="signal", label="Signal period", minimum=1, maximum=500),
+        ),
+        warmup_fn=_warmup_ppo,
+        validate=_validate_fast_slow,
+        description="Whether volume is expanding or contracting.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="klinger_oscillator",
+        display_name="Klinger Oscillator",
+        runtime_ref=f"{MODULE_REF}.klinger_oscillator",
+        inputs=_hlc_inputs() + (_volume_port(),),
+        outputs=(
+            Port("kvo", _SCALAR, description="Fast minus slow EMA of signed volume."),
+            Port("signal", _SCALAR, description="EMA of the KVO line."),
+        ),
+        params=(
+            _window_param(34, key="fast", label="Fast period", maximum=500),
+            _window_param(55, key="slow", label="Slow period", maximum=500),
+            _window_param(13, key="signal", label="Signal period", minimum=1, maximum=200),
+        ),
+        warmup_fn=_warmup_klinger,
+        validate=_validate_klinger,
+        description="Volume flow signed by the direction of the typical price.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="relative_volume",
+        display_name="Relative Volume",
+        runtime_ref=f"{MODULE_REF}.relative_volume",
+        inputs=(_volume_port(),),
+        outputs=_value_output("Volume divided by the average of the previous N bars."),
+        params=(_window_param(20, maximum=1000),),
+        warmup_fn=_warmup_window(20, extra=1),
+        description="Volume spikes: 2.0 means twice the recent average.",
+    ),
+    # --- IND-B6: price levels ---------------------------------------------
+    IndicatorSpec(
+        block_id="highest",
+        display_name="Highest Value",
+        runtime_ref=f"{MODULE_REF}.highest",
+        inputs=_series_input("Series to scan (choose High as the source for the highest high)."),
+        outputs=_value_output("Highest value over the window, including this bar.", _PRICE),
+        params=(_window_param(20, minimum=1, maximum=5000), _source_param()),
+        warmup_fn=_warmup_window(20),
+        description="Rolling maximum; use with a 1-bar delay for breakout rules.",
+    ),
+    IndicatorSpec(
+        block_id="lowest",
+        display_name="Lowest Value",
+        runtime_ref=f"{MODULE_REF}.lowest",
+        inputs=_series_input("Series to scan (choose Low as the source for the lowest low)."),
+        outputs=_value_output("Lowest value over the window, including this bar.", _PRICE),
+        params=(_window_param(20, minimum=1, maximum=5000), _source_param()),
+        warmup_fn=_warmup_window(20),
+        description="Rolling minimum; use with a 1-bar delay for breakdown rules.",
+    ),
+    IndicatorSpec(
+        block_id="midprice",
+        display_name="Midprice",
+        runtime_ref=f"{MODULE_REF}.midprice",
+        inputs=_hl_inputs(),
+        outputs=_value_output("Midpoint of the highest high and lowest low.", _PRICE),
+        params=(_window_param(14, minimum=1, maximum=5000),),
+        warmup_fn=_warmup_window(14),
+        description="Centre of the recent trading range.",
+    ),
+    IndicatorSpec(
+        block_id="pivot_fibonacci",
+        display_name="Fibonacci Pivot Points",
+        runtime_ref=f"{MODULE_REF}.pivot_fibonacci",
+        inputs=_hlc_inputs(),
+        outputs=_level_ports(("pp", "r1", "r2", "r3", "s1", "s2", "s3"), "Fibonacci pivot"),
+        params=(),
+        warmup_fn=_warmup_constant(2),
+        description="Pivot point with Fibonacci-spaced levels from the previous bar.",
+    ),
+    IndicatorSpec(
+        block_id="pivot_woodie",
+        display_name="Woodie Pivot Points",
+        runtime_ref=f"{MODULE_REF}.pivot_woodie",
+        inputs=_hlc_inputs(),
+        outputs=_level_ports(("pp", "r1", "r2", "s1", "s2"), "Woodie pivot"),
+        params=(),
+        warmup_fn=_warmup_constant(2),
+        description="Pivot levels that weight the previous close double.",
+    ),
+    IndicatorSpec(
+        block_id="pivot_demark",
+        display_name="DeMark Pivot Points",
+        runtime_ref=f"{MODULE_REF}.pivot_demark",
+        inputs=(Port("open", _PRICE, description="Open price series."),) + _hlc_inputs(),
+        outputs=_level_ports(("pp", "r1", "s1"), "DeMark pivot"),
+        params=(),
+        warmup_fn=_warmup_constant(2),
+        description="One support and one resistance, weighted by the previous bar's direction.",
     ),
 )
 
