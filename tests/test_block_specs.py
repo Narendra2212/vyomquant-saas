@@ -59,6 +59,8 @@ DESIGN_LOGIC_IDS = [
     "and", "or", "not",
     "gt", "lt", "gte", "lte", "eq", "neq",
     "cross_above", "cross_below", "between", "if_then_else", "to_signal",
+    # STATE-01: stateful conditions
+    "bars_since", "latch", "cooldown", "true_for", "count_true", "rising", "falling",
 ]
 
 # design.md -> Action blocks

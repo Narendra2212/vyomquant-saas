@@ -1,6 +1,127 @@
 {
-  "api_call_count": 6,
+  "api_call_count": 9,
   "api_calls": [
+    {
+      "handler_count": 1,
+      "handlers": [
+        {
+          "decorators": [
+            "router.delete('/{indicator_id}')",
+            "limiter.limit('30/minute')"
+          ],
+          "handler": "delete_custom_indicator",
+          "module": "backend_app.routers.custom_indicators",
+          "parameters": {
+            "indicator_id": {
+              "annotation": "UUID"
+            },
+            "request": {
+              "annotation": "Request"
+            },
+            "supabase": {
+              "annotation": "Any",
+              "depends_on": "get_request_supabase"
+            },
+            "user": {
+              "annotation": "dict",
+              "depends_on": "get_current_user"
+            }
+          },
+          "raises": [],
+          "returns": [
+            {
+              "deleted": "bool",
+              "id": "str"
+            }
+          ],
+          "route_path": "/api/custom-indicators/{indicator_id}"
+        }
+      ],
+      "method": "DELETE",
+      "path": "/api/custom-indicators/{expr}",
+      "path_template": "/api/custom-indicators/{expr}",
+      "resolved": true,
+      "via": "api.customIndicators.remove"
+    },
+    {
+      "handler_count": 1,
+      "handlers": [
+        {
+          "decorators": [
+            "router.get('')",
+            "limiter.limit('60/minute')"
+          ],
+          "handler": "list_custom_indicators",
+          "module": "backend_app.routers.custom_indicators",
+          "parameters": {
+            "request": {
+              "annotation": "Request"
+            },
+            "supabase": {
+              "annotation": "Any",
+              "depends_on": "get_request_supabase"
+            },
+            "user": {
+              "annotation": "dict",
+              "depends_on": "get_current_user"
+            }
+          },
+          "raises": [],
+          "returns": [
+            {
+              "items": "computed",
+              "usage": "computed"
+            }
+          ],
+          "route_path": "/api/custom-indicators"
+        }
+      ],
+      "method": "GET",
+      "path": "/api/custom-indicators",
+      "path_template": "/api/custom-indicators",
+      "resolved": true,
+      "via": "api.customIndicators.list"
+    },
+    {
+      "handler_count": 1,
+      "handlers": [
+        {
+          "decorators": [
+            "router.post('', status_code=status.HTTP_201_CREATED)",
+            "limiter.limit('20/minute')"
+          ],
+          "handler": "create_custom_indicator",
+          "module": "backend_app.routers.custom_indicators",
+          "parameters": {
+            "body": {
+              "annotation": "CustomIndicatorCreate"
+            },
+            "request": {
+              "annotation": "Request"
+            },
+            "supabase": {
+              "annotation": "Any",
+              "depends_on": "get_request_supabase"
+            },
+            "user": {
+              "annotation": "dict",
+              "depends_on": "get_current_user"
+            }
+          },
+          "raises": [],
+          "returns": [
+            "computed"
+          ],
+          "route_path": "/api/custom-indicators",
+          "status_code": 201
+        }
+      ],
+      "method": "POST",
+      "path": "/api/custom-indicators",
+      "path_template": "/api/custom-indicators",
+      "resolved": true,
+      "via": "api.customIndicators.create"
+    },
     {
       "handler_count": 2,
       "handlers": [
@@ -517,6 +638,7 @@
   "capture": "surface_strategy_builder",
   "requirement": "25.4",
   "source_files": [
+    "components/builder/CustomIndicators.jsx",
     "pages/StrategyBuilder.jsx"
   ],
   "supabase_auth_calls": [],

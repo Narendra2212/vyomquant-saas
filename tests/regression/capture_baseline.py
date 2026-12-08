@@ -2217,7 +2217,7 @@ _SURFACES: Dict[str, List[str]] = {
     "sign_up": ["pages/AuthPage.jsx", "pages/Wizard.jsx"],
     "sign_in": ["pages/AuthPage.jsx"],
     "dashboard": ["pages/Dashboard.jsx"],
-    "strategy_builder": ["pages/StrategyBuilder.jsx"],
+    "strategy_builder": ["pages/StrategyBuilder.jsx", "components/builder/CustomIndicators.jsx"],
     # MKT-04: the strategy page's Marketplace tab is its own component now; its calls are still
     # this surface's.
     "strategies": [

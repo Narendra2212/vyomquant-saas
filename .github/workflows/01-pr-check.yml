@@ -802,6 +802,7 @@ jobs:
                  tests/test_pay_auto01_dispatcher_postgres.py \
                  tests/test_pay_auto01_postgres.py \
                  tests/test_pay_auto01_router_postgres.py \
+                 tests/test_ci01_custom_indicators_postgres.py \
                  tests/test_ref01_payout_atomic_postgres.py \
                  tests/test_ref_ccy01_multicurrency_referral_ledger_postgres.py \
                  tests/test_adv01_function_search_path_is_pinned_postgres.py \

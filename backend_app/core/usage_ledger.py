@@ -147,6 +147,13 @@ class CountSpec:
 #: ``strategy_deployments`` (written by the strategy-operations and marketplace deploy paths) —
 #: and a limit that only saw one of them would be trivially bypassable through the other.
 _COUNT_SPECS: Dict[str, Tuple[CountSpec, ...]] = {
+    Resource.CUSTOM_INDICATORS.value: (
+        CountSpec(
+            resource=Resource.CUSTOM_INDICATORS.value,
+            table="custom_indicators",
+            describes="custom indicators",
+        ),
+    ),
     Resource.STRATEGIES.value: (
         CountSpec(
             resource=Resource.STRATEGIES.value,
@@ -245,23 +252,14 @@ _COUNT_SPECS: Dict[str, Tuple[CountSpec, ...]] = {
 
 #: A counted resource with no persistence to count.
 #:
-#: ``custom_indicators`` is in the published plan table but this platform has no per-account
-#: custom-indicator store: indicators are a static code registry
-#: (``backend/indicators_backend.AVAILABLE_INDICATORS``) plus a JSONB configuration array on each
-#: strategy row. There is therefore no set of owned objects to count and no creation endpoint to
-#: gate. The limit is carried in the catalogue so it is auditable and so the API reports it, and
-#: this constant is what makes the absence explicit rather than silently reporting zero usage
-#: forever. :func:`count` refuses to invent a figure for it.
-UNCOUNTABLE_RESOURCES: Tuple[str, ...] = (Resource.CUSTOM_INDICATORS.value,)
+#: Empty since CI-01 (migration 086): custom indicators, the last entry, are now rows in
+#: ``custom_indicators`` and are counted like any other owned object. The mechanism stays so
+#: a future limit without a store is declared rather than reported as a fabricated zero.
+UNCOUNTABLE_RESOURCES: Tuple[str, ...] = ()
 
 #: Why each uncountable resource cannot be counted. Surfaced to the API so a client renders the
 #: reason rather than a fabricated ``0 / 3``.
-UNCOUNTABLE_REASONS: Dict[str, str] = {
-    Resource.CUSTOM_INDICATORS.value: (
-        "Custom indicators are not stored as per-account objects in this platform, so there is "
-        "no count to report."
-    ),
-}
+UNCOUNTABLE_REASONS: Dict[str, str] = {}
 
 
 async def _count_one(spec: CountSpec, user_id: str, supabase: Any, parent_id: Optional[str]) -> set:

@@ -979,6 +979,111 @@ def logic_to_signal(
 
 
 # ---------------------------------------------------------------------------
+# STATE-01: stateful condition kernels
+# ---------------------------------------------------------------------------
+#
+# Each reads only the current and earlier bars. An undefined input bar is false,
+# as everywhere else in LOGIC, so a warmup region can never start a state.
+
+
+def _bars_param(bars: Any, node_id: Optional[str], minimum: int = 1) -> int:
+    value = int(bars)
+    if value < minimum:
+        raise ValueError(f"bars must be at least {minimum}; got {bars!r} at node '{node_id}'")
+    return value
+
+
+def logic_bars_since(condition: Any, node_id: Optional[str] = None) -> np.ndarray:
+    """Bars since the condition was last true (0 on a true bar; NaN before the first)."""
+    mask = _as_bool_array(condition)
+    out = np.full(mask.shape[0], np.nan, dtype=np.float64)
+    last = -1
+    for i, hit in enumerate(mask):
+        if hit:
+            last = i
+        if last >= 0:
+            out[i] = float(i - last)
+    return out
+
+
+def logic_latch(set: Any, reset: Any, node_id: Optional[str] = None) -> np.ndarray:  # noqa: A002
+    """True from a ``set`` bar until a ``reset`` bar; a reset on the same bar wins.
+
+    The parameter is named ``set`` (shadowing the builtin inside this function only)
+    because operands are bound by declared port name.
+    """
+    on, off = _align_bool((set, reset), node_id)
+    out = np.zeros(on.shape[0], dtype=bool)
+    state = False
+    for i in range(on.shape[0]):
+        if off[i]:
+            state = False
+        elif on[i]:
+            state = True
+        out[i] = state
+    return out
+
+
+def logic_cooldown(condition: Any, bars: int = 5, node_id: Optional[str] = None) -> np.ndarray:
+    """Pass a true bar only if no bar passed within the previous ``bars`` bars."""
+    mask = _as_bool_array(condition)
+    gap = _bars_param(bars, node_id)
+    out = np.zeros(mask.shape[0], dtype=bool)
+    last = -(10**12)
+    for i, hit in enumerate(mask):
+        if hit and i - last > gap:
+            out[i] = True
+            last = i
+    return out
+
+
+def logic_true_for(condition: Any, bars: int = 3, node_id: Optional[str] = None) -> np.ndarray:
+    """True once the condition has held on ``bars`` consecutive bars, and while it holds."""
+    mask = _as_bool_array(condition)
+    need = _bars_param(bars, node_id)
+    out = np.zeros(mask.shape[0], dtype=bool)
+    run = 0
+    for i, hit in enumerate(mask):
+        run = run + 1 if hit else 0
+        out[i] = run >= need
+    return out
+
+
+def logic_count_true(condition: Any, bars: int = 10, node_id: Optional[str] = None) -> np.ndarray:
+    """How many of the last ``bars`` bars (this one included) were true; NaN until full."""
+    mask = _as_bool_array(condition).astype(np.float64)
+    window = _bars_param(bars, node_id)
+    out = np.full(mask.shape[0], np.nan, dtype=np.float64)
+    if mask.shape[0] >= window:
+        csum = np.cumsum(np.r_[0.0, mask])
+        out[window - 1 :] = csum[window:] - csum[:-window]
+    return out
+
+
+def _monotone(series: Any, bars: Any, node_id: Optional[str], rising: bool) -> np.ndarray:
+    (a,) = _align((series,), node_id)
+    need = _bars_param(bars, node_id)
+    out = np.zeros(a.shape[0], dtype=bool)
+    run = 0
+    for i in range(1, a.shape[0]):
+        prev, cur = a[i - 1], a[i]
+        moved = (cur > prev) if rising else (cur < prev)
+        run = run + 1 if (not (np.isnan(prev) or np.isnan(cur)) and moved) else 0
+        out[i] = run >= need
+    return out
+
+
+def logic_rising(series: Any, bars: int = 3, node_id: Optional[str] = None) -> np.ndarray:
+    """True when the series has risen on each of the last ``bars`` bars."""
+    return _monotone(series, bars, node_id, rising=True)
+
+
+def logic_falling(series: Any, bars: int = 3, node_id: Optional[str] = None) -> np.ndarray:
+    """True when the series has fallen on each of the last ``bars`` bars."""
+    return _monotone(series, bars, node_id, rising=False)
+
+
+# ---------------------------------------------------------------------------
 # DATA kernel
 # ---------------------------------------------------------------------------
 
@@ -1452,6 +1557,26 @@ def _comparator_spec(
     )
 
 
+def _state_bars_param(default: int, help_text: str) -> ParamSpec:
+    return ParamSpec(
+        key="bars",
+        label="Bars",
+        type=ParamType.INTEGER,
+        required=True,
+        default=default,
+        min=1,
+        max=5000,
+        step=1,
+        example=default,
+        help=help_text,
+        affects_warmup=True,
+    )
+
+
+def _warmup_state_bars(params: Mapping[str, Any]) -> int:
+    return int(params.get("bars") or 1)
+
+
 LOGIC_SPECS: Tuple[BlockSpec, ...] = (
     # -- boolean gates -----------------------------------------------------
     _logic_spec(
@@ -1589,6 +1714,86 @@ LOGIC_SPECS: Tuple[BlockSpec, ...] = (
         ),
         predecessors=_BOOLEAN_PRODUCERS,
         successors=(BlockCategory.ACTION,),
+    ),
+    # -- STATE-01: stateful conditions --------------------------------------
+    _logic_spec(
+        "bars_since",
+        "Bars since",
+        "How many bars ago the condition was last true: 0 on a true bar, undefined until it "
+        "has been true once. Compare it with a constant to wait N bars after an event.",
+        (_bool_in("condition", "Event to count from"),),
+        (_port("out", PortType.SCALAR_SERIES, description="Bars since the last true bar"),),
+        runtime="logic_bars_since",
+        predecessors=_BOOLEAN_PRODUCERS,
+        successors=_SERIES_CONSUMERS,
+    ),
+    _logic_spec(
+        "latch",
+        "Latch (set / reset)",
+        "Remembers a state: turns true on a set bar and stays true until a reset bar. A reset "
+        "on the same bar as a set wins, so the latch never opens and closes in one bar.",
+        (
+            _bool_in("set", "Condition that turns the state on"),
+            _bool_in("reset", "Condition that turns the state off"),
+        ),
+        _BOOL_OUT,
+        runtime="logic_latch",
+        predecessors=_BOOLEAN_PRODUCERS,
+    ),
+    _logic_spec(
+        "cooldown",
+        "Cooldown",
+        "Lets a true bar through only if nothing passed in the previous N bars, so one "
+        "event cannot fire a burst of entries.",
+        (_bool_in("condition", "Condition to throttle"),),
+        _BOOL_OUT,
+        runtime="logic_cooldown",
+        params=(_state_bars_param(5, "Quiet bars required after a pass."),),
+        predecessors=_BOOLEAN_PRODUCERS,
+    ),
+    _logic_spec(
+        "true_for",
+        "True for N bars",
+        "True once the condition has held on N consecutive bars, and for as long as it keeps "
+        "holding. Filters out one-bar blips.",
+        (_bool_in("condition", "Condition that must persist"),),
+        _BOOL_OUT,
+        runtime="logic_true_for",
+        params=(_state_bars_param(3, "Consecutive bars the condition must hold."),),
+        predecessors=_BOOLEAN_PRODUCERS,
+        warmup_fn=_warmup_state_bars,
+    ),
+    _logic_spec(
+        "count_true",
+        "Count true",
+        "How many of the last N bars (this one included) the condition was true on.",
+        (_bool_in("condition", "Condition to count"),),
+        (_port("out", PortType.SCALAR_SERIES, description="Number of true bars in the window"),),
+        runtime="logic_count_true",
+        params=(_state_bars_param(10, "Window length in bars."),),
+        predecessors=_BOOLEAN_PRODUCERS,
+        successors=_SERIES_CONSUMERS,
+        warmup_fn=_warmup_state_bars,
+    ),
+    _logic_spec(
+        "rising",
+        "Rising for N bars",
+        "True when the series rose on each of the last N bars.",
+        (_series_in("series", "Series to watch"),),
+        _BOOL_OUT,
+        runtime="logic_rising",
+        params=(_state_bars_param(3, "Consecutive rising bars required."),),
+        warmup_fn=_warmup_state_bars,
+    ),
+    _logic_spec(
+        "falling",
+        "Falling for N bars",
+        "True when the series fell on each of the last N bars.",
+        (_series_in("series", "Series to watch"),),
+        _BOOL_OUT,
+        runtime="logic_falling",
+        params=(_state_bars_param(3, "Consecutive falling bars required."),),
+        warmup_fn=_warmup_state_bars,
     ),
 )
 
