@@ -1006,9 +1006,13 @@ def logic_bars_since(condition: Any, node_id: Optional[str] = None) -> np.ndarra
     return out
 
 
-def logic_latch(set_: Any, reset: Any, node_id: Optional[str] = None) -> np.ndarray:
-    """True from a ``set`` bar until a ``reset`` bar; a reset on the same bar wins."""
-    on, off = _align_bool((set_, reset), node_id)
+def logic_latch(set: Any, reset: Any, node_id: Optional[str] = None) -> np.ndarray:  # noqa: A002
+    """True from a ``set`` bar until a ``reset`` bar; a reset on the same bar wins.
+
+    The parameter is named ``set`` (shadowing the builtin inside this function only)
+    because operands are bound by declared port name.
+    """
+    on, off = _align_bool((set, reset), node_id)
     out = np.zeros(on.shape[0], dtype=bool)
     state = False
     for i in range(on.shape[0]):
