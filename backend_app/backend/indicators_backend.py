@@ -1522,6 +1522,81 @@ def three_black_crows(open_, close):
     return _three_in_a_row(open_, close, bullish=False)
 
 
+# ---------------------------------------------------------------------------
+# IND-B8: statistics
+# ---------------------------------------------------------------------------
+
+
+def percent_rank(series, window=100):
+    """Share (0..100) of the previous ``window`` values below the current one."""
+    a = _as_float_array(series)
+    n = len(a)
+    out = _nan_array(n)
+    window = int(window)
+    for i in range(window, n):
+        past = a[i - window : i]
+        if np.isnan(past).any() or np.isnan(a[i]):
+            continue
+        out[i] = 100.0 * np.sum(past < a[i]) / window
+    return out
+
+
+def _rolling_moment(a, window, fn):
+    a = _as_float_array(a)
+    n = len(a)
+    out = _nan_array(n)
+    for i in range(window - 1, n):
+        seg = a[i - window + 1 : i + 1]
+        if np.isnan(seg).any():
+            continue
+        sd = seg.std()
+        out[i] = fn(seg - seg.mean(), sd) if sd > 0 else 0.0
+    return out
+
+
+def rolling_skew(series, window=30):
+    """Population skewness of the window (0 for a symmetric window)."""
+    return _rolling_moment(series, int(window), lambda d, sd: np.mean(d**3) / sd**3)
+
+
+def rolling_kurtosis(series, window=30):
+    """Excess kurtosis of the window (0 for a normal distribution)."""
+    return _rolling_moment(series, int(window), lambda d, sd: np.mean(d**4) / sd**4 - 3.0)
+
+
+def r_squared(series, window=20):
+    """R-squared of a rolling least-squares line: 1 = a perfectly straight trend."""
+    a = _as_float_array(series)
+    n = len(a)
+    out = _nan_array(n)
+    window = int(window)
+    x = np.arange(window, dtype=np.float64)
+    xc = x - x.mean()
+    for i in range(window - 1, n):
+        y = a[i - window + 1 : i + 1]
+        yc = y - y.mean()
+        syy = np.sum(yc**2)
+        out[i] = (np.sum(xc * yc) ** 2) / (np.sum(xc**2) * syy) if syy > 0 else 0.0
+    return out
+
+
+def correlation(series, other, window=20):
+    """Rolling Pearson correlation of two series (-1..1)."""
+    a = _as_float_array(series)
+    b = _as_float_array(other)
+    n = len(a)
+    out = _nan_array(n)
+    window = int(window)
+    for i in range(window - 1, n):
+        x = a[i - window + 1 : i + 1]
+        y = b[i - window + 1 : i + 1]
+        xc = x - x.mean()
+        yc = y - y.mean()
+        denom = np.sqrt(np.sum(xc**2) * np.sum(yc**2))
+        out[i] = np.sum(xc * yc) / denom if denom > 0 else 0.0
+    return out
+
+
 # aliases used by the rest of the codebase
 bb = bollinger_bands
 stochastic_oscillator = stochastic
@@ -3696,6 +3771,66 @@ INDICATOR_SPECS: Tuple[IndicatorSpec, ...] = (
                   "Three rising up bars, each opening inside the previous body."),
     _pattern_spec("three_black_crows", "Three Black Crows", _oc_inputs(), 3,
                   "Three falling down bars, each opening inside the previous body."),
+    # --- IND-B8: statistics -------------------------------------------------
+    IndicatorSpec(
+        block_id="percent_rank",
+        display_name="Percent Rank",
+        runtime_ref=f"{MODULE_REF}.percent_rank",
+        inputs=(Port("series", _SCALAR, description="Series to rank."),),
+        outputs=_value_output("Percent of the previous N values below this one, 0..100."),
+        params=(_window_param(100, maximum=5000),),
+        warmup_fn=_warmup_window(100, extra=1),
+        description="How extreme the current value is relative to its recent history.",
+    ),
+    IndicatorSpec(
+        block_id="rolling_skew",
+        display_name="Rolling Skewness",
+        runtime_ref=f"{MODULE_REF}.rolling_skew",
+        inputs=(Port("series", _SCALAR, description="Series to measure (returns work best)."),),
+        outputs=_value_output("Skewness of the window."),
+        params=(_window_param(30, minimum=3, maximum=5000),),
+        warmup_fn=_warmup_window(30),
+        description="Asymmetry of recent values: positive means a longer upside tail.",
+    ),
+    IndicatorSpec(
+        block_id="rolling_kurtosis",
+        display_name="Rolling Kurtosis",
+        runtime_ref=f"{MODULE_REF}.rolling_kurtosis",
+        inputs=(Port("series", _SCALAR, description="Series to measure (returns work best)."),),
+        outputs=_value_output("Excess kurtosis of the window."),
+        params=(_window_param(30, minimum=4, maximum=5000),),
+        warmup_fn=_warmup_window(30),
+        description="Fat tails in recent values: above 0 means more extreme moves than normal.",
+    ),
+    IndicatorSpec(
+        block_id="r_squared",
+        display_name="R-Squared",
+        runtime_ref=f"{MODULE_REF}.r_squared",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Fit of a straight line to the window, 0..1."),
+        params=(_window_param(20, minimum=3, maximum=5000), _source_param()),
+        warmup_fn=_warmup_window(20),
+        description="Trend quality: near 1 is a clean trend, near 0 is noise.",
+    ),
+    IndicatorSpec(
+        block_id="correlation",
+        display_name="Correlation",
+        runtime_ref=f"{MODULE_REF}.correlation",
+        # Port names fall back to market-data columns when left unwired, so an
+        # unconnected block measures the close against volume.
+        inputs=(
+            Port("series", _PRICE, description="First series (the close when unwired)."),
+            Port(
+                "volume",
+                _SCALAR,
+                description="Second series (volume when unwired; wire any series here).",
+            ),
+        ),
+        outputs=_value_output("Rolling Pearson correlation, -1..1."),
+        params=(_window_param(20, minimum=3, maximum=5000),),
+        warmup_fn=_warmup_window(20),
+        description="How closely two series move together, e.g. price and volume.",
+    ),
 )
 
 

@@ -69,6 +69,9 @@ ADDED_IND_B7 = [
     "three_white_soldiers", "three_black_crows",
 ]
 
+# IND-B8: statistics.
+ADDED_IND_B8 = ["percent_rank", "rolling_skew", "rolling_kurtosis", "r_squared", "correlation"]
+
 # Every indicator the task requires to expose one port per output.
 EXPECTED_OUTPUT_PORTS = {
     "macd": ("macd", "signal", "histogram"),
@@ -131,7 +134,7 @@ def test_available_indicators_is_derived_from_specs():
 def test_available_indicators_keeps_every_previously_listed_indicator():
     missing = [name for name in PREVIOUSLY_LISTED if name not in ib.AVAILABLE_INDICATORS]
     assert missing == []
-    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2 + ADDED_IND_B3_B4 + ADDED_IND_B5_B6 + ADDED_IND_B7
+    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2 + ADDED_IND_B3_B4 + ADDED_IND_B5_B6 + ADDED_IND_B7 + ADDED_IND_B8
 
 
 @pytest.mark.parametrize("block_id", ["wma", "hma"])
