@@ -260,7 +260,7 @@
   "load_reason": "compiled_plan_hash_match",
   "reused_from_row": true,
   "schema_version": 2,
-  "sha256": "3fa85bbba345558e44f3b5568115b19139ff4b269de39f3f6634e3e5a2e4beb2",
+  "sha256": "4ecbb4a2594baaad15bcb2d870eabe515d21ee538a4f8e7dbe6ea3e68e586cd0",
   "warmup_bars": 60
  },
  "safety": {

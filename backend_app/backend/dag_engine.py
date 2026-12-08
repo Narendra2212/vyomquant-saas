@@ -1533,17 +1533,12 @@ ACTION_RISK_PORTS: Tuple[str, ...] = ("stop_loss_pct", "take_profit_pct", "size_
 MAX_DYNAMIC_TAKE_PROFIT_PCT = 10.0
 
 
-def _usable_fraction(value: Any) -> Optional[float]:
-    """``value`` as a positive finite float, or ``None`` for "use the configured number"."""
-    if value is None or isinstance(value, (bool, np.bool_)):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not np.isfinite(number) or number <= 0:
-        return None
-    return number
+# The quantity cap lives in a stdlib-only module so the paper package can use it without
+# importing this one; re-exported here so callers have one place to look.
+from backend_app.backend.dynamic_risk import (  # noqa: E402
+    cap_quantity_by_dynamic_size,
+    usable_fraction as _usable_fraction,
+)
 
 
 def clamp_dynamic_risk_value(port: str, value: Any, configured: Any) -> Optional[float]:
@@ -1570,45 +1565,6 @@ def clamp_dynamic_risk_value(port: str, value: Any, configured: Any) -> Optional
     if port == "take_profit_pct":
         return min(block, MAX_DYNAMIC_TAKE_PROFIT_PCT)
     return block if base is None else min(block, base)
-
-
-def cap_quantity_by_dynamic_size(
-    quantity: Any, dynamic_risk: Any, *, equity: Any, price: Any
-) -> Any:
-    """RISK-01 on the paper / live path: a ``size_pct`` block can only SHRINK an order.
-
-    ``quantity`` is what the action's own sizing rule produced (base units). When the
-    signal carries a usable ``size_pct`` and equity and price are known, the order is
-    capped at ``equity * size_pct / price``; otherwise ``quantity`` is returned untouched.
-    The cap never raises a quantity and never invents one: ``None`` stays ``None``.
-    """
-    if quantity is None or not isinstance(dynamic_risk, Mapping):
-        return quantity
-    fraction = _usable_fraction(dynamic_risk.get("size_pct"))
-    eq = _usable_fraction(equity)
-    px = _usable_fraction(price)
-    if fraction is None or eq is None or px is None:
-        return quantity
-    from decimal import ROUND_DOWN, Decimal
-
-    try:
-        current = Decimal(str(quantity))
-    except Exception:  # noqa: BLE001 - an unreadable quantity is left to the caller's checks
-        return quantity
-    cap = (Decimal(str(eq)) * Decimal(str(fraction)) / Decimal(str(px))).quantize(
-        Decimal("0.00000001"), rounding=ROUND_DOWN
-    )
-    if cap <= 0:
-        return None
-    if current <= cap:
-        return quantity
-    logger.info(
-        "RISK-01: size_pct=%s caps the order at %s (rule produced %s)",
-        fraction,
-        cap,
-        current,
-    )
-    return float(cap) if isinstance(quantity, float) else cap
 
 
 def resolve_dynamic_risk_arrays(

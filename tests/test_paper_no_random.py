@@ -202,8 +202,12 @@ FORBIDDEN_MODULE = "backend_app.backend.exchange_simulator"
 #: A new entry here is a decision, which is the point: the transitive half of "no ``random``
 #: under the paper package" cannot be settled by parsing this package alone, so the package's
 #: dependency list is pinned instead and every addition has to be argued for in review.
+#: ``backend_app.backend.dynamic_risk`` (RISK-01) imports only ``logging``, ``math``,
+#: ``decimal`` and ``typing``: it caps an order quantity with Decimal arithmetic and draws
+#: nothing.
 PERMITTED_FIRST_PARTY_IMPORTS: Set[str] = {
     "backend_app.api_ws.ws_manager",
+    "backend_app.backend.dynamic_risk",
     "backend_app.backend.paper_trading_service",
     "backend_app.backend.asset_universe",
     "backend_app.backend.market_data_contract",

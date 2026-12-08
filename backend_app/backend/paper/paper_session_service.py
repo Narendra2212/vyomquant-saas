@@ -4455,7 +4455,7 @@ async def step_session(
                     currency=session.get("currency") or "USD",
                     session_id=session_id,
                 )
-            from backend_app.backend.dag_engine import cap_quantity_by_dynamic_size
+            from backend_app.backend.dynamic_risk import cap_quantity_by_dynamic_size
 
             capped = cap_quantity_by_dynamic_size(
                 produced["quantity"],
