@@ -900,20 +900,16 @@ class TestUsagePeriod:
 class TestDeclaredGapsStayDeclared:
     """A limit with no source of truth must say so rather than report a fabricated zero."""
 
-    def test_custom_indicators_is_declared_uncountable(self):
-        """There is no per-account custom-indicator store, so there is no count to report.
+    def test_custom_indicators_are_counted_from_their_own_table(self):
+        """CI-01 gave custom indicators a per-account store (migration 086), so the limit is
+        now a real count of the caller's ``custom_indicators`` rows instead of a declared gap."""
+        from backend_app.core.usage_ledger import _COUNT_SPECS as COUNT_SPECS, UNCOUNTABLE_REASONS
 
-        The limit stays in the catalogue so it is auditable and so the API reports it, and
-        `usage_ledger.count` REFUSES to answer for it rather than returning 0 — which would render
-        as `0 / 3` and read as a measurement.
-        """
-        assert "custom_indicators" in UNCOUNTABLE_RESOURCES
-
-        from backend_app.core.usage_ledger import UNCOUNTABLE_REASONS, UsageReadFailed, count
-
-        assert "custom_indicators" in UNCOUNTABLE_REASONS
-        with pytest.raises(UsageReadFailed):
-            run(count("custom_indicators", "u1", MagicMock()))
+        assert "custom_indicators" not in UNCOUNTABLE_RESOURCES
+        assert "custom_indicators" not in UNCOUNTABLE_REASONS
+        (spec,) = COUNT_SPECS["custom_indicators"]
+        assert spec.table == "custom_indicators"
+        assert spec.user_column == "user_id"
 
     def test_strategy_versions_is_scoped_per_strategy_not_per_account(self):
         from backend_app.core.subscription_engine import PER_PARENT_RESOURCES

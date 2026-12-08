@@ -952,6 +952,105 @@
       "NEVER"
     ],
     [
+      "custom_indicators",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "definition",
+      "jsonb",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "description",
+      "text",
+      "",
+      "NO",
+      "''::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "name",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "node_count",
+      "integer",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "custom_indicators",
+      "version",
+      "integer",
+      "",
+      "NO",
+      "1",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "dag_tasks",
       "assigned_at",
       "timestamp with time zone",
@@ -15981,6 +16080,11 @@
       "FOREIGN KEY (library_id) REFERENCES library_strategies(id) ON DELETE SET NULL"
     ],
     [
+      "custom_indicators",
+      "custom_indicators_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
       "dag_tasks",
       "fk_dag_tasks_tenant_id",
       "FOREIGN KEY (tenant_id) REFERENCES profiles(id) ON DELETE CASCADE"
@@ -16668,6 +16772,11 @@
       false
     ],
     [
+      "custom_indicators_guard",
+      "",
+      false
+    ],
+    [
       "dearmor",
       "text",
       false
@@ -17303,6 +17412,21 @@
       "creator_analytics",
       "idx_creator_analytics_period",
       "CREATE INDEX idx_creator_analytics_period ON public.creator_analytics USING btree (period_start, period_end)"
+    ],
+    [
+      "custom_indicators",
+      "custom_indicators_pkey",
+      "CREATE UNIQUE INDEX custom_indicators_pkey ON public.custom_indicators USING btree (id)"
+    ],
+    [
+      "custom_indicators",
+      "idx_custom_indicators_user_updated",
+      "CREATE INDEX idx_custom_indicators_user_updated ON public.custom_indicators USING btree (user_id, updated_at DESC)"
+    ],
+    [
+      "custom_indicators",
+      "uq_custom_indicators_user_name",
+      "CREATE UNIQUE INDEX uq_custom_indicators_user_name ON public.custom_indicators USING btree (user_id, lower(btrim(name)))"
     ],
     [
       "dag_tasks",
@@ -19849,6 +19973,51 @@
       "true"
     ],
     [
+      "custom_indicators",
+      "custom_indicators_owner_delete",
+      "PERMISSIVE",
+      "authenticated",
+      "DELETE",
+      "(user_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "custom_indicators",
+      "custom_indicators_owner_insert",
+      "PERMISSIVE",
+      "authenticated",
+      "INSERT",
+      "",
+      "(user_id = ( SELECT auth.uid() AS uid))"
+    ],
+    [
+      "custom_indicators",
+      "custom_indicators_owner_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(user_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "custom_indicators",
+      "custom_indicators_owner_update",
+      "PERMISSIVE",
+      "authenticated",
+      "UPDATE",
+      "(user_id = ( SELECT auth.uid() AS uid))",
+      "(user_id = ( SELECT auth.uid() AS uid))"
+    ],
+    [
+      "custom_indicators",
+      "custom_indicators_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "dag_tasks",
       "dag_tasks_tenant_isolation_policy",
       "PERMISSIVE",
@@ -21660,6 +21829,11 @@
       "id"
     ],
     [
+      "custom_indicators",
+      "custom_indicators_pkey",
+      "id"
+    ],
+    [
       "dag_tasks",
       "dag_tasks_pkey",
       "task_id"
@@ -22498,6 +22672,61 @@
     ],
     [
       "creator_analytics",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "custom_indicators",
+      "authenticated",
+      "DELETE"
+    ],
+    [
+      "custom_indicators",
+      "authenticated",
+      "INSERT"
+    ],
+    [
+      "custom_indicators",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "custom_indicators",
+      "authenticated",
+      "UPDATE"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "custom_indicators",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "custom_indicators",
       "service_role",
       "UPDATE"
     ],
@@ -28124,6 +28353,11 @@
       "step1"
     ],
     [
+      "migrations/086_ci01_custom_indicators.sql",
+      "36cec3726f66022118532c85a193ae68ea7f93173ca50f129b4fe9ced5ca097d",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -28247,6 +28481,11 @@
     ],
     [
       "creator_analytics",
+      true,
+      false
+    ],
+    [
+      "custom_indicators",
       true,
       false
     ],
@@ -28797,6 +29036,10 @@
       "postgres"
     ],
     [
+      "custom_indicators",
+      "postgres"
+    ],
+    [
       "dag_tasks",
       "postgres"
     ],
@@ -29202,6 +29445,11 @@
       "creator_analytics",
       "trg_creator_analytics_updated_at",
       "update_creator_analytics_updated_at"
+    ],
+    [
+      "custom_indicators",
+      "trg_custom_indicators_guard",
+      "custom_indicators_guard"
     ],
     [
       "deployment_permissions",
@@ -29735,6 +29983,42 @@
       "valid_currency",
       "c",
       "CHECK ((currency = ANY (ARRAY['USD'::text, 'INR'::text])))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_definition_shape",
+      "c",
+      "CHECK (((jsonb_typeof(definition) = 'object'::text) AND (jsonb_typeof((definition -> 'nodes'::text)) = 'array'::text) AND (jsonb_typeof((definition -> 'edges'::text)) = 'array'::text)))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_definition_size",
+      "c",
+      "CHECK ((octet_length((definition)::text) <= 200000))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_description",
+      "c",
+      "CHECK ((char_length(description) <= 500))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_name",
+      "c",
+      "CHECK (((char_length(btrim(name)) >= 1) AND (char_length(btrim(name)) <= 60)))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_node_count",
+      "c",
+      "CHECK (((node_count >= 1) AND (node_count <= 40)))"
+    ],
+    [
+      "custom_indicators",
+      "chk_custom_indicator_version",
+      "c",
+      "CHECK ((version >= 1))"
     ],
     [
       "deployment_permissions",

@@ -26,6 +26,18 @@ import { ReactFlowProvider } from 'reactflow';
 
 const { mockClient } = vi.hoisted(() => ({ mockClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
+// CI-01: the palette's "My indicators" section reads its own endpoint. Stubbed so the
+// registry request counts below measure the registry alone.
+vi.mock('../../src/api/modules/customIndicators', () => {
+  const customIndicatorsApi = {
+    list: () => Promise.resolve({ items: [], usage: null }),
+    create: () => Promise.resolve({}),
+    update: () => Promise.resolve({}),
+    remove: () => Promise.resolve({}),
+  };
+  return { customIndicatorsApi, default: customIndicatorsApi };
+});
+
 vi.mock('../../src/apiClient', () => ({
   default: mockClient,
   get: (...args) => mockClient.get(...args),

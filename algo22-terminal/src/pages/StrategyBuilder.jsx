@@ -213,6 +213,8 @@ import { TimeframeSelector } from '../components/builder/TimeframeSelector';
 import { NodePreview } from '../components/builder/NodePreview';
 import { NodeTrace } from '../components/builder/NodeTrace';
 import { ModelPerformance } from '../components/builder/ModelPerformance';
+import { CustomIndicatorPalette, SaveAsCustomIndicator } from '../components/builder/CustomIndicators';
+import { instantiateDefinition, pendingInputs } from '../lib/customIndicators';
 import {
   initialPreviewState,
   previewAvailability,
@@ -1197,6 +1199,16 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
       </div>
       <div className="text-body" style={{ fontWeight: 900 }}>{data.label || data.block_id}</div>
       <div className="text-micro" style={{ color: token.content.muted }}>{data.block_id}</div>
+      {data.ui && data.ui.group && typeof data.ui.group.name === 'string' ? (
+        // CI-01: which saved custom indicator this block was inserted from. Presentation only.
+        <div
+          className="text-micro"
+          data-testid="node-custom-indicator"
+          style={{ color: token.brand.base, fontWeight: 600 }}
+        >
+          ◆ {data.ui.group.name}
+        </div>
+      ) : null}
 
       {/*
         ML-01. A trained model is not a deterministic indicator: its output was learned
@@ -2130,6 +2142,8 @@ function StrategyBuilderCanvas({
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [canvasNotice, setCanvasNotice] = useState(null);
+  // CI-01: bumped after a custom indicator is saved, so the palette re-reads the library.
+  const [customIndicatorRefresh, setCustomIndicatorRefresh] = useState(0);
   /*
     The two surfaces a refusal reaches (task 24.4a, §9.3).
 
@@ -2771,6 +2785,51 @@ function StrategyBuilderCanvas({
     pushState({ nodes: next, edges });
     setSelectedNodeId(newNode.id);
   }, [nodes, edges, mintNodeId, pushState, reviewMode]);
+
+  /**
+   * CI-01: paste a copy of a saved custom indicator's blocks to the right of the canvas.
+   * They are ordinary registry blocks from here on; `ui.group` only labels them.
+   */
+  const handleInsertCustomIndicator = useCallback((indicator) => {
+    if (reviewMode) return;
+    const taken = new Set(nodes.map((node) => node.id));
+    const mint = () => {
+      let candidate;
+      do {
+        nodeSeq.current += 1;
+        candidate = `n-${nodeSeq.current}`;
+      } while (taken.has(candidate));
+      taken.add(candidate);
+      return candidate;
+    };
+    const maxX = nodes.reduce((acc, node) => Math.max(acc, node.position?.x ?? 0), 0);
+    const minY = nodes.reduce((acc, node) => Math.min(acc, node.position?.y ?? 0), Infinity);
+    const origin = nodes.length === 0 ? { x: 80, y: 80 } : { x: maxX + 260, y: Number.isFinite(minY) ? minY : 80 };
+    let inserted;
+    try {
+      inserted = instantiateDefinition(indicator, {
+        mintNodeId: mint,
+        instanceId: `ci-${Date.now().toString(36)}`,
+        origin,
+      });
+    } catch (error) {
+      setCanvasNotice(`'${indicator.name}' could not be inserted: ${error.message}`);
+      return;
+    }
+    const nextNodes = [...nodes, ...inserted.nodes];
+    const nextEdges = [...edges, ...inserted.edges];
+    setNodes(nextNodes);
+    setEdges(nextEdges);
+    pushState({ nodes: nextNodes, edges: nextEdges });
+    const open = pendingInputs(indicator, inserted.idMap);
+    setCanvasNotice(
+      open.length === 0
+        ? `Inserted '${indicator.name}'.`
+        : `Inserted '${indicator.name}'. Connect its input${open.length === 1 ? '' : 's'}: ` +
+            `${open.map((input) => input.label).join(', ')}.`,
+    );
+    if (inserted.nodes.length > 0) setSelectedNodeId(inserted.nodes[inserted.nodes.length - 1].id);
+  }, [nodes, edges, pushState, reviewMode]);
 
   const handleDeleteNode = useCallback(() => {
     if (!selectedNodeId || reviewMode) return;
@@ -4029,6 +4088,18 @@ function StrategyBuilderCanvas({
         is friction that trains the dismiss-reflex the live-deploy dialog depends on
         not existing. `intent` is where the hue comes from; this takes no colour prop.
       */}
+      <SaveAsCustomIndicator
+        nodes={nodes}
+        edges={edges}
+        selectedNodeId={selectedNodeId}
+        disabled={reviewMode}
+        disabledReason={reviewModeRefusal('saving a custom indicator', reviewMinimumWidthPx) ?? undefined}
+        onSaved={(created) => {
+          setCustomIndicatorRefresh((n) => n + 1);
+          setCanvasNotice(`Saved '${created?.name ?? 'custom indicator'}' to My indicators.`);
+        }}
+      />
+
       <CommandButton
         intent="destructive"
         size="sm"
@@ -4695,6 +4766,14 @@ function StrategyBuilderCanvas({
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+              {registry.isReady ? (
+                <CustomIndicatorPalette
+                  reviewMode={reviewMode || deployedLock.locked}
+                  refreshKey={customIndicatorRefresh}
+                  onInsert={handleInsertCustomIndicator}
+                  searchQuery={searchQuery}
+                />
+              ) : null}
               {registry.isError ? (
                 <PaletteErrorPanel error={registry.error} onRetry={handleRetryRegistry} retrying={retryingRegistry} />
               ) : registry.isLoading && !registry.isReady ? (
