@@ -620,6 +620,413 @@ def pivot_camarilla(high, low, close):
     return pp, r1, r2, r3, r4, s1, s2, s3, s4
 
 
+# ---------------------------------------------------------------------------
+# IND-B1: moving-average family
+# ---------------------------------------------------------------------------
+#
+# Every kernel below reads only bars at or before the bar it writes, so none of
+# them can look ahead. Each returns NaN until it has enough defined history,
+# rather than a substituted number that a comparison would treat as real.
+
+
+def _rma(a, window):
+    """Wilder smoothing (alpha = 1/window), seeded with the first window's mean."""
+    a = _as_float_array(a)
+    n = len(a)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n < window:
+        return out
+    out[window - 1] = np.mean(a[:window])
+    alpha = 1.0 / window
+    for i in range(window, n):
+        out[i] = out[i - 1] + alpha * (a[i] - out[i - 1])
+    return out
+
+
+def rma(close, window=14):
+    return _rma(_as_float_array(close), int(window))
+
+
+def dema(close, window=20):
+    window = int(window)
+    e1 = ema(close, window)
+    e2 = _ema_after_warmup(e1, window)
+    return 2.0 * e1 - e2
+
+
+def tema(close, window=20):
+    window = int(window)
+    e1 = ema(close, window)
+    e2 = _ema_after_warmup(e1, window)
+    e3 = _ema_after_warmup(e2, window)
+    return 3.0 * e1 - 3.0 * e2 + e3
+
+
+def trima(close, window=20):
+    window = int(window)
+    first = (window + 1) // 2 + (window + 1) % 2
+    second = window // 2 + 1
+    inner = _rolling_mean(close, first)
+    out = _nan_array(len(inner))
+    defined = np.flatnonzero(~np.isnan(inner))
+    if defined.size == 0:
+        return out
+    start = int(defined[0])
+    out[start:] = _rolling_mean(inner[start:], second)
+    return out
+
+
+def kama(close, window=10, fast=2, slow=30):
+    """Kaufman adaptive moving average.
+
+    The efficiency ratio (net move / path length over ``window`` bars) scales
+    the smoothing constant between the ``fast`` and ``slow`` EMA constants.
+    """
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n <= window:
+        return out
+    fast_sc = 2.0 / (int(fast) + 1.0)
+    slow_sc = 2.0 / (int(slow) + 1.0)
+    out[window - 1] = close[window - 1]
+    abs_diff = np.abs(np.diff(close))
+    for i in range(window, n):
+        change = abs(close[i] - close[i - window])
+        volatility = float(np.sum(abs_diff[i - window : i]))
+        er = change / volatility if volatility > 0 else 0.0
+        sc = (er * (fast_sc - slow_sc) + slow_sc) ** 2
+        out[i] = out[i - 1] + sc * (close[i] - out[i - 1])
+    return out
+
+
+def zlema(close, window=20):
+    """Zero-lag EMA: an EMA of the price plus its own momentum over the lag."""
+    close = _as_float_array(close)
+    window = int(window)
+    lag = (window - 1) // 2
+    adjusted = close + (close - shift_array(close, lag))
+    return _ema_after_warmup(adjusted, window)
+
+
+def vwma(close, volume, window=20):
+    close = _as_float_array(close)
+    volume = _as_float_array(volume)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n < window:
+        return out
+    for i in range(window - 1, n):
+        v = volume[i - window + 1 : i + 1]
+        total = np.sum(v)
+        if total > 0:
+            out[i] = np.sum(close[i - window + 1 : i + 1] * v) / total
+    return out
+
+
+def alma(close, window=9, offset=0.85, sigma=6.0):
+    """Arnaud Legoux moving average: a Gaussian-weighted window."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n < window or float(sigma) <= 0:
+        return out
+    m = float(offset) * (window - 1)
+    s = window / float(sigma)
+    idx = np.arange(window, dtype=np.float64)
+    weights = np.exp(-((idx - m) ** 2) / (2.0 * s * s))
+    weights /= np.sum(weights)
+    for i in range(window - 1, n):
+        out[i] = np.sum(close[i - window + 1 : i + 1] * weights)
+    return out
+
+
+def t3(close, window=5, volume_factor=0.7):
+    """Tillson T3: six chained EMAs combined with volume-factor coefficients."""
+    window = int(window)
+    a = float(volume_factor)
+    e1 = ema(close, window)
+    e2 = _ema_after_warmup(e1, window)
+    e3 = _ema_after_warmup(e2, window)
+    e4 = _ema_after_warmup(e3, window)
+    e5 = _ema_after_warmup(e4, window)
+    e6 = _ema_after_warmup(e5, window)
+    c1 = -(a**3)
+    c2 = 3 * a**2 + 3 * a**3
+    c3 = -6 * a**2 - 3 * a - 3 * a**3
+    c4 = 1 + 3 * a + a**3 + 3 * a**2
+    return c1 * e6 + c2 * e5 + c3 * e4 + c4 * e3
+
+
+def mcginley(close, window=14):
+    """McGinley dynamic: a moving average whose speed tracks the price."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n < window:
+        return out
+    out[window - 1] = np.mean(close[:window])
+    for i in range(window, n):
+        prev = out[i - 1]
+        price = close[i]
+        if prev == 0 or not np.isfinite(prev) or not np.isfinite(price):
+            out[i] = prev
+            continue
+        denom = window * (price / prev) ** 4
+        out[i] = prev + (price - prev) / denom if denom > 0 else prev
+    return out
+
+
+def lsma(close, window=25):
+    """Least-squares moving average: the end point of a rolling linear fit."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 2 or n < window:
+        return out
+    x = np.arange(window, dtype=np.float64)
+    x_mean = x.mean()
+    x_var = np.sum((x - x_mean) ** 2)
+    for i in range(window - 1, n):
+        y = close[i - window + 1 : i + 1]
+        y_mean = y.mean()
+        slope = np.sum((x - x_mean) * (y - y_mean)) / x_var
+        out[i] = y_mean + slope * (window - 1 - x_mean)
+    return out
+
+
+smma = rma
+
+
+# ---------------------------------------------------------------------------
+# IND-B2: momentum and oscillators
+# ---------------------------------------------------------------------------
+
+
+def _on_tail(fn, a, *args, **kwargs):
+    """Apply ``fn`` to the defined tail of ``a``; the leading warmup stays NaN."""
+    a = _as_float_array(a)
+    out = _nan_array(len(a))
+    defined = np.flatnonzero(~np.isnan(a))
+    if defined.size == 0:
+        return out
+    start = int(defined[0])
+    out[start:] = fn(a[start:], *args, **kwargs)
+    return out
+
+
+def _rolling_max(a, window):
+    a = _as_float_array(a)
+    n = len(a)
+    out = _nan_array(n)
+    if window < 1 or n < window:
+        return out
+    for i in range(window - 1, n):
+        out[i] = np.max(a[i - window + 1 : i + 1])
+    return out
+
+
+def _rolling_min(a, window):
+    a = _as_float_array(a)
+    n = len(a)
+    out = _nan_array(n)
+    if window < 1 or n < window:
+        return out
+    for i in range(window - 1, n):
+        out[i] = np.min(a[i - window + 1 : i + 1])
+    return out
+
+
+def _rolling_sum(a, window):
+    a = _as_float_array(a)
+    n = len(a)
+    out = _nan_array(n)
+    if window < 1 or n < window:
+        return out
+    for i in range(window - 1, n):
+        out[i] = np.sum(a[i - window + 1 : i + 1])
+    return out
+
+
+def stoch_rsi(close, rsi_window=14, stoch_window=14, k_smooth=3, d_smooth=3):
+    """Stochastic of RSI, as %K and %D (0..100).
+
+    A flat RSI over the stochastic window has no range; it is reported as the
+    neutral 50 rather than NaN so a single flat stretch does not blank the
+    smoothed lines for the next ``k_smooth + d_smooth`` bars.
+    """
+    r = rsi(close, int(rsi_window))
+    hi = _on_tail(_rolling_max, r, int(stoch_window))
+    lo = _on_tail(_rolling_min, r, int(stoch_window))
+    rng = hi - lo
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raw = np.where(rng > 0, 100.0 * (r - lo) / np.where(rng > 0, rng, 1.0), 50.0)
+    raw = np.where(np.isnan(hi), np.nan, raw)
+    k = _on_tail(_rolling_mean, raw, int(k_smooth))
+    d = _on_tail(_rolling_mean, k, int(d_smooth))
+    return k, d
+
+
+def apo(close, fast=12, slow=26):
+    close = _as_float_array(close)
+    return ema(close, int(fast)) - ema(close, int(slow))
+
+
+def ppo(close, fast=12, slow=26, signal=9):
+    close = _as_float_array(close)
+    slow_ema = ema(close, int(slow))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        line = 100.0 * (ema(close, int(fast)) - slow_ema) / np.where(
+            slow_ema == 0, np.nan, slow_ema
+        )
+    signal_line = _ema_after_warmup(line, int(signal))
+    return line, signal_line, line - signal_line
+
+
+def cmo(close, window=14):
+    """Chande momentum oscillator, bounded -100..100."""
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    window = int(window)
+    if window < 1 or n <= window:
+        return out
+    diff = np.diff(close)
+    up = np.where(diff > 0, diff, 0.0)
+    down = np.where(diff < 0, -diff, 0.0)
+    for i in range(window, n):
+        su = np.sum(up[i - window : i])
+        sd = np.sum(down[i - window : i])
+        out[i] = 100.0 * (su - sd) / (su + sd) if (su + sd) > 0 else 0.0
+    return out
+
+
+def tsi(close, long=25, short=13, signal=13):
+    """True strength index: double-smoothed momentum over double-smoothed |momentum|."""
+    close = _as_float_array(close)
+    m = np.r_[np.nan, np.diff(close)]
+    num = _ema_after_warmup(_ema_after_warmup(m, int(long)), int(short))
+    den = _ema_after_warmup(_ema_after_warmup(np.abs(m), int(long)), int(short))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        line = np.where(den > 0, 100.0 * num / np.where(den > 0, den, 1.0), 0.0)
+    line = np.where(np.isnan(den), np.nan, line)
+    return line, _ema_after_warmup(line, int(signal))
+
+
+def ultimate_oscillator(high, low, close, fast=7, mid=14, slow=28):
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    close = _as_float_array(close)
+    n = len(close)
+    out = _nan_array(n)
+    prev = shift_array(close, 1)
+    bp = close - np.fmin(low, prev)
+    tr = np.fmax(high, prev) - np.fmin(low, prev)
+    bp[0] = np.nan
+    tr[0] = np.nan
+    sums = []
+    for w in (int(fast), int(mid), int(slow)):
+        sums.append((_on_tail(_rolling_sum, bp, w), _on_tail(_rolling_sum, tr, w)))
+    for i in range(n):
+        parts = []
+        for b, t in sums:
+            if np.isnan(b[i]) or np.isnan(t[i]):
+                break
+            parts.append(b[i] / t[i] if t[i] > 0 else 0.5)
+        else:
+            out[i] = 100.0 * (4 * parts[0] + 2 * parts[1] + parts[2]) / 7.0
+    return out
+
+
+def kst(close, signal=9):
+    """Know Sure Thing (Pring), with the standard 10/15/20/30 ROC layout."""
+    close = _as_float_array(close)
+    line = (
+        _on_tail(_rolling_mean, roc(close, 10), 10)
+        + 2 * _on_tail(_rolling_mean, roc(close, 15), 10)
+        + 3 * _on_tail(_rolling_mean, roc(close, 20), 10)
+        + 4 * _on_tail(_rolling_mean, roc(close, 30), 15)
+    )
+    return line, _on_tail(_rolling_mean, line, int(signal))
+
+
+def dpo(close, window=20):
+    """Detrended price oscillator (trailing form: no future bars are read)."""
+    close = _as_float_array(close)
+    window = int(window)
+    return shift_array(close, window // 2 + 1) - _rolling_mean(close, window)
+
+
+def coppock(close, wma_window=10, long_roc=14, short_roc=11):
+    close = _as_float_array(close)
+    total = roc(close, int(long_roc)) + roc(close, int(short_roc))
+    return _on_tail(wma, total, int(wma_window))
+
+
+def bop(open_, high, low, close, window=14):
+    """Balance of power: (close - open) / (high - low), smoothed by an SMA."""
+    open_ = _as_float_array(open_)
+    high = _as_float_array(high)
+    low = _as_float_array(low)
+    close = _as_float_array(close)
+    rng = high - low
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raw = np.where(rng > 0, (close - open_) / np.where(rng > 0, rng, 1.0), 0.0)
+    window = int(window)
+    return raw if window <= 1 else _rolling_mean(raw, window)
+
+
+def elder_ray(high, low, close, window=13):
+    base = ema(close, int(window))
+    return _as_float_array(high) - base, _as_float_array(low) - base
+
+
+def _streak(close):
+    close = _as_float_array(close)
+    out = np.zeros(len(close), dtype=np.float64)
+    for i in range(1, len(close)):
+        if close[i] > close[i - 1]:
+            out[i] = out[i - 1] + 1 if out[i - 1] > 0 else 1
+        elif close[i] < close[i - 1]:
+            out[i] = out[i - 1] - 1 if out[i - 1] < 0 else -1
+    return out
+
+
+def connors_rsi(close, rsi_window=3, streak_window=2, rank_window=100):
+    """Connors RSI: mean of price RSI, streak RSI and the percent rank of the 1-bar return."""
+    close = _as_float_array(close)
+    n = len(close)
+    rank = _nan_array(n)
+    ret = roc(close, 1)
+    rank_window = int(rank_window)
+    for i in range(rank_window + 1, n):
+        past = ret[i - rank_window : i]
+        rank[i] = 100.0 * np.sum(past < ret[i]) / rank_window
+    return (rsi(close, int(rsi_window)) + rsi(_streak(close), int(streak_window)) + rank) / 3.0
+
+
+def smi(high, low, close, k_window=10, d_window=3, signal=10):
+    """Stochastic momentum index (Blau), bounded roughly -100..100."""
+    k_window = int(k_window)
+    d_window = int(d_window)
+    hh = _rolling_max(high, k_window)
+    ll = _rolling_min(low, k_window)
+    rel = _as_float_array(close) - (hh + ll) / 2.0
+    rng = hh - ll
+    num = _ema_after_warmup(_ema_after_warmup(rel, d_window), d_window)
+    den = _ema_after_warmup(_ema_after_warmup(rng, d_window), d_window)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        line = np.where(den > 0, 100.0 * num / (0.5 * np.where(den > 0, den, 1.0)), 0.0)
+    line = np.where(np.isnan(den), np.nan, line)
+    return line, _ema_after_warmup(line, int(signal))
+
+
 # aliases used by the rest of the codebase
 bb = bollinger_bands
 stochastic_oscillator = stochastic
@@ -1129,6 +1536,109 @@ def _validate_psar(params: Dict[str, Any]) -> List[Dict[str, Any]]:
             )
         ]
     return []
+
+
+def _warmup_kama(params: Dict[str, Any]) -> int:
+    return max(1, _int_param(params, "window", 10) + 3 * _int_param(params, "slow", 30))
+
+
+def _validate_kama(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    fast = _int_param(params, "fast", 2)
+    slow = _int_param(params, "slow", 30)
+    if fast >= slow:
+        return [
+            _issue(
+                "PARAM_CROSS_FIELD_INVALID",
+                "fast",
+                "KAMA needs a fast period shorter than its slow period.",
+                expected=f"fast < slow (slow = {slow})",
+                actual=f"fast = {fast}",
+                fix_hint=f"Set fast below {slow}, for example 2 with slow 30.",
+            )
+        ]
+    return []
+
+
+def _order_issue(params, keys, defaults, label):
+    values = [_int_param(params, k, d) for k, d in zip(keys, defaults)]
+    if all(a < b for a, b in zip(values, values[1:])):
+        return []
+    order = " < ".join(keys)
+    return [
+        _issue(
+            "PARAM_CROSS_FIELD_INVALID",
+            keys[0],
+            f"{label} needs its periods in increasing order ({order}).",
+            expected=order,
+            actual=", ".join(f"{k} = {v}" for k, v in zip(keys, values)),
+            fix_hint="Use for example " + ", ".join(
+                f"{k} {d}" for k, d in zip(keys, defaults)
+            ) + ".",
+        )
+    ]
+
+
+def _validate_fast_slow(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return _order_issue(params, ("fast", "slow"), (12, 26), "This oscillator")
+
+
+def _validate_ultimate(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return _order_issue(
+        params, ("fast", "mid", "slow"), (7, 14, 28), "The ultimate oscillator"
+    )
+
+
+def _warmup_stoch_rsi(params: Dict[str, Any]) -> int:
+    return (
+        3 * _int_param(params, "rsi_window", 14)
+        + _int_param(params, "stoch_window", 14)
+        + _int_param(params, "k_smooth", 3)
+        + _int_param(params, "d_smooth", 3)
+    )
+
+
+def _warmup_ppo(params: Dict[str, Any]) -> int:
+    return 3 * _int_param(params, "slow", 26) + 3 * _int_param(params, "signal", 9)
+
+
+def _warmup_apo(params: Dict[str, Any]) -> int:
+    return 3 * _int_param(params, "slow", 26)
+
+
+def _warmup_tsi(params: Dict[str, Any]) -> int:
+    return 1 + 3 * (
+        _int_param(params, "long", 25)
+        + _int_param(params, "short", 13)
+        + _int_param(params, "signal", 13)
+    )
+
+
+def _warmup_ultimate(params: Dict[str, Any]) -> int:
+    return 1 + _int_param(params, "slow", 28)
+
+
+def _warmup_kst(params: Dict[str, Any]) -> int:
+    return 30 + 15 + _int_param(params, "signal", 9)
+
+
+def _warmup_coppock(params: Dict[str, Any]) -> int:
+    return max(_int_param(params, "long_roc", 14), _int_param(params, "short_roc", 11)) + (
+        _int_param(params, "wma_window", 10)
+    )
+
+
+def _warmup_connors(params: Dict[str, Any]) -> int:
+    return max(
+        3 * _int_param(params, "rsi_window", 3) + 1,
+        3 * _int_param(params, "streak_window", 2) + 1,
+        _int_param(params, "rank_window", 100) + 2,
+    )
+
+
+def _warmup_smi(params: Dict[str, Any]) -> int:
+    return _int_param(params, "k_window", 10) + 3 * (
+        2 * _int_param(params, "d_window", 3) + _int_param(params, "signal", 10)
+    )
 
 
 # --- the specs -------------------------------------------------------------
@@ -1787,6 +2297,365 @@ INDICATOR_SPECS: Tuple[IndicatorSpec, ...] = (
         params=(),
         warmup_fn=_warmup_constant(2),
         description="Camarilla pivot levels derived from the previous bar's range.",
+    ),
+    # --- IND-B1: moving-average family ------------------------------------
+    _moving_average_spec(
+        "dema",
+        "Double Exponential Moving Average",
+        20,
+        _warmup_window(20, factor=4),
+        "2 x EMA minus the EMA of that EMA; less lag than a plain EMA.",
+        semantics=SEMANTICS_STATEFUL,
+    ),
+    _moving_average_spec(
+        "tema",
+        "Triple Exponential Moving Average",
+        20,
+        _warmup_window(20, factor=5),
+        "3 x EMA - 3 x EMA(EMA) + EMA(EMA(EMA)); lower lag still.",
+        semantics=SEMANTICS_STATEFUL,
+    ),
+    _moving_average_spec(
+        "trima",
+        "Triangular Moving Average",
+        20,
+        _warmup_window(20, extra=1),
+        "SMA of an SMA; weights peak in the middle of the window.",
+    ),
+    IndicatorSpec(
+        block_id="kama",
+        display_name="Kaufman Adaptive Moving Average",
+        runtime_ref=f"{MODULE_REF}.kama",
+        inputs=_series_input(),
+        outputs=_value_output("Kaufman adaptive moving average of the input series."),
+        params=(
+            _window_param(10, label="Efficiency period", maximum=500),
+            _window_param(
+                2,
+                key="fast",
+                label="Fast period",
+                maximum=100,
+                help_text="EMA period used when the market trends cleanly.",
+            ),
+            _window_param(
+                30,
+                key="slow",
+                label="Slow period",
+                maximum=500,
+                help_text="EMA period used when the market is choppy.",
+            ),
+            _source_param(),
+        ),
+        warmup_fn=_warmup_kama,
+        validate=_validate_kama,
+        description="Moving average that speeds up in trends and slows in noise.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    _moving_average_spec(
+        "zlema",
+        "Zero-Lag Exponential Moving Average",
+        20,
+        _warmup_window(20, factor=4),
+        "EMA of price plus its momentum over half the window, cancelling lag.",
+        semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="vwma",
+        display_name="Volume-Weighted Moving Average",
+        runtime_ref=f"{MODULE_REF}.vwma",
+        inputs=(
+            Port("series", _PRICE, description="Price series to average."),
+            _volume_port(),
+        ),
+        outputs=_value_output("Volume-weighted moving average."),
+        params=(_window_param(20), _source_param()),
+        warmup_fn=_warmup_window(20),
+        description="Moving average where each bar is weighted by its volume.",
+    ),
+    _moving_average_spec(
+        "rma",
+        "Wilder's Moving Average (RMA)",
+        14,
+        _warmup_window(14, factor=3),
+        "Wilder smoothing (alpha = 1/N), as used inside RSI and ATR. Also called SMMA.",
+        semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="alma",
+        display_name="Arnaud Legoux Moving Average",
+        runtime_ref=f"{MODULE_REF}.alma",
+        inputs=_series_input(),
+        outputs=_value_output("Arnaud Legoux moving average of the input series."),
+        params=(
+            _window_param(9),
+            ParamSpec(
+                key="offset",
+                label="Offset",
+                type=_NUM,
+                required=True,
+                default=0.85,
+                min=0.0,
+                max=1.0,
+                step=0.01,
+                example=0.85,
+                help="Where the Gaussian peak sits: 1 favours the newest bar.",
+            ),
+            ParamSpec(
+                key="sigma",
+                label="Sigma",
+                type=_NUM,
+                required=True,
+                default=6.0,
+                min=0.5,
+                max=50.0,
+                step=0.5,
+                example=6.0,
+                help="Width of the Gaussian; larger is sharper.",
+            ),
+            _source_param(),
+        ),
+        warmup_fn=_warmup_window(9),
+        description="Gaussian-weighted moving average with adjustable peak and width.",
+    ),
+    IndicatorSpec(
+        block_id="t3",
+        display_name="Tillson T3 Moving Average",
+        runtime_ref=f"{MODULE_REF}.t3",
+        inputs=_series_input(),
+        outputs=_value_output("Tillson T3 moving average of the input series."),
+        params=(
+            _window_param(5, maximum=200),
+            ParamSpec(
+                key="volume_factor",
+                label="Volume factor",
+                type=_NUM,
+                required=True,
+                default=0.7,
+                min=0.0,
+                max=1.0,
+                step=0.05,
+                example=0.7,
+                help="0 behaves like a triple EMA; 1 is the smoothest.",
+            ),
+            _source_param(),
+        ),
+        warmup_fn=_warmup_window(5, factor=9),
+        description="Six chained EMAs blended for a smooth, low-lag average.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    _moving_average_spec(
+        "mcginley",
+        "McGinley Dynamic",
+        14,
+        _warmup_window(14, factor=3),
+        "Moving average that adjusts its speed to the pace of the market.",
+        semantics=SEMANTICS_STATEFUL,
+    ),
+    _moving_average_spec(
+        "lsma",
+        "Least Squares Moving Average",
+        25,
+        _warmup_window(25),
+        "End point of a rolling least-squares line (linear regression value).",
+    ),
+    # --- IND-B2: momentum and oscillators --------------------------------
+    IndicatorSpec(
+        block_id="stoch_rsi",
+        display_name="Stochastic RSI",
+        runtime_ref=f"{MODULE_REF}.stoch_rsi",
+        inputs=_series_input("Price series to measure."),
+        outputs=(
+            Port("k", _SCALAR, description="%K: smoothed stochastic of RSI, 0..100."),
+            Port("d", _SCALAR, description="%D: SMA of %K."),
+        ),
+        params=(
+            _window_param(14, key="rsi_window", label="RSI period", maximum=500),
+            _window_param(14, key="stoch_window", label="Stochastic period", maximum=500),
+            _window_param(3, key="k_smooth", label="%K smoothing", minimum=1, maximum=100),
+            _window_param(3, key="d_smooth", label="%D smoothing", minimum=1, maximum=100),
+        ),
+        warmup_fn=_warmup_stoch_rsi,
+        description="Where RSI sits within its own recent range; a faster RSI.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="ppo",
+        display_name="Percentage Price Oscillator",
+        runtime_ref=f"{MODULE_REF}.ppo",
+        inputs=_series_input("Price series to measure."),
+        outputs=(
+            Port("ppo", _SCALAR, description="Fast EMA minus slow EMA, in % of slow EMA."),
+            Port("signal", _SCALAR, description="EMA of the PPO line."),
+            Port("histogram", _SCALAR, description="PPO line minus signal line."),
+        ),
+        params=(
+            _window_param(12, key="fast", label="Fast period", maximum=500),
+            _window_param(26, key="slow", label="Slow period", maximum=500),
+            _window_param(9, key="signal", label="Signal period", minimum=1, maximum=500),
+        ),
+        warmup_fn=_warmup_ppo,
+        validate=_validate_fast_slow,
+        description="MACD expressed as a percentage, comparable across prices.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="apo",
+        display_name="Absolute Price Oscillator",
+        runtime_ref=f"{MODULE_REF}.apo",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Fast EMA minus slow EMA in price units."),
+        params=(
+            _window_param(12, key="fast", label="Fast period", maximum=500),
+            _window_param(26, key="slow", label="Slow period", maximum=500),
+        ),
+        warmup_fn=_warmup_apo,
+        validate=_validate_fast_slow,
+        description="Difference between a fast and a slow EMA.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="cmo",
+        display_name="Chande Momentum Oscillator",
+        runtime_ref=f"{MODULE_REF}.cmo",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Chande momentum oscillator, bounded -100..100."),
+        params=(_window_param(14, maximum=500),),
+        warmup_fn=_warmup_window(14, extra=1),
+        description="Up-moves minus down-moves over their sum, in percent.",
+    ),
+    IndicatorSpec(
+        block_id="tsi",
+        display_name="True Strength Index",
+        runtime_ref=f"{MODULE_REF}.tsi",
+        inputs=_series_input("Price series to measure."),
+        outputs=(
+            Port("tsi", _SCALAR, description="True strength index, about -100..100."),
+            Port("signal", _SCALAR, description="EMA of the TSI line."),
+        ),
+        params=(
+            _window_param(25, key="long", label="Long period", maximum=500),
+            _window_param(13, key="short", label="Short period", maximum=500),
+            _window_param(13, key="signal", label="Signal period", minimum=1, maximum=500),
+        ),
+        warmup_fn=_warmup_tsi,
+        description="Double-smoothed momentum relative to double-smoothed absolute momentum.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="ultimate_oscillator",
+        display_name="Ultimate Oscillator",
+        runtime_ref=f"{MODULE_REF}.ultimate_oscillator",
+        inputs=_hlc_inputs(),
+        outputs=_value_output("Ultimate oscillator, bounded 0..100."),
+        params=(
+            _window_param(7, key="fast", label="Fast period", maximum=200),
+            _window_param(14, key="mid", label="Middle period", maximum=300),
+            _window_param(28, key="slow", label="Slow period", maximum=500),
+        ),
+        warmup_fn=_warmup_ultimate,
+        validate=_validate_ultimate,
+        description="Buying pressure over true range, blended across three periods.",
+    ),
+    IndicatorSpec(
+        block_id="kst",
+        display_name="Know Sure Thing",
+        runtime_ref=f"{MODULE_REF}.kst",
+        inputs=_series_input("Price series to measure."),
+        outputs=(
+            Port("kst", _SCALAR, description="Weighted sum of four smoothed ROCs."),
+            Port("signal", _SCALAR, description="SMA of the KST line."),
+        ),
+        params=(_window_param(9, key="signal", label="Signal period", minimum=1, maximum=200),),
+        warmup_fn=_warmup_kst,
+        description="Pring's KST: smoothed 10/15/20/30-bar rates of change, weighted 1-4.",
+    ),
+    IndicatorSpec(
+        block_id="dpo",
+        display_name="Detrended Price Oscillator",
+        runtime_ref=f"{MODULE_REF}.dpo",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Price from half a cycle ago minus the current SMA."),
+        params=(_window_param(20, maximum=500),),
+        warmup_fn=_warmup_window(20),
+        description="Removes the trend to expose cycles; trailing form, no future bars.",
+    ),
+    IndicatorSpec(
+        block_id="coppock",
+        display_name="Coppock Curve",
+        runtime_ref=f"{MODULE_REF}.coppock",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("WMA of the sum of a long and a short rate of change."),
+        params=(
+            _window_param(10, key="wma_window", label="WMA period", maximum=200),
+            _window_param(14, key="long_roc", label="Long ROC period", minimum=1, maximum=200),
+            _window_param(11, key="short_roc", label="Short ROC period", minimum=1, maximum=200),
+        ),
+        warmup_fn=_warmup_coppock,
+        description="Long-horizon momentum curve; turns from below zero mark bottoms.",
+    ),
+    IndicatorSpec(
+        block_id="bop",
+        display_name="Balance of Power",
+        runtime_ref=f"{MODULE_REF}.bop",
+        inputs=(Port("open", _PRICE, description="Open price series."),) + _hlc_inputs(),
+        outputs=_value_output("Balance of power, bounded -1..1."),
+        params=(
+            _window_param(
+                14,
+                minimum=1,
+                maximum=500,
+                help_text="SMA smoothing; 1 returns the raw per-bar value.",
+            ),
+        ),
+        warmup_fn=_warmup_window(14),
+        description="(close - open) / (high - low): who controlled each bar.",
+    ),
+    IndicatorSpec(
+        block_id="elder_ray",
+        display_name="Elder Ray (Bull/Bear Power)",
+        runtime_ref=f"{MODULE_REF}.elder_ray",
+        inputs=_hlc_inputs(),
+        outputs=(
+            Port("bull_power", _SCALAR, description="High minus the EMA of close."),
+            Port("bear_power", _SCALAR, description="Low minus the EMA of close."),
+        ),
+        params=(_window_param(13, maximum=500),),
+        warmup_fn=_warmup_window(13, factor=3),
+        description="How far buyers and sellers pushed price away from its EMA.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="connors_rsi",
+        display_name="Connors RSI",
+        runtime_ref=f"{MODULE_REF}.connors_rsi",
+        inputs=_series_input("Price series to measure."),
+        outputs=_value_output("Connors RSI, bounded 0..100."),
+        params=(
+            _window_param(3, key="rsi_window", label="RSI period", maximum=100),
+            _window_param(2, key="streak_window", label="Streak RSI period", maximum=100),
+            _window_param(100, key="rank_window", label="Percent-rank period", minimum=10, maximum=1000),
+        ),
+        warmup_fn=_warmup_connors,
+        description="Mean of a short RSI, an RSI of the up/down streak and a return percent rank.",
+        execution_semantics=SEMANTICS_STATEFUL,
+    ),
+    IndicatorSpec(
+        block_id="smi",
+        display_name="Stochastic Momentum Index",
+        runtime_ref=f"{MODULE_REF}.smi",
+        inputs=_hlc_inputs(),
+        outputs=(
+            Port("smi", _SCALAR, description="Stochastic momentum index, about -100..100."),
+            Port("signal", _SCALAR, description="EMA of the SMI line."),
+        ),
+        params=(
+            _window_param(10, key="k_window", label="%K period", maximum=500),
+            _window_param(3, key="d_window", label="Smoothing period", minimum=1, maximum=100),
+            _window_param(10, key="signal", label="Signal period", minimum=1, maximum=200),
+        ),
+        warmup_fn=_warmup_smi,
+        description="Close relative to the midpoint of its range, double-smoothed.",
+        execution_semantics=SEMANTICS_STATEFUL,
     ),
 )
 

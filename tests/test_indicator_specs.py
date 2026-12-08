@@ -35,6 +35,18 @@ PREVIOUSLY_LISTED = [
     "fibonacci_rolling", "pivot_standard", "pivot_camarilla",
 ]
 
+# IND-B1: the moving-average family added after the list became derived.
+ADDED_IND_B1 = [
+    "dema", "tema", "trima", "kama", "zlema", "vwma",
+    "rma", "alma", "t3", "mcginley", "lsma",
+]
+
+# IND-B2: momentum and oscillators.
+ADDED_IND_B2 = [
+    "stoch_rsi", "ppo", "apo", "cmo", "tsi", "ultimate_oscillator", "kst",
+    "dpo", "coppock", "bop", "elder_ray", "connors_rsi", "smi",
+]
+
 # Every indicator the task requires to expose one port per output.
 EXPECTED_OUTPUT_PORTS = {
     "macd": ("macd", "signal", "histogram"),
@@ -97,7 +109,7 @@ def test_available_indicators_is_derived_from_specs():
 def test_available_indicators_keeps_every_previously_listed_indicator():
     missing = [name for name in PREVIOUSLY_LISTED if name not in ib.AVAILABLE_INDICATORS]
     assert missing == []
-    assert len(ib.INDICATOR_SPECS) == 33
+    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2
 
 
 @pytest.mark.parametrize("block_id", ["wma", "hma"])
