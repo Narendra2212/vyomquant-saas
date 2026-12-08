@@ -1396,6 +1396,132 @@ def pivot_demark(open_, high, low, close):
     return x / 4.0, x / 2.0 - lo, x / 2.0 - h
 
 
+# ---------------------------------------------------------------------------
+# IND-B7: candlestick patterns
+# ---------------------------------------------------------------------------
+#
+# Each pattern returns 1.0 on a bar that completes it, 0.0 otherwise, and NaN
+# while it does not yet have the bars it looks back over. Downstream logic
+# treats NaN as false. Patterns are shape-only: they do not check the trend
+# that precedes them, so pair a reversal pattern with a trend filter.
+
+
+def _candle_parts(open_, high, low, close):
+    o = _as_float_array(open_)
+    h = _as_float_array(high)
+    lo = _as_float_array(low)
+    c = _as_float_array(close)
+    return o, h, lo, c, np.abs(c - o), h - lo
+
+
+def _flag(cond, lookback):
+    out = np.asarray(cond, dtype=np.float64)
+    out[: int(lookback)] = np.nan
+    return out
+
+
+def doji(open_, high, low, close, body_ratio=0.1):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    return _flag((rng > 0) & (body <= float(body_ratio) * rng), 0)
+
+
+def hammer(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    lower = np.minimum(o, c) - lo
+    upper = h - np.maximum(o, c)
+    return _flag((rng > 0) & (lower >= 0.6 * rng) & (upper <= 0.15 * rng), 0)
+
+
+def shooting_star(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    lower = np.minimum(o, c) - lo
+    upper = h - np.maximum(o, c)
+    return _flag((rng > 0) & (upper >= 0.6 * rng) & (lower <= 0.15 * rng), 0)
+
+
+def _prev(a):
+    return shift_array(a, 1)
+
+
+def bullish_engulfing(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    o1, c1 = _prev(o), _prev(c)
+    with np.errstate(invalid="ignore"):
+        cond = (c1 < o1) & (c > o) & (o <= c1) & (c >= o1) & (body > np.abs(c1 - o1))
+    return _flag(cond, 1)
+
+
+def bearish_engulfing(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    o1, c1 = _prev(o), _prev(c)
+    with np.errstate(invalid="ignore"):
+        cond = (c1 > o1) & (c < o) & (o >= c1) & (c <= o1) & (body > np.abs(c1 - o1))
+    return _flag(cond, 1)
+
+
+def bullish_harami(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    o1, c1 = _prev(o), _prev(c)
+    with np.errstate(invalid="ignore"):
+        cond = (c1 < o1) & (c > o) & (o >= c1) & (c <= o1) & (body < np.abs(c1 - o1))
+    return _flag(cond, 1)
+
+
+def bearish_harami(open_, high, low, close):
+    o, h, lo, c, body, rng = _candle_parts(open_, high, low, close)
+    o1, c1 = _prev(o), _prev(c)
+    with np.errstate(invalid="ignore"):
+        cond = (c1 > o1) & (c < o) & (o <= c1) & (c >= o1) & (body < np.abs(c1 - o1))
+    return _flag(cond, 1)
+
+
+def inside_bar(high, low):
+    h = _as_float_array(high)
+    lo = _as_float_array(low)
+    with np.errstate(invalid="ignore"):
+        cond = (h < _prev(h)) & (lo > _prev(lo))
+    return _flag(cond, 1)
+
+
+def outside_bar(high, low):
+    h = _as_float_array(high)
+    lo = _as_float_array(low)
+    with np.errstate(invalid="ignore"):
+        cond = (h > _prev(h)) & (lo < _prev(lo))
+    return _flag(cond, 1)
+
+
+def _three_in_a_row(open_, close, bullish):
+    o = _as_float_array(open_)
+    c = _as_float_array(close)
+    n = len(c)
+    out = np.zeros(n, dtype=np.float64)
+    for i in range(2, n):
+        ok = True
+        for j in (i - 2, i - 1, i):
+            if (c[j] <= o[j]) if bullish else (c[j] >= o[j]):
+                ok = False
+                break
+        if ok:
+            for j in (i - 1, i):
+                lo_body = min(o[j - 1], c[j - 1])
+                hi_body = max(o[j - 1], c[j - 1])
+                moved = c[j] > c[j - 1] if bullish else c[j] < c[j - 1]
+                if not (lo_body <= o[j] <= hi_body and moved):
+                    ok = False
+                    break
+        out[i] = 1.0 if ok else 0.0
+    return _flag(out, 2)
+
+
+def three_white_soldiers(open_, close):
+    return _three_in_a_row(open_, close, bullish=True)
+
+
+def three_black_crows(open_, close):
+    return _three_in_a_row(open_, close, bullish=False)
+
+
 # aliases used by the rest of the codebase
 bb = bollinger_bands
 stochastic_oscillator = stochastic
@@ -2075,6 +2201,46 @@ def _warmup_klinger(params: Dict[str, Any]) -> int:
 
 def _level_ports(names: Sequence[str], what: str) -> Tuple[Port, ...]:
     return tuple(Port(n, _PRICE, description=f"{what} {n.upper()}.") for n in names)
+
+
+def _ohlc_inputs() -> Tuple[Port, ...]:
+    return (Port("open", _PRICE, description="Open price series."),) + _hlc_inputs()
+
+
+def _oc_inputs() -> Tuple[Port, ...]:
+    return (
+        Port("open", _PRICE, description="Open price series."),
+        Port("close", _PRICE, description="Close price series."),
+    )
+
+
+def _pattern_output(what: str) -> Tuple[Port, ...]:
+    return (
+        Port(
+            "value",
+            _BOOL,
+            description=f"True on a bar that completes {what}; undefined during warmup.",
+        ),
+    )
+
+
+def _pattern_spec(
+    block_id: str,
+    display_name: str,
+    inputs: Tuple[Port, ...],
+    bars: int,
+    description: str,
+) -> IndicatorSpec:
+    return IndicatorSpec(
+        block_id=block_id,
+        display_name=display_name,
+        runtime_ref=f"{MODULE_REF}.{block_id}",
+        inputs=inputs,
+        outputs=_pattern_output(f"a {display_name.lower()} pattern"),
+        params=(),
+        warmup_fn=_warmup_constant(bars),
+        description=description,
+    )
 
 
 # --- the specs -------------------------------------------------------------
@@ -3486,6 +3652,50 @@ INDICATOR_SPECS: Tuple[IndicatorSpec, ...] = (
         warmup_fn=_warmup_constant(2),
         description="One support and one resistance, weighted by the previous bar's direction.",
     ),
+    # --- IND-B7: candlestick patterns -------------------------------------
+    IndicatorSpec(
+        block_id="doji",
+        display_name="Doji",
+        runtime_ref=f"{MODULE_REF}.doji",
+        inputs=_ohlc_inputs(),
+        outputs=_pattern_output("a doji"),
+        params=(
+            ParamSpec(
+                key="body_ratio",
+                label="Max body / range",
+                type=_NUM,
+                required=True,
+                default=0.1,
+                min=0.01,
+                max=0.5,
+                step=0.01,
+                example=0.1,
+                help="Body no larger than this fraction of the bar's range.",
+            ),
+        ),
+        warmup_fn=_warmup_constant(1),
+        description="Open and close almost equal: indecision.",
+    ),
+    _pattern_spec("hammer", "Hammer", _ohlc_inputs(), 1,
+                  "Long lower shadow, small body near the high. Shape only."),
+    _pattern_spec("shooting_star", "Shooting Star", _ohlc_inputs(), 1,
+                  "Long upper shadow, small body near the low. Shape only."),
+    _pattern_spec("bullish_engulfing", "Bullish Engulfing", _ohlc_inputs(), 2,
+                  "An up bar whose body covers the previous down bar's body."),
+    _pattern_spec("bearish_engulfing", "Bearish Engulfing", _ohlc_inputs(), 2,
+                  "A down bar whose body covers the previous up bar's body."),
+    _pattern_spec("bullish_harami", "Bullish Harami", _ohlc_inputs(), 2,
+                  "A small up bar inside the previous down bar's body."),
+    _pattern_spec("bearish_harami", "Bearish Harami", _ohlc_inputs(), 2,
+                  "A small down bar inside the previous up bar's body."),
+    _pattern_spec("inside_bar", "Inside Bar", _hl_inputs(), 2,
+                  "High below and low above the previous bar: contraction."),
+    _pattern_spec("outside_bar", "Outside Bar", _hl_inputs(), 2,
+                  "High above and low below the previous bar: expansion."),
+    _pattern_spec("three_white_soldiers", "Three White Soldiers", _oc_inputs(), 3,
+                  "Three rising up bars, each opening inside the previous body."),
+    _pattern_spec("three_black_crows", "Three Black Crows", _oc_inputs(), 3,
+                  "Three falling down bars, each opening inside the previous body."),
 )
 
 

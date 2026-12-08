@@ -62,6 +62,13 @@ ADDED_IND_B5_B6 = [
     "highest", "lowest", "midprice", "pivot_fibonacci", "pivot_woodie", "pivot_demark",
 ]
 
+# IND-B7: candlestick patterns.
+ADDED_IND_B7 = [
+    "doji", "hammer", "shooting_star", "bullish_engulfing", "bearish_engulfing",
+    "bullish_harami", "bearish_harami", "inside_bar", "outside_bar",
+    "three_white_soldiers", "three_black_crows",
+]
+
 # Every indicator the task requires to expose one port per output.
 EXPECTED_OUTPUT_PORTS = {
     "macd": ("macd", "signal", "histogram"),
@@ -124,7 +131,7 @@ def test_available_indicators_is_derived_from_specs():
 def test_available_indicators_keeps_every_previously_listed_indicator():
     missing = [name for name in PREVIOUSLY_LISTED if name not in ib.AVAILABLE_INDICATORS]
     assert missing == []
-    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2 + ADDED_IND_B3_B4 + ADDED_IND_B5_B6
+    assert ib.AVAILABLE_INDICATORS == PREVIOUSLY_LISTED + ADDED_IND_B1 + ADDED_IND_B2 + ADDED_IND_B3_B4 + ADDED_IND_B5_B6 + ADDED_IND_B7
 
 
 @pytest.mark.parametrize("block_id", ["wma", "hma"])
