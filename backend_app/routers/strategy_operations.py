@@ -923,7 +923,8 @@ class BacktestExecuteRequest(BaseModel):
 
 class OptimizationRequest(BaseModel):
     """Request model for running optimization."""
-    execution_graph: dict = Field(..., description="Execution graph from compiler")
+    # OPT-04: accepted for compatibility and ignored - the stored current version is optimised.
+    execution_graph: Optional[dict] = Field(None, description="Ignored; the stored version is optimised")
     optimization_method: str = Field("grid_search", description="Optimization method")
     validation_method: str = Field("time_series_cv", description="Validation method")
     parameters: dict = Field(..., description="Parameter space to search")
@@ -2165,9 +2166,425 @@ def _optimization_engine_for(body: "OptimizationRequest") -> tuple:
     return optimization_engine, backtest_runtime
 
 
+# ── OPT-04: the optimiser, end to end ─────────────────────────────────────
+#
+# What a live run on production found, in the order a request meets it:
+#   1. The Research console sent no graph (`strat.blueprint` is not a key the strategy API
+#      returns), so every request was a 422 on `execution_graph`.
+#   2. Given a graph, every trial failed: the handler built a synchronous `ccxt.binance()`
+#      and the data engine awaits its calls ("object list can't be used in 'await'").
+#   3. Had trials run, they would all have run the SAME strategy: trial values were written
+#      into `execution_graph.metadata`, which the backtest reads only market identity and
+#      risk from, and the client graph carried no symbol/timeframe, so every trial would
+#      have backtested BTC/USDT 15m whatever the strategy trades.
+#   4. A run of any size outlived the 60 s ALB timeout, so the browser got a 504.
+#
+# Now: the graph is the stored version's (the client field is accepted and ignored, as the
+# backtest route already does); trials are addressed by `<node_id>.<param>` / `risk.<key>`
+# and applied to the canonical graph, which is recompiled per trial through the same
+# `build_version_package` a plain backtest uses; the feed is `_backtest_exchange_instance()`;
+# and `/optimize/start` answers 202 with a job id the console polls.
+
+#: How long a finished optimisation job's payload waits to be collected.
+OPTIMIZATION_JOB_TTL_SECONDS = 6 * 3600
+
+_RUNNING_OPTIMIZATIONS: Set[Any] = set()
+
+
+def _optimization_job_key(user_id: str, job_id: str) -> str:
+    # The owner is part of the key, so one tenant can never read another's job by id.
+    return f"optimization_job:{user_id}:{job_id}"
+
+
+def _jsonable(value: Any) -> Any:
+    """A report (dataclasses, numpy scalars, tuples) as plain JSON values."""
+    import dataclasses
+    import math
+
+    import numpy as _np
+
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _jsonable(dataclasses.asdict(value))
+    if isinstance(value, Mapping):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, _np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, _np.ndarray):
+        return _jsonable(value.tolist())
+    return str(value)
+
+
+async def _write_optimization_job(user_id: str, job_id: str, record: Dict[str, Any]) -> None:
+    """Store a job's state. Never raises: a lost status must not fail the run itself."""
+    try:
+        from backend_app.core.cache.redis_manager import redis_manager
+
+        record = {**record, "job_id": job_id, "updated_at": datetime.now(timezone.utc).isoformat()}
+        await redis_manager.set(
+            _optimization_job_key(user_id, job_id),
+            json.dumps(_jsonable(record)),
+            ex=OPTIMIZATION_JOB_TTL_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Optimization job %s state not stored (%s)", job_id, exc)
+
+
+def _estimate_backtests(body: "OptimizationRequest", n_trials: int, space: Mapping[str, Sequence[float]]) -> int:
+    """How many backtests this request will run - shown to the user before and during it."""
+    from datetime import date
+
+    total = n_trials
+    if body.run_walk_forward:
+        try:
+            span = (date.fromisoformat(body.end_date[:10]) - date.fromisoformat(body.start_date[:10])).days
+        except ValueError:
+            span = 0
+        step = body.training_window_days + body.test_window_days
+        windows = 0
+        cursor = 0
+        while cursor + step <= span:
+            windows += 1
+            cursor += body.test_window_days
+        total += windows * (n_trials + 2)
+    if body.run_sensitivity:
+        total += sum(len(v) for v in space.values() if len(v) >= 2)
+    if body.run_benchmark:
+        total += 1
+    return total
+
+
+def _scalar_metrics(metrics: Any) -> Dict[str, Any]:
+    """A trial's metrics without its trade list, charts and curves - figures only."""
+    if not isinstance(metrics, Mapping):
+        return {}
+    return {
+        k: v for k, v in metrics.items()
+        if isinstance(v, (int, float, str, bool)) or v is None
+    }
+
+
+def _slim_report(report: Dict[str, Any]) -> Dict[str, Any]:
+    """The stored / returned report, with per-backtest payloads reduced to their figures.
+
+    Each trial's ``metrics`` is a whole backtest result (every trade, the equity curve, the
+    charts); kept verbatim, a 50-trial report runs to megabytes in the research table and
+    the job cache. The figures are what every reader of the report uses.
+    """
+    for trial in report.get("optimization_results") or []:
+        trial["metrics"] = _scalar_metrics(trial.get("metrics"))
+    for window in report.get("walk_forward_results") or []:
+        window["train_metrics"] = _scalar_metrics(window.get("train_metrics"))
+        window["test_metrics"] = _scalar_metrics(window.get("test_metrics"))
+    benchmark = report.get("benchmark_comparison") or {}
+    if isinstance(benchmark.get("strategy"), Mapping):
+        benchmark["strategy"] = _scalar_metrics(benchmark["strategy"])
+    return report
+
+
+class _MemoizedFeed:
+    """The public feed for ONE optimisation run, with ``fetch_ohlcv`` pages memoised.
+
+    Every trial of a search backtests the same symbol over the same window, and the data
+    engine pages through ``fetch_ohlcv`` afresh for each - a 50-trial run fetched the same
+    10,000 bars 50 times from the venue. Pages are cached by their exact arguments for the
+    life of the run only (the object is discarded with it), and a copy is returned so no
+    trial can mutate another's bars. Everything else passes straight through.
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self._pages: Dict[Any, Any] = {}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def fetch_ohlcv(self, symbol: str, timeframe: str = "1m", since: Any = None, limit: Any = None, *args: Any, **kwargs: Any) -> Any:
+        key = (symbol, timeframe, since, limit, args, tuple(sorted(kwargs.items())))
+        if key not in self._pages:
+            self._pages[key] = await self._inner.fetch_ohlcv(symbol, timeframe, *args, since=since, limit=limit, **kwargs)
+        page = self._pages[key]
+        return [list(row) if isinstance(row, (list, tuple)) else row for row in page] if isinstance(page, list) else page
+
+
+class _PreparedOptimization:
+    """Everything a run needs, resolved before any compute is spent."""
+
+    def __init__(self, **kw: Any) -> None:
+        self.__dict__.update(kw)
+
+
+async def _prepare_optimization(
+    request: Request, strategy_id: str, body: "OptimizationRequest", user: dict, supabase: Any
+) -> _PreparedOptimization:
+    """Ownership, archive gate, version load, search-space validation and the budget.
+
+    Every refusal here precedes compute, so the optimisation run the quota guard reserved is
+    given back before the error is raised (QUOTA-422-01's rule, applied to refusals the
+    handler makes rather than the body validator).
+    """
+    from backend_app.backend import optimization_params as op
+    from backend_app.backend.deployment_binding import DeployRejected
+    from backend_app.backend.strategy_archive import OPERATION_BACKTEST, assert_strategy_not_archived
+    from backend_app.core.subscription_dependencies import release_unstarted_reservations
+
+    try:
+        try:
+            strategy_service = await get_strategy_service()
+            owned = await strategy_service.get_strategy(user=user, strategy_id=strategy_id)
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error("Optimization could not resolve strategy %s: %s", strategy_id, e)
+            raise HTTPException(status_code=500, detail={"error": "STRATEGY_GET_FAILED", "message": "Strategy could not be loaded."})
+        if not owned:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "STRATEGY_NOT_FOUND", "message": f"Strategy {strategy_id} not found"},
+            )
+        strategy_row = owned.get("strategy") or {}
+        try:
+            assert_strategy_not_archived(strategy_row, operation=OPERATION_BACKTEST, strategy_id=strategy_id)
+        except DeployRejected as e:
+            raise _deploy_rejected_http(e)
+
+        version_row = await _load_backtest_version(strategy_service, user, strategy_id, owned, None)
+        strategy_risk = strategy_row.get("risk")
+        graph = op.canonical_graph(version_row)
+        tunables = op.tunable_parameters(graph, strategy_risk)
+        try:
+            space = op.validate_search_space(body.parameters or {}, tunables)
+        except op.SearchSpaceError as e:
+            raise HTTPException(status_code=422, detail={"error": e.code, "message": e.message})
+
+        try:
+            method = OptimizationMethod(body.optimization_method)
+            validation_method = ValidationMethod(body.validation_method)
+        except ValueError:
+            raise HTTPException(status_code=422, detail={
+                "error": "INVALID_OPTIMIZATION_METHOD",
+                "message": f"Unknown optimisation or validation method: {body.optimization_method!r} / {body.validation_method!r}",
+            })
+        if method is OptimizationMethod.GRID_SEARCH:
+            size = op.grid_size(space)
+            if size > body.n_iterations:
+                # Refused, not truncated: the first N combinations in product order are a
+                # corner of the grid, and its "best" would read as the grid's best.
+                raise HTTPException(status_code=422, detail={
+                    "error": "GRID_LARGER_THAN_ITERATIONS",
+                    "message": (
+                        f"This grid has {size} combinations but the run allows {body.n_iterations}. "
+                        "Use fewer values per parameter, or random search."
+                    ),
+                    "grid_size": size,
+                    "n_iterations": body.n_iterations,
+                })
+            n_trials = size
+        else:
+            n_trials = body.n_iterations
+
+        search_budget = await _approved_search_budget(user, supabase, body)
+        exchange_instance = _MemoizedFeed(await _backtest_exchange_instance())
+    except HTTPException:
+        await release_unstarted_reservations(request)
+        raise
+
+    version_id = str(version_row.get("id") or "") or None
+    version_label = str(version_row.get("version") or "v1.0")
+    optimization_engine, backtest_runtime = _optimization_engine_for(body)
+
+    def build_trial(params: Dict[str, Any]) -> Any:
+        trial_graph, trial_risk = op.apply_parameters(graph, strategy_risk, params)
+        return backtest_runtime.build_version_package(
+            {"graph_json": trial_graph},
+            strategy_id=strategy_id,
+            version=version_label,
+            strategy_risk=trial_risk,
+        )
+
+    optimization_engine.set_package_builder(build_trial)
+    # The base package: the version as stored, compiled the way a plain backtest compiles it.
+    base_package = backtest_runtime.build_version_package(
+        version_row, strategy_id=strategy_id, version=version_label, strategy_risk=strategy_risk
+    )
+
+    config = OptimizationConfig(
+        method=method,
+        validation_method=validation_method,
+        # Candidates as explicit value lists: integers already rounded and de-duplicated.
+        parameters={key: {"values": values} for key, values in space.items()},
+        n_iterations=n_trials,
+        n_trials=body.n_trials,
+        training_window_days=body.training_window_days,
+        validation_window_days=body.validation_window_days,
+        test_window_days=body.test_window_days,
+        initial_capital=body.initial_capital,
+        fees=body.commission,
+        slippage=body.slippage,
+        risk_per_trade=body.risk_per_trade,
+        max_drawdown=body.max_drawdown,
+        daily_loss_limit=body.daily_loss_limit,
+        run_walk_forward=body.run_walk_forward,
+        run_monte_carlo=body.run_monte_carlo,
+        n_monte_carlo=body.n_monte_carlo,
+        run_sensitivity=body.run_sensitivity,
+        run_benchmark=body.run_benchmark,
+    )
+    config.parameters["start_date"] = body.start_date
+    config.parameters["end_date"] = body.end_date
+
+    return _PreparedOptimization(
+        strategy_service=strategy_service,
+        strategy_row=strategy_row,
+        version_id=version_id,
+        version_label=version_label,
+        engine=optimization_engine,
+        runtime=backtest_runtime,
+        package=base_package,
+        config=config,
+        search_budget=search_budget,
+        exchange_instance=exchange_instance,
+        estimated_backtests=_estimate_backtests(body, n_trials, space),
+        n_trials=n_trials,
+    )
+
+
+async def _execute_optimization(
+    prepared: _PreparedOptimization,
+    strategy_id: str,
+    body: "OptimizationRequest",
+    user: dict,
+    on_backtest: Optional[Callable[[int], Any]] = None,
+) -> Dict[str, Any]:
+    """Run a prepared optimisation, store its report, and return the API payload."""
+    runtime = prepared.runtime
+    if on_backtest is not None:
+        original = runtime.run_backtest
+        counter = {"n": 0}
+
+        async def counted(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await original(*args, **kwargs)
+            finally:
+                counter["n"] += 1
+                try:
+                    await on_backtest(counter["n"])
+                except Exception:  # noqa: BLE001 - progress is informational
+                    pass
+
+        runtime.run_backtest = counted  # type: ignore[method-assign]
+
+    research_report = await prepared.engine.generate_research_report(
+        strategy_package=prepared.package,
+        config=prepared.config,
+        user=user,
+        strategy_id=strategy_id,
+        version_id=prepared.version_id,
+        version=prepared.version_label,
+        exchange_instance=prepared.exchange_instance,
+    )
+
+    if not research_report.optimization_results:
+        # Every trial failed. A report with no trials is not a result, and storing it would
+        # put an empty "best" in the user's research history.
+        raise RuntimeError(
+            "Every optimisation trial failed - no backtest in this search completed. "
+            "Check that the date range has market data for this strategy's symbol and timeframe."
+        )
+
+    deployment_approved = research_report.overall_quality_score >= 0.6 and len(research_report.warnings) == 0
+    report_dict = _slim_report(_jsonable(research_report))
+    report_dict["deployment_gate_reason"] = (
+        "Quality score >= 0.6 and no warnings" if deployment_approved else "Failed deployment gate"
+    )
+    sb = prepared.strategy_service._get_supabase({"id": user["id"], "access_token": None})
+    if inspect.isawaitable(sb):
+        sb = await sb
+    report_data = {
+        "id": research_report.report_id,
+        "strategy_id": strategy_id,
+        "user_id": user["id"],
+        "version_id": prepared.version_id,
+        "version": prepared.version_label,
+        "optimization_method": body.optimization_method,
+        "validation_method": body.validation_method,
+        "n_iterations": prepared.n_trials,
+        "optimization_results": report_dict["optimization_results"],
+        "best_parameters": report_dict["best_parameters"],
+        "walk_forward_results": report_dict["walk_forward_results"],
+        "monte_carlo_results": report_dict["monte_carlo_results"],
+        "sensitivity_results": report_dict["sensitivity_results"],
+        "benchmark_comparison": report_dict["benchmark_comparison"],
+        "strategy_score": report_dict["strategy_score"],
+        "overall_quality_score": report_dict["overall_quality_score"],
+        "warnings": report_dict["warnings"],
+        "deployment_approved": deployment_approved,
+        "deployment_gate_reason": "Quality score >= 0.6 and no warnings" if deployment_approved else "Failed deployment gate",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = sb.table("strategy_research_reports").insert(report_data).execute()
+    if inspect.isawaitable(res):
+        await res
+
+    logger.info("[OPTIMIZATION] Research report %s generated for strategy %s", research_report.report_id, strategy_id)
+    return {
+        "status": "completed",
+        "report_id": research_report.report_id,
+        "search_budget": prepared.search_budget.to_dict(),
+        "research_report": {**report_dict, "deployment_approved": deployment_approved},
+        "deployment_approved": deployment_approved,
+    }
+
+
+@router.get("/strategies/{strategy_id}/optimize/parameters")
+@limiter.limit("60/minute")
+async def optimization_parameters(
+    request: Request,
+    strategy_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """The parameters of this strategy's current version an optimisation may search.
+
+    Each entry's ``key`` is what ``parameters`` in ``/optimize`` takes. Reading this costs no
+    quota and runs nothing.
+    """
+    from backend_app.backend import optimization_params as op
+
+    strategy_service = await get_strategy_service()
+    owned = await strategy_service.get_strategy(user=user, strategy_id=strategy_id)
+    if not owned:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "STRATEGY_NOT_FOUND", "message": f"Strategy {strategy_id} not found"},
+        )
+    version_row = await _load_backtest_version(strategy_service, user, strategy_id, owned, None)
+    try:
+        graph = op.canonical_graph(version_row)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail={
+            "error": "STRATEGY_GRAPH_UNAVAILABLE",
+            "message": "This strategy has no saved graph to optimise. Save it in the builder first.",
+        })
+    strategy_row = owned.get("strategy") or {}
+    return {
+        "strategy_id": strategy_id,
+        "version_id": version_row.get("id"),
+        "version": version_row.get("version"),
+        "symbol": strategy_row.get("symbol"),
+        "timeframe": strategy_row.get("timeframe"),
+        "parameters": op.tunable_parameters(graph, strategy_row.get("risk")),
+        "max_points_per_parameter": op.MAX_POINTS_PER_PARAMETER,
+    }
+
+
 @router.post("/strategies/{strategy_id}/optimize")
 @limiter.limit("10/minute")
-async def run_optimization(request: Request, 
+async def run_optimization(request: Request,
     strategy_id: str,
     body: OptimizationRequest,
     user: dict = Depends(get_current_user),
@@ -2175,173 +2592,115 @@ async def run_optimization(request: Request,
     _feature=Depends(require_optimization),
     _quota=Depends(check_optimization_quota),
 ):
-    """
-    Run strategy optimization using Strategy Package from compiler.
+    """Run parameter search, walk-forward, Monte Carlo, sensitivity and benchmark in one pass.
 
-    GATED AND METERED (Free 0, Trader 25, Pro Quant 100, Business 400 per month)
-    ---------------------------------------------------------------------------
-    ``require_optimization`` refuses Free outright — the plan carries no optimization allowance,
-    so a numeric limit of zero would refuse with a "capacity reached" message when the truthful
-    answer is "this is not included in your plan". ``check_optimization_quota`` then reserves one
-    run from the monthly allowance. This endpoint runs parameter search, walk-forward AND Monte
-    Carlo in one pass, which is why it costs one optimization rather than three.
-    
-    PHASE Research & Optimization: Executes comprehensive research including:
-    - Parameter optimization (Grid Search, Random Search, Bayesian, Genetic)
-    - Walk-forward analysis
-    - Monte Carlo simulation
-    - Sensitivity analysis
-    - Benchmark comparison
-    - Strategy quality scoring
-    - Overfitting detection
-    - Deployment gate validation
-    
-    Uses the exact same Strategy Package generated by the compiler.
-    Reuses existing backtesting, risk, and portfolio engines.
-    No duplicate execution runtime.
+    GATED AND METERED (Free 0, Trader 25, Pro Quant 100, Business 400 per month): one run of
+    this endpoint costs one optimization. Synchronous - a run longer than the load balancer's
+    60 s idle timeout loses its answer, so the console uses ``/optimize/start`` instead.
+
+    ``parameters`` keys are ``"<node_id>.<param>"`` or ``"risk.<key>"`` - see
+    ``GET .../optimize/parameters``. ``execution_graph`` is accepted for compatibility and
+    ignored: the strategy's stored current version is what is optimised (OPT-04).
     """
+    prepared = await _prepare_optimization(request, strategy_id, body, user, supabase)
     try:
-        # Get strategy to retrieve version info
-        strategy_service = await get_strategy_service()
-        strategy = await strategy_service.get_strategy(user=user, strategy_id=strategy_id)
-        
-        if not strategy:
-            raise HTTPException(
-                status_code=404,
-                detail={"error": "STRATEGY_NOT_FOUND", "message": f"Strategy {strategy_id} not found"}
-            )
-        
-        # Reconstruct Strategy Package from execution graph
-        from backend_app.backend.strategy_compiler import StrategyPackage, ExecutionGraph
-        
-        execution_graph = ExecutionGraph(
-            id=body.execution_graph.get("id", str(uuid4())),
-            version=body.execution_graph.get("version", "v1.0"),
-            nodes=body.execution_graph.get("nodes", []),
-            edges=body.execution_graph.get("edges", []),
-            execution_order=body.execution_graph.get("execution_order", []),
-            metadata=body.execution_graph.get("metadata", {})
-        )
-        
-        strategy_package = StrategyPackage(
-            id=str(uuid4()),
-            strategy_id=strategy_id,
-            version=strategy["version"]["version"] if strategy["version"] else "v1.0",
-            execution_graph=execution_graph,
-            metadata=execution_graph.metadata,
-            dependencies=body.execution_graph.get("dependencies", {})
-        )
-        
-        # OPT-03: a fresh engine + runtime for THIS request only, not the shared
-        # process-wide singletons (see _optimization_engine_for's own docstring).
-        optimization_engine, backtest_runtime = _optimization_engine_for(body)
-
-        # ── The aggregate search budget, before any trial runs ───────────
-        #
-        # `check_optimization_quota` above has already bounded how many SEARCHES this
-        # account may run this month. It says nothing about how big one search is, and
-        # until this gate existed the only bound on that was `n_iterations`'s own
-        # `le=1000` - so an account entitled to a 1,800-second training job could spend
-        # a thousand backtests in a single request while every individual trial looked
-        # valid. That is the aggregate bypass Phase 15 is about.
-        #
-        # Refused, not clamped: a caller who asked for 1,000 trials and silently got 200
-        # would read a best-of-200 result as a best-of-1,000 one.
-        search_budget = await _approved_search_budget(user, supabase, body)
-
-        # Inject exchange instance
-        import ccxt
-        exchange_instance = ccxt.binance()
-        
-        # Create optimization config
-        config = OptimizationConfig(
-            method=OptimizationMethod(body.optimization_method),
-            validation_method=ValidationMethod(body.validation_method),
-            parameters=body.parameters,
-            n_iterations=body.n_iterations,
-            n_trials=body.n_trials,
-            training_window_days=body.training_window_days,
-            validation_window_days=body.validation_window_days,
-            test_window_days=body.test_window_days,
-            initial_capital=body.initial_capital,
-            # OPT-01: OptimizationConfig's field is `fees`, not `commission` -- the request
-            # body's public field name stays `commission` (unchanged API shape); only the
-            # keyword passed to the dataclass was wrong, and TypeError on every call was the
-            # result, since this dataclass takes no **kwargs to swallow an unknown one.
-            fees=body.commission,
-            slippage=body.slippage,
-            risk_per_trade=body.risk_per_trade,
-            max_drawdown=body.max_drawdown,
-            daily_loss_limit=body.daily_loss_limit
-        )
-
-        # Add date range to parameters
-        config.parameters["start_date"] = body.start_date
-        config.parameters["end_date"] = body.end_date
-
-        # Generate research report
-        research_report = await optimization_engine.generate_research_report(
-            strategy_package=strategy_package,
-            config=config,
-            user=user,
-            strategy_id=strategy_id,
-            version_id=strategy["version"]["id"] if strategy["version"] else None,
-            version=strategy["version"]["version"] if strategy["version"] else "v1.0",
-            exchange_instance=exchange_instance
-        )
-        
-        # PHASE K: Deployment Gate validation
-        deployment_approved = research_report.overall_quality_score >= 0.6 and len(research_report.warnings) == 0
-        
-        # Store research report in database
-        sb = strategy_service._get_supabase({"id": user["id"], "access_token": None})
-        
-        report_data = {
-            "id": research_report.report_id,
-            "strategy_id": strategy_id,
-            "user_id": user["id"],
-            "version_id": strategy["version"]["id"] if strategy["version"] else None,
-            "version": strategy["version"]["version"] if strategy["version"] else "v1.0",
-            "optimization_method": body.optimization_method,
-            "validation_method": body.validation_method,
-            "n_iterations": body.n_iterations,
-            "optimization_results": research_report.optimization_results,
-            "best_parameters": research_report.best_parameters,
-            "walk_forward_results": research_report.walk_forward_results,
-            "monte_carlo_results": research_report.monte_carlo_results,
-            "sensitivity_results": research_report.sensitivity_results,
-            "benchmark_comparison": research_report.benchmark_comparison,
-            "strategy_score": research_report.strategy_score,
-            "overall_quality_score": research_report.overall_quality_score,
-            "warnings": research_report.warnings,
-            "deployment_approved": deployment_approved,
-            "deployment_gate_reason": "Quality score >= 0.6 and no warnings" if deployment_approved else "Failed deployment gate",
-            "created_at": datetime.now(timezone.utc).isoformat()
-        }
-        
-        sb.table("strategy_research_reports").insert(report_data).execute()
-        
-        logger.info(f"[OPTIMIZATION] Research report {research_report.report_id} generated for strategy {strategy_id}")
-        
-        return {
-            "status": "completed",
-            "report_id": research_report.report_id,
-            # What the search was permitted, beside what it produced. A reader can then
-            # tell a thorough search from one that ran at its ceiling - which changes
-            # how much weight the best-parameter result deserves.
-            "search_budget": search_budget.to_dict(),
-            "research_report": research_report,
-            "deployment_approved": deployment_approved
-        }
-        
+        return await _execute_optimization(prepared, strategy_id, body, user)
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error running optimization for strategy {strategy_id} for user {user['id']}: {e}")
         raise HTTPException(
             status_code=500,
-            detail={"error": "OPTIMIZATION_FAILED", "message": str(e)}
+            detail={"error": "OPTIMIZATION_FAILED", "message": str(_public_failure(e))},
         )
+
+
+@router.post("/strategies/{strategy_id}/optimize/start", status_code=202)
+@limiter.limit("10/minute")
+async def start_optimization(request: Request,
+    strategy_id: str,
+    body: OptimizationRequest,
+    user: dict = Depends(get_current_user),
+    supabase: Any = Depends(get_request_supabase),
+    _feature=Depends(require_optimization),
+    _quota=Depends(check_optimization_quota),
+):
+    """Start the run ``/optimize`` performs and answer at once with a job id (OPT-04).
+
+    Every refusal (ownership, archive, search space, budget) is raised here, before the job
+    exists, exactly as ``/optimize`` raises it. Poll
+    ``GET .../optimize/jobs/{job_id}``: ``running`` (with ``backtests_run`` of
+    ``estimated_backtests``), then ``completed`` with the report or ``failed`` with a reason.
+    The run lives in this process, like ``/backtests/start``: a deploy mid-run loses it, and
+    the job then stops updating - the console treats a job silent for 15 minutes as lost.
+    """
+    prepared = await _prepare_optimization(request, strategy_id, body, user, supabase)
+    job_id = str(uuid4())
+    started_at = datetime.now(timezone.utc).isoformat()
+    base = {
+        "strategy_id": strategy_id,
+        "status": "running",
+        "started_at": started_at,
+        "estimated_backtests": prepared.estimated_backtests,
+        "n_trials": prepared.n_trials,
+        "backtests_run": 0,
+    }
+    await _write_optimization_job(user["id"], job_id, base)
+
+    async def progress(n: int) -> None:
+        base["backtests_run"] = n
+        await _write_optimization_job(user["id"], job_id, base)
+
+    async def run() -> None:
+        try:
+            payload = await _execute_optimization(prepared, strategy_id, body, user, on_backtest=progress)
+            await _write_optimization_job(user["id"], job_id, {
+                **base, "status": "completed", "finished_at": datetime.now(timezone.utc).isoformat(),
+                "result": payload,
+            })
+        except Exception as e:  # noqa: BLE001 - recorded on the job, the poll reports it
+            logger.error("Optimization job %s for strategy %s failed: %s", job_id, strategy_id, e)
+            await _write_optimization_job(user["id"], job_id, {
+                **base, "status": "failed", "finished_at": datetime.now(timezone.utc).isoformat(),
+                "error": str(_public_failure(e)),
+            })
+
+    task = asyncio.ensure_future(run())
+    _RUNNING_OPTIMIZATIONS.add(task)
+    task.add_done_callback(_RUNNING_OPTIMIZATIONS.discard)
+    return {
+        "job_id": job_id,
+        "status": "running",
+        "estimated_backtests": prepared.estimated_backtests,
+        "n_trials": prepared.n_trials,
+        "search_budget": prepared.search_budget.to_dict(),
+    }
+
+
+@router.get("/strategies/{strategy_id}/optimize/jobs/{job_id}")
+@limiter.limit("120/minute")
+async def get_optimization_job(request: Request,
+    strategy_id: str,
+    job_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """One optimisation job's state. 404 for an unknown, expired or another user's job."""
+    record = None
+    try:
+        from backend_app.core.cache.redis_manager import redis_manager
+
+        raw = await redis_manager.get(_optimization_job_key(user["id"], job_id))
+        if isinstance(raw, bytes):
+            raw = raw.decode()
+        record = json.loads(raw) if raw else None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Optimization job %s could not be read (%s)", job_id, exc)
+    if not record or record.get("strategy_id") != strategy_id:
+        raise HTTPException(status_code=404, detail={
+            "error": "OPTIMIZATION_JOB_NOT_FOUND",
+            "message": "No such optimisation job (it may have expired).",
+        })
+    return record
 
 
 @router.get("/strategies/{strategy_id}/research")

@@ -204,6 +204,40 @@ const PAGE_DEPLOY_PRESENTATION = deployPresentation(PAGE_DEPLOY_ENVIRONMENT);
 const DEPLOY_TARGET_NOTE = "Fixed by this page — not selectable here";
 const DEPLOY_ELSEWHERE_NOTE = "Choose Live or Backtest from the Strategies page";
 
+/**
+ * OPT-04: the page's `{strategy, version, deployments, backtests}` envelope, from the flat
+ * strategy row `GET /api/strategies/{id}` returns plus the versions and backtests routes.
+ * A payload already in envelope form passes through, so this is safe if the route changes.
+ */
+export function normalizeStrategyDetail(row, versionsPayload, backtestsPayload) {
+  if (row && typeof row === "object" && row.strategy && typeof row.strategy === "object") {
+    return row;
+  }
+  const strategy = row && typeof row === "object" ? row : {};
+  const versions = Array.isArray(versionsPayload?.versions) ? versionsPayload.versions : [];
+  const version =
+    versions.find((v) => v && v.is_current) ||
+    versions.find((v) => v && v.version === strategy.current_version) ||
+    versions[0] ||
+    {};
+  return {
+    strategy,
+    version,
+    deployments: [],
+    backtests: Array.isArray(backtestsPayload?.backtests) ? backtestsPayload.backtests : [],
+  };
+}
+
+async function fetchJsonOrNull(url, authToken) {
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${authToken}` } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export default function StrategyDetail() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -258,7 +292,16 @@ export default function StrategyDetail() {
         throw new Error(`Strategy load failed (HTTP ${res.status})`);
       }
       const data = await res.json();
-      setStrategy(data);
+      // OPT-04: `GET /api/strategies/{id}` returns the strategy ROW, flat. This page was
+      // written for a `{strategy, version, deployments, backtests}` envelope no route
+      // returns, so the name, version, backtests and the Research tab's graph all read
+      // empty. The version and backtest list come from their own routes; a failure in
+      // either leaves that part empty rather than blanking the page.
+      const [versions, backtestList] = await Promise.all([
+        fetchJsonOrNull(`${API_BASE}/api/strategies/${strategyId}/versions`, authToken),
+        fetchJsonOrNull(`${API_BASE}/api/strategies/${strategyId}/backtests`, authToken),
+      ]);
+      setStrategy(normalizeStrategyDetail(data, versions, backtestList));
     } catch (err) {
       console.error("Error loading strategy detail:", err);
       // A background poll that fails keeps the page; only a first load blanks it.
@@ -659,7 +702,7 @@ export default function StrategyDetail() {
       {/* Tab Content */}
       <div>
         {activeTab === "overview" && <OverviewTab strategy={strategy} />}
-        {activeTab === "research" && <ResearchConsole strategyId={strategyId} versionId={version.id} executionGraph={strat.blueprint} />}
+        {activeTab === "research" && <ResearchConsole strategyId={strategyId} versionId={version.id} />}
         {activeTab === "deployments" && <DeploymentConsole strategyId={strategyId} versionId={version.id} executionGraph={strat.blueprint} />}
         {activeTab === "backtests" && <BacktestsTab backtests={backtests} strategyId={strategyId} />}
         {activeTab === "versions" && <VersionsTab strategyId={strategyId} />}

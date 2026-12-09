@@ -93,7 +93,8 @@ class TestRunOptimizationBuildsTheRealConfig:
         assert config.fees == body.commission == 0.001
 
     def test_the_route_source_no_longer_passes_commission_as_a_keyword(self):
-        src = inspect.getsource(strategy_operations.run_optimization)
+        # OPT-04 moved the config construction into the helper both optimise routes share.
+        src = inspect.getsource(strategy_operations._prepare_optimization)
         assert "commission=body.commission" not in src
         assert "fees=body.commission" in src
 
