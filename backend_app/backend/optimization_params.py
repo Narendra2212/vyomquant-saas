@@ -82,17 +82,20 @@ def _is_number(value: Any) -> bool:
 
 def tunable_parameters(
     graph: Mapping[str, Any],
-    strategy_risk: Optional[Mapping[str, Any]] = None,
+    current_risk: Optional[Mapping[str, Any]] = None,
     *,
     registry: Any = None,
 ) -> List[Dict[str, Any]]:
     """Every parameter of this strategy an optimisation may vary, with its current value.
 
+    ``current_risk`` is the per-trade risk a backtest of this strategy applies today, keyed
+    as ``strategies.risk`` is (``stop_loss_pct``, ``take_profit_pct``,
+    ``position_size_pct``) - the caller resolves it with ``resolve_backtest_risk`` so this
+    module stays free of the backtester (Requirement 22.2's importer pin).
+
     Each entry: ``key``, ``label``, ``kind`` (``integer``/``number``), ``value``, ``min``,
     ``max``, ``step`` and, for node parameters, ``node_id`` / ``block_id`` / ``param``.
     """
-    from backend_app.backend.backtest_runtime import resolve_backtest_risk
-
     out: List[Dict[str, Any]] = []
     for node in graph.get("nodes") or []:
         if not isinstance(node, Mapping):
@@ -124,14 +127,13 @@ def tunable_parameters(
                 "step": spec.step,
             })
 
-    applied = resolve_backtest_risk(dict(strategy_risk) if isinstance(strategy_risk, Mapping) else None)
+    risk_now = current_risk if isinstance(current_risk, Mapping) else {}
     for name, (label, low, high) in RISK_PARAMETERS.items():
-        resolved_key = "trade_size_pct" if name == "position_size_pct" else name
         out.append({
             "key": f"{RISK_PREFIX}{name}",
             "label": label,
             "kind": "number",
-            "value": applied.get(resolved_key),
+            "value": risk_now.get(name),
             "min": low,
             "max": high,
             "step": None,

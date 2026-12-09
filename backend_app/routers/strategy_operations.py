@@ -9,6 +9,7 @@ Replaces Bot Monitor with Strategy-centric architecture.
 A deployed Strategy IS the running trading bot.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import gzip
 import json
@@ -33,7 +34,7 @@ from backend_app.backend.metrics_service import get_metrics_service
 from backend_app.backend.backtest_service import get_backtest_service
 # from backend_app.backend.subscription_service import get_subscription_service  # DEPRECATED: Use library.py for subscriptions
 from backend_app.backend.strategy_compiler import get_compiler, CompilerError, ValidationError
-from backend_app.backend.backtest_runtime import BacktestRuntime, get_backtest_runtime
+from backend_app.backend.backtest_runtime import BacktestRuntime, get_backtest_runtime, resolve_backtest_risk
 from backend_app.backend.optimization_engine import OptimizationEngine, get_optimization_engine, OptimizationConfig, OptimizationMethod, ValidationMethod
 from backend_app.backend.deployment_manager import get_deployment_manager, DeploymentConfig as DeployConfig, DeploymentEnvironment
 # The server half of Requirement 12.7 (design.md -> "Server-side artifact resolution"). Invoked
@@ -2287,6 +2288,17 @@ def _slim_report(report: Dict[str, Any]) -> Dict[str, Any]:
     return report
 
 
+def _current_risk(strategy_risk: Any) -> Dict[str, Any]:
+    """The per-trade risk a backtest applies now, keyed as ``strategies.risk`` is."""
+
+    applied = resolve_backtest_risk(strategy_risk if isinstance(strategy_risk, dict) else None)
+    return {
+        "stop_loss_pct": applied.get("stop_loss_pct"),
+        "take_profit_pct": applied.get("take_profit_pct"),
+        "position_size_pct": applied.get("trade_size_pct"),
+    }
+
+
 class _MemoizedFeed:
     """The public feed for ONE optimisation run, with ``fetch_ohlcv`` pages memoised.
 
@@ -2312,11 +2324,22 @@ class _MemoizedFeed:
         return [list(row) if isinstance(row, (list, tuple)) else row for row in page] if isinstance(page, list) else page
 
 
+@dataclass
 class _PreparedOptimization:
     """Everything a run needs, resolved before any compute is spent."""
 
-    def __init__(self, **kw: Any) -> None:
-        self.__dict__.update(kw)
+    strategy_service: Any
+    strategy_row: Dict[str, Any]
+    version_id: Any
+    version_label: Any
+    engine: Any
+    runtime: Any
+    package: Any
+    config: Any
+    search_budget: Any
+    exchange_instance: Any
+    estimated_backtests: int
+    n_trials: int
 
 
 async def _prepare_optimization(
@@ -2356,7 +2379,7 @@ async def _prepare_optimization(
         version_row = await _load_backtest_version(strategy_service, user, strategy_id, owned, None)
         strategy_risk = strategy_row.get("risk")
         graph = op.canonical_graph(version_row)
-        tunables = op.tunable_parameters(graph, strategy_risk)
+        tunables = op.tunable_parameters(graph, _current_risk(strategy_risk))
         try:
             space = op.validate_search_space(body.parameters or {}, tunables)
         except op.SearchSpaceError as e:
@@ -2577,7 +2600,7 @@ async def optimization_parameters(
         "version": version_row.get("version"),
         "symbol": strategy_row.get("symbol"),
         "timeframe": strategy_row.get("timeframe"),
-        "parameters": op.tunable_parameters(graph, strategy_row.get("risk")),
+        "parameters": op.tunable_parameters(graph, _current_risk(strategy_row.get("risk"))),
         "max_points_per_parameter": op.MAX_POINTS_PER_PARAMETER,
     }
 

@@ -62,7 +62,7 @@ GRAPH: Dict[str, Any] = {
 
 
 def _tunables(risk=None):
-    return op.tunable_parameters(copy.deepcopy(GRAPH), risk)
+    return op.tunable_parameters(copy.deepcopy(GRAPH), SO._current_risk(risk))
 
 
 # ---------------------------------------------------------------------------
