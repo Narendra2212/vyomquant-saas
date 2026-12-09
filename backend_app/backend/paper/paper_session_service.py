@@ -4439,6 +4439,41 @@ async def step_session(
             )
             if resolved is not None:
                 produced = {**produced, "quantity": resolved}
+        # RISK-01: a `size_pct` block wired into the action can only SHRINK the order -
+        # capped at session equity x size_pct / price, whichever way the quantity was set.
+        if (
+            isinstance(produced, Mapping)
+            and produced.get("quantity") is not None
+            and isinstance(produced.get("dynamic_risk"), Mapping)
+            and produced["dynamic_risk"].get("size_pct") is not None
+        ):
+            if not sizing_account_read:
+                sizing_account_read = True
+                sizing_account = repo.read_account(
+                    supabase,
+                    user_id,
+                    currency=session.get("currency") or "USD",
+                    session_id=session_id,
+                )
+            from backend_app.backend.dynamic_risk import cap_quantity_by_dynamic_size
+
+            capped = cap_quantity_by_dynamic_size(
+                produced["quantity"],
+                produced["dynamic_risk"],
+                equity=(sizing_account or {}).get("total_equity"),
+                price=event.close,
+            )
+            if capped is None:
+                continue
+            if capped != produced["quantity"]:
+                places = getattr(config, "quantity_precision", None)
+                if isinstance(capped, Decimal) and isinstance(places, int) and places >= 0:
+                    capped = capped.quantize(
+                        max(SIZING_QUANTUM, Decimal(1).scaleb(-places)), rounding=ROUND_DOWN
+                    )
+                if not capped or capped <= 0:
+                    continue
+                produced = {**produced, "quantity": capped}
         try:
             signal = paper_signal(produced, event=event)
         except PaperSignalUnreadable as exc:

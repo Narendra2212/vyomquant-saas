@@ -36,7 +36,7 @@ from backend_app.backend.strategy_compiler import (
     load_plan,
     plan_to_engine_graph,
 )
-from backend_app.backend.dag_engine import DAGEngine
+from backend_app.backend.dag_engine import DAGEngine, resolve_dynamic_risk_arrays
 from backend_app.backend.backtesting_engine import BacktestEngine, annualization_factor
 from backend_app.core.risk_engine import RiskEngine
 from backend_app.backend.data_seeking_engine import DataEngine
@@ -838,6 +838,31 @@ class BacktestRuntime:
                 applied_risk["source"]["take_profit_pct"],
             )
 
+            # ── RISK-01: per-bar stop / target / size from builder blocks ────────
+            # An entry action may have stop / target / size series wired into it. Each
+            # bar is clamped against the strategy's own numbers above, so a block can
+            # tighten a stop or shrink a size but never loosen either. With nothing
+            # wired, the three values below are exactly the scalars resolved above.
+            dynamic_risk = dag_results.get("dynamic_risk") or {}
+            per_bar_risk = resolve_dynamic_risk_arrays(
+                dynamic_risk,
+                {
+                    "stop_loss_pct": applied_risk["stop_loss_pct"],
+                    "take_profit_pct": applied_risk["take_profit_pct"],
+                    "size_pct": applied_risk["trade_size_pct"],
+                },
+                df.index,
+            )
+            dynamic_ports = sorted(
+                port for port, series in dynamic_risk.items() if series is not None
+            )
+            if dynamic_ports:
+                logger.info(
+                    "[BACKTEST] Per-bar risk from builder blocks on %s (clamped to the "
+                    "strategy's risk block)",
+                    dynamic_ports,
+                )
+
             # Run VectorBT backtest
             stats, returned_equity_curve = await self.vectorbt_engine.run_backtest_async(
                 ohlcv_list=ohlcv_data,
@@ -847,10 +872,10 @@ class BacktestRuntime:
                 tech_short_condition=exits.values,
                 params={
                     "timeframe": timeframe,
-                    "trade_size_pct": applied_risk["trade_size_pct"],
+                    "trade_size_pct": per_bar_risk["size_pct"],
                     "ml_threshold": DEFAULT_ML_THRESHOLD,
-                    "stop_loss_pct": applied_risk["stop_loss_pct"],
-                    "take_profit_pct": applied_risk["take_profit_pct"],
+                    "stop_loss_pct": per_bar_risk["stop_loss_pct"],
+                    "take_profit_pct": per_bar_risk["take_profit_pct"],
                 }
             )
 
@@ -970,6 +995,9 @@ class BacktestRuntime:
                 # configured and we assumed 10%", which is the distinction the hardcoded
                 # literals destroyed.
                 "applied_risk": applied_risk,
+                # RISK-01: which of stop / target / size were driven per bar by builder
+                # blocks (each clamped to `applied_risk`). Empty when none were wired.
+                "dynamic_risk_ports": dynamic_ports,
                 # The accepted-but-unapplied configuration fields, so a caller can tell a
                 # control from a decoration. See CONFIGURATION_FIELDS_NOT_APPLIED.
                 "configuration_not_applied": dict(CONFIGURATION_FIELDS_NOT_APPLIED),

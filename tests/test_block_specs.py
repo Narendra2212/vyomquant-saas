@@ -292,15 +292,37 @@ class TestActionBlocks:
                         f"{spec.block_id}.{key}"
                     )
 
+    @staticmethod
+    def _is_entry(spec):
+        meta = spec.metadata
+        return (
+            meta.get("intent") == "entry"
+            and meta.get("side") in ("buy", "sell")
+            and not meta.get("reduce_only_forced")
+        )
+
     def test_every_action_accepts_exactly_one_signal_input(self, actions):
+        # RISK-01: an ENTRY action also takes the optional per-bar risk ports; the one
+        # required input, and the only one that can trigger an order, is still `signal`.
+        from backend_app.backend.strategy_dag.block_specs import RISK_INPUT_PORTS
+
         for spec in actions:
-            assert [port.name for port in spec.inputs] == ["signal"], spec.block_id
+            expected = ["signal"] + (list(RISK_INPUT_PORTS) if self._is_entry(spec) else [])
+            assert [port.name for port in spec.inputs] == expected, spec.block_id
             assert spec.input_port("signal").type is PortType.SIGNAL
             assert spec.input_port("signal").required is True
+            assert [p.name for p in spec.inputs if p.required] == ["signal"], spec.block_id
 
     def test_actions_only_accept_logic_predecessors(self, actions):
+        # Exits stay LOGIC-only. Entries also admit INDICATOR / MATH, which the validator
+        # lets reach the risk ports only (stage 9 holds `signal` to decisions).
+        from backend_app.backend.strategy_dag.block_specs import RISK_INPUT_PREDECESSORS
+
         for spec in actions:
-            assert spec.allowed_predecessor_categories == (BlockCategory.LOGIC,), spec.block_id
+            expected = (
+                RISK_INPUT_PREDECESSORS if self._is_entry(spec) else (BlockCategory.LOGIC,)
+            )
+            assert spec.allowed_predecessor_categories == expected, spec.block_id
 
     def test_quantity_type_options_are_the_design_set(self):
         spec = get_block_spec("action_buy_market")

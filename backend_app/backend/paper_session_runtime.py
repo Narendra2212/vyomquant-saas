@@ -499,6 +499,13 @@ class PaperDagRuntime:
                     sizing.get("quantity_type"),
                 )
 
+        # RISK-01: the risk inputs the action read on this bar. The session step caps the
+        # resolved quantity with them (a block can only shrink an order); stop / target are
+        # carried as declared.
+        dynamic_risk = getattr(intent, "dynamic_risk", None)
+        if dynamic_risk:
+            signal["dynamic_risk"] = dict(dynamic_risk)
+
         return signal
 
 

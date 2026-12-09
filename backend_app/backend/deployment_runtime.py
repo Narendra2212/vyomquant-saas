@@ -652,6 +652,13 @@ class GraphSignalEvaluator:
                 sizing if isinstance(sizing, Mapping) else {},
                 price=price, equity=equity, free_quote=free_quote, position_base=position,
             )
+        if qty is not None and decision in ("BUY", "SELL"):
+            # RISK-01: a `size_pct` block can only shrink the order, never grow it.
+            from backend_app.backend.dag_engine import cap_quantity_by_dynamic_size
+
+            qty = cap_quantity_by_dynamic_size(
+                qty, signal.get("dynamic_risk"), equity=equity, price=price
+            )
         if qty is None:
             self._refuse("SIZE_UNRESOLVABLE", f"decision={decision}")
             return None
