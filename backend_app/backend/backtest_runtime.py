@@ -536,47 +536,24 @@ class BacktestRuntime:
         )
         return loaded
 
-    async def run_version_backtest(
+    def build_version_package(
         self,
         version_row: Any,
-        user: dict,
-        strategy_id: str,
-        version_id: str,
-        version: str,
-        start_date: str,
-        end_date: str,
-        exchange_instance,
         *,
+        strategy_id: str,
+        version: str,
         strategy_risk: Optional[Dict[str, Any]],
         registry: Any = None,
-        on_record_created: Optional[Callable[[str], None]] = None,
-    ) -> Dict:
-        """Backtest a stored version from its persisted plan.
+    ) -> StrategyPackage:
+        """The engine-ready ``StrategyPackage`` for a stored version (or a bare graph).
 
-        The plan-shaped entry point for :meth:`run_backtest`: it resolves the version's
-        ``CompiledPlan`` through :meth:`load_version_plan`, adapts it to the node/edge
-        lists the DAG engine consumes, and then reuses the existing simulation path
-        unchanged - the market simulator, the risk engine and the portfolio engine are
-        untouched by task 2.4.
-
-        Market identity comes from the graph's DATA nodes, so nothing here falls back to
-        ``BTC/USDT`` / ``15m`` (SB-06).
-
-        Parameters
-        ----------
-        strategy_risk
-            The strategy's ``strategies.risk`` dict, which carries the per-trade risk the
-            LIVE path applies. KEYWORD-ONLY AND WITHOUT A DEFAULT, deliberately: the
-            per-trade risk used to be three literals inside :meth:`run_backtest`, and a
-            default here would be the same defect one layer up - a caller that forgot to
-            pass it would get a silently different simulation from the one the strategy
-            will trade. ``None`` is accepted and means "this strategy has no risk block",
-            which is the common case because the column defaults to ``'{}'``; it resolves
-            to documented defaults that the result reports. See
-            :func:`resolve_backtest_risk`.
-
-            The value cannot be read from ``version_row``: ``strategy_versions`` has no
-            risk column. It comes from the strategy row the route has already loaded.
+        Split out of :meth:`run_version_backtest` (OPT-04) so the optimiser builds every
+        trial exactly the way a plain backtest builds its one run: the graph is loaded and
+        compiled through :meth:`load_version_plan`, adapted with ``plan_to_engine_graph``,
+        and its market identity is read from the DATA nodes. ``version_row`` can be a
+        version row or any mapping ``load_plan`` accepts, including ``{"graph_json": ...}``
+        holding a trial's edited graph, which then recompiles (and re-validates) because
+        its hash no longer matches a stored plan.
         """
         from backend_app.backend.strategy_dag.schema import BlockCategory
 
@@ -638,6 +615,58 @@ class BacktestRuntime:
             execution_graph=execution_graph,
             metadata=execution_graph.metadata,
             dependencies={},
+        )
+
+        return package
+
+    async def run_version_backtest(
+        self,
+        version_row: Any,
+        user: dict,
+        strategy_id: str,
+        version_id: str,
+        version: str,
+        start_date: str,
+        end_date: str,
+        exchange_instance,
+        *,
+        strategy_risk: Optional[Dict[str, Any]],
+        registry: Any = None,
+        on_record_created: Optional[Callable[[str], None]] = None,
+    ) -> Dict:
+        """Backtest a stored version from its persisted plan.
+
+        The plan-shaped entry point for :meth:`run_backtest`: it resolves the version's
+        ``CompiledPlan`` through :meth:`load_version_plan`, adapts it to the node/edge
+        lists the DAG engine consumes, and then reuses the existing simulation path
+        unchanged - the market simulator, the risk engine and the portfolio engine are
+        untouched by task 2.4.
+
+        Market identity comes from the graph's DATA nodes, so nothing here falls back to
+        ``BTC/USDT`` / ``15m`` (SB-06).
+
+        Parameters
+        ----------
+        strategy_risk
+            The strategy's ``strategies.risk`` dict, which carries the per-trade risk the
+            LIVE path applies. KEYWORD-ONLY AND WITHOUT A DEFAULT, deliberately: the
+            per-trade risk used to be three literals inside :meth:`run_backtest`, and a
+            default here would be the same defect one layer up - a caller that forgot to
+            pass it would get a silently different simulation from the one the strategy
+            will trade. ``None`` is accepted and means "this strategy has no risk block",
+            which is the common case because the column defaults to ``'{}'``; it resolves
+            to documented defaults that the result reports. See
+            :func:`resolve_backtest_risk`.
+
+            The value cannot be read from ``version_row``: ``strategy_versions`` has no
+            risk column. It comes from the strategy row the route has already loaded.
+        """
+        package = self.build_version_package(
+            version_row,
+            strategy_id=strategy_id,
+            version=version,
+            strategy_risk=strategy_risk,
+            registry=registry,
         )
 
         return await self.run_backtest(

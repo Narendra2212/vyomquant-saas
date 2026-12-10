@@ -391,6 +391,12 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         handler="backend_app.routers.strategy_operations:run_optimization",
     ),
     MutatingRoute(
+        key="strategy_operations.start_optimization",
+        method="POST",
+        path=f"/api/strategies/{_ID}/optimize/start",
+        handler="backend_app.routers.strategy_operations:start_optimization",
+    ),
+    MutatingRoute(
         key="strategy_operations.deploy_strategy_pipeline",
         method="POST",
         path=f"/api/strategies/{_ID}/deploy-pipeline",

@@ -76,6 +76,68 @@ def _equity_curve_returns(results: Dict[str, Any]) -> List[float]:
     return returns.tolist()
 
 
+def _num(value: Any) -> float:
+    """A metric as a float, with an unmeasured (``None``/non-finite) figure as 0.0."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return out if np.isfinite(out) else 0.0
+
+
+def _trial_score(metrics: Dict[str, Any]) -> Tuple[float, float]:
+    """Rank key for a trial: Sharpe, then total return; an unmeasured figure ranks last.
+
+    Backtests report an unavailable Sharpe as ``None`` rather than a fake 0, and comparing
+    ``None`` with a float raised inside ``sorted``.
+    """
+    def num(value: Any) -> float:
+        try:
+            out = float(value)
+        except (TypeError, ValueError):
+            return float("-inf")
+        return out if np.isfinite(out) else float("-inf")
+
+    return (num(metrics.get("sharpe_ratio")), num(metrics.get("total_return_pct")))
+
+
+def bootstrap_trades(pnl: List[float], initial_capital: float, n_simulations: int, seed: int) -> Dict[str, Any]:
+    """Resample closed-trade P&L with replacement and summarise the resulting equity paths.
+
+    Pure and deterministic for a given ``seed`` so a report can be reproduced. Drawdown is
+    reported as a positive percentage of the running peak, the convention
+    ``max_drawdown_pct`` already uses in backtest results.
+    """
+    rng = np.random.default_rng(seed)
+    trades = np.asarray(pnl, dtype=float)
+    capital = float(initial_capital) if initial_capital and initial_capital > 0 else 1.0
+    draws = rng.choice(trades, size=(int(n_simulations), trades.size), replace=True)
+    equity = capital + np.cumsum(draws, axis=1)
+    equity = np.concatenate([np.full((equity.shape[0], 1), capital), equity], axis=1)
+    peaks = np.maximum.accumulate(equity, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dd = np.where(peaks > 0, (peaks - equity) / peaks, 1.0)
+    max_dd_pct = np.clip(dd.max(axis=1), 0.0, 1.0) * 100.0
+    total_return_pct = (equity[:, -1] - capital) / capital * 100.0
+
+    def band(values: np.ndarray) -> Tuple[float, float]:
+        return (float(np.percentile(values, 5)), float(np.percentile(values, 95)))
+
+    return {
+        "metrics": {
+            "total_return_pct": float(np.mean(total_return_pct)),
+            "median_return_pct": float(np.median(total_return_pct)),
+            "max_drawdown_pct": float(np.mean(max_dd_pct)),
+            "worst_drawdown_pct": float(np.max(max_dd_pct)),
+            "probability_of_loss_pct": float(np.mean(total_return_pct < 0) * 100.0),
+        },
+        "confidence_intervals": {
+            "total_return_pct": band(total_return_pct),
+            "max_drawdown_pct": band(max_dd_pct),
+        },
+    }
+
+
 class OptimizationMethod(Enum):
     """Optimization methods."""
     GRID_SEARCH = "grid_search"
@@ -109,6 +171,15 @@ class OptimizationConfig:
     risk_per_trade: float = 0.01
     max_drawdown: float = 0.2
     daily_loss_limit: float = 0.05
+    # OPT-04: the request's run flags. They were accepted by the API and then ignored -
+    # every report ran every analysis, and Monte Carlo always ran 100 simulations.
+    run_walk_forward: bool = True
+    run_monte_carlo: bool = True
+    n_monte_carlo: int = 100
+    run_sensitivity: bool = True
+    run_benchmark: bool = True
+    #: Seed for the Monte Carlo bootstrap; ``None`` draws a fresh one (reported back).
+    monte_carlo_seed: Optional[int] = None
 
 
 @dataclass
@@ -185,7 +256,19 @@ class OptimizationEngine:
     def __init__(self):
         self.backtest_runtime = None  # Injected at runtime
         self._optimization_history: List[OptimizationResult] = []
+        self.package_builder: Optional[Callable[[Dict[str, Any]], StrategyPackage]] = None
     
+    def set_package_builder(self, builder: Optional[Callable[[Dict[str, Any]], StrategyPackage]]) -> None:
+        """OPT-04: build each trial's package from its parameters.
+
+        The builder receives the trial's parameter dict (``"<node_id>.<param>"`` and
+        ``"risk.<key>"`` keys) and returns a freshly compiled package - see
+        ``optimization_params.apply_parameters`` and
+        ``BacktestRuntime.build_version_package``. Without one, the legacy behaviour (values
+        written into ``execution_graph.metadata``) is kept for callers that still rely on it.
+        """
+        self.package_builder = builder
+
     def set_backtest_runtime(self, backtest_runtime: BacktestRuntime):
         """Inject backtest runtime."""
         self.backtest_runtime = backtest_runtime
@@ -477,73 +560,87 @@ class OptimizationEngine:
         version_id: str,
         version: str,
         exchange_instance,
-        n_simulations: int = 100
+        n_simulations: Optional[int] = None,
     ) -> List[MonteCarloResult]:
+        """Monte Carlo over the best parameter set's own closed trades (OPT-04).
+
+        METHOD: a trade bootstrap. The best trial's closed trades (``net_pnl``, after fees)
+        are resampled WITH replacement, in random order, ``n_simulations`` times; each
+        resample is replayed as an equity path from ``initial_capital``. The spread of those
+        paths' total return and maximum drawdown is the uncertainty of the result given the
+        trades the strategy actually produced - how much of the headline figure is the luck
+        of which trades happened, and in which order.
+
+        WHAT IT REPLACED, AND WHY. The previous version ran ``n_simulations`` full
+        backtests of the UN-optimised package with jittered fees/slippage set on attributes
+        the run then overwrote, and built each "confidence interval" from a one-element list
+        - so lower == upper == the point value, every time, and 100 backtests could not
+        finish inside a request. This needs no extra backtest when the search already ran the
+        best parameters; it runs exactly one otherwise.
+
+        Returns ``[MonteCarloResult]`` whose ``metrics`` hold mean ``total_return_pct`` and
+        ``max_drawdown_pct`` plus ``probability_of_loss_pct``, and whose
+        ``confidence_intervals`` hold the 5th-95th percentile band of each. With fewer than
+        two closed trades there is nothing to resample: the result says so in
+        ``scenario_params["reason"]`` with ``n_simulations == 0``.
         """
-        Run Monte Carlo simulation.
-        
-        PHASE F: Monte Carlo Simulation
-        100-1000 simulations with random variations in:
-        - Trade randomization
-        - Order randomization
-        - Slippage variation
-        - Fee variation
-        - Latency variation
-        """
-        logger.info(f"[MONTE_CARLO] Running {n_simulations} simulations")
-        
-        results = []
-        
-        # Get best parameters
-        best_params = self._get_best_parameters(self._optimization_history)
-        
-        for i in range(n_simulations):
-            # Randomize scenario parameters
-            scenario_params = self._randomize_scenario(config)
-            
-            logger.info(f"[MONTE_CARLO] Simulation {i+1}/{n_simulations}")
-            
-            # Modify backtest runtime with scenario parameters
-            self.backtest_runtime.vectorbt_engine.slippage = scenario_params["slippage"]
-            self.backtest_runtime.vectorbt_engine.fees = scenario_params["fees"]
-            
-            # Run backtest
-            try:
-                backtest_result = await self.backtest_runtime.run_backtest(
-                    strategy_package=strategy_package,
-                    user=user,
-                    strategy_id=strategy_id,
-                    version_id=version_id,
-                    version=version,
-                    start_date=config.parameters.get("start_date", "2023-01-01"),
-                    end_date=config.parameters.get("end_date", "2023-12-31"),
-                    exchange_instance=exchange_instance
-                )
-                
-                # Calculate confidence intervals
-                metrics = backtest_result["results"]
-                confidence_intervals = self._calculate_confidence_intervals(
-                    [metrics], n_simulations
-                )
-                
-                result = MonteCarloResult(
-                    simulation_id=str(uuid4()),
-                    scenario_params=scenario_params,
-                    metrics=metrics,
-                    confidence_intervals=confidence_intervals,
-                    n_simulations=1
-                )
-                
-                results.append(result)
-                
-            except Exception as e:
-                logger.error(f"[MONTE_CARLO] Simulation {i+1} failed: {e}")
-        
-        # Aggregate results
-        aggregated = self._aggregate_monte_carlo_results(results)
-        
-        return [aggregated]
-    
+        n_sims = int(n_simulations or config.n_monte_carlo or 100)
+        seed = config.monte_carlo_seed
+        if seed is None:
+            seed = int(np.random.SeedSequence().generate_state(1)[0])
+
+        best = None
+        if self._optimization_history:
+            best = max(self._optimization_history, key=lambda r: _trial_score(r.metrics))
+        if best is not None:
+            parameters = best.parameters
+            metrics = best.metrics
+        else:
+            parameters = {}
+            backtest = await self.backtest_runtime.run_backtest(
+                strategy_package=self._modify_package_parameters(strategy_package, {}),
+                user=user,
+                strategy_id=strategy_id,
+                version_id=version_id,
+                version=version,
+                start_date=config.parameters.get("start_date", "2023-01-01"),
+                end_date=config.parameters.get("end_date", "2023-12-31"),
+                exchange_instance=exchange_instance,
+            )
+            metrics = backtest["results"]
+
+        pnl = [
+            float(t.get("net_pnl"))
+            for t in (metrics.get("trades") or [])
+            if isinstance(t, dict) and t.get("net_pnl") is not None and np.isfinite(float(t.get("net_pnl")))
+        ]
+        scenario = {
+            "method": "trade_bootstrap",
+            "parameters": parameters,
+            "n_trades": len(pnl),
+            "seed": seed,
+        }
+        if len(pnl) < 2:
+            scenario["reason"] = (
+                "fewer than two closed trades - there is no trade distribution to resample"
+            )
+            return [MonteCarloResult(
+                simulation_id=str(uuid4()),
+                scenario_params=scenario,
+                metrics={},
+                confidence_intervals={},
+                n_simulations=0,
+            )]
+
+        summary = bootstrap_trades(pnl, float(config.initial_capital), n_sims, seed)
+        return [MonteCarloResult(
+            simulation_id=str(uuid4()),
+            scenario_params=scenario,
+            metrics=summary["metrics"],
+            confidence_intervals=summary["confidence_intervals"],
+            n_simulations=n_sims,
+        )]
+
     async def run_sensitivity_analysis(
         self,
         strategy_package: StrategyPackage,
@@ -569,11 +666,15 @@ class OptimizationEngine:
         
         # Analyze each parameter
         for param_name, param_config in config.parameters.items():
-            if isinstance(param_config, dict) and "range" in param_config:
-                param_range = param_config["range"]
-                n_points = param_config.get("n_points", 20)
-                
-                param_values = np.linspace(param_range[0], param_range[1], n_points)
+            if isinstance(param_config, dict) and ("range" in param_config or "values" in param_config):
+                if "values" in param_config:
+                    param_values = np.asarray(list(param_config["values"]), dtype=float)
+                else:
+                    param_range = param_config["range"]
+                    n_points = param_config.get("n_points", 20)
+                    param_values = np.linspace(param_range[0], param_range[1], n_points)
+                if len(param_values) < 2:
+                    continue
                 metrics_surface = {}
                 
                 for param_value in param_values:
@@ -704,20 +805,34 @@ class OptimizationEngine:
             strategy_package, config, user, strategy_id, version_id, version, exchange_instance
         )
 
-        walk_forward_results = await self.run_walk_forward_analysis(
-            strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+        # OPT-04: each analysis runs only when the request asked for it. An analysis that
+        # was not run reports empty, not a default that looks measured.
+        walk_forward_results = (
+            await self.run_walk_forward_analysis(
+                strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+            )
+            if config.run_walk_forward else []
         )
 
-        monte_carlo_results = await self.run_monte_carlo_simulation(
-            strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+        monte_carlo_results = (
+            await self.run_monte_carlo_simulation(
+                strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+            )
+            if config.run_monte_carlo else []
         )
 
-        sensitivity_results = await self.run_sensitivity_analysis(
-            strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+        sensitivity_results = (
+            await self.run_sensitivity_analysis(
+                strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+            )
+            if config.run_sensitivity else []
         )
 
-        benchmark_comparison = await self.run_benchmark_comparison(
-            strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+        benchmark_comparison = (
+            await self.run_benchmark_comparison(
+                strategy_package, config, user, strategy_id, version_id, version, exchange_instance
+            )
+            if config.run_benchmark else {}
         )
         
         # Calculate strategy score
@@ -792,6 +907,10 @@ class OptimizationEngine:
     
     def _modify_package_parameters(self, strategy_package: StrategyPackage, params: Dict) -> StrategyPackage:
         """Modify strategy package with new parameters."""
+        builder = getattr(self, "package_builder", None)
+        if builder is not None:
+            return builder({k: v for k, v in params.items() if k not in ("start_date", "end_date")})
+
         # Deep copy to avoid modifying original
         modified = copy.deepcopy(strategy_package)
         
@@ -806,11 +925,7 @@ class OptimizationEngine:
             return {}
         
         # Sort by Sharpe ratio (or total return)
-        sorted_results = sorted(
-            results,
-            key=lambda r: r.metrics.get("sharpe_ratio", r.metrics.get("total_return_pct", 0)),
-            reverse=True
-        )
+        sorted_results = sorted(results, key=lambda r: _trial_score(r.metrics), reverse=True)
         
         return sorted_results[0].parameters
     
@@ -926,60 +1041,6 @@ class OptimizationEngine:
 
         return self._get_best_parameters(window_results)
 
-    def _randomize_scenario(self, config: OptimizationConfig) -> Dict:
-        """Randomize scenario parameters for Monte Carlo."""
-        return {
-            "slippage": np.random.uniform(
-                config.slippage * 0.5,
-                config.slippage * 1.5
-            ),
-            "fees": np.random.uniform(
-                config.fees * 0.8,
-                config.fees * 1.2
-            ),
-            "latency_ms": np.random.uniform(0, 100)
-        }
-    
-    def _calculate_confidence_intervals(self, metrics_list: List[Dict], n_simulations: int) -> Dict:
-        """Calculate confidence intervals from Monte Carlo results."""
-        confidence_intervals = {}
-        
-        for metric_name in ["total_return_pct", "sharpe_ratio", "max_drawdown"]:
-            values = [m.get(metric_name, 0) for m in metrics_list]
-            
-            if values:
-                lower = np.percentile(values, 5)
-                upper = np.percentile(values, 95)
-                confidence_intervals[metric_name] = (lower, upper)
-        
-        return confidence_intervals
-    
-    def _aggregate_monte_carlo_results(self, results: List[MonteCarloResult]) -> MonteCarloResult:
-        """Aggregate Monte Carlo simulation results."""
-        # Aggregate metrics
-        all_metrics = [r.metrics for r in results]
-        
-        aggregated_metrics = {}
-        for metric_name in ["total_return_pct", "sharpe_ratio", "max_drawdown"]:
-            values = [m.get(metric_name, 0) for m in all_metrics]
-            aggregated_metrics[metric_name] = np.mean(values)
-        
-        # Aggregate confidence intervals
-        all_cis = [r.confidence_intervals for r in results]
-        aggregated_cis = {}
-        for metric_name in ["total_return_pct", "sharpe_ratio", "max_drawdown"]:
-            lower_values = [ci.get(metric_name, (0, 0))[0] for ci in all_cis]
-            upper_values = [ci.get(metric_name, (0, 0))[1] for ci in all_cis]
-            aggregated_cis[metric_name] = (np.mean(lower_values), np.mean(upper_values))
-        
-        return MonteCarloResult(
-            simulation_id=str(uuid4()),
-            scenario_params={"aggregated": True},
-            metrics=aggregated_metrics,
-            confidence_intervals=aggregated_cis,
-            n_simulations=len(results)
-        )
-    
     async def _run_buy_hold_benchmark(
         self,
         strategy_package: StrategyPackage,
@@ -1109,21 +1170,23 @@ class OptimizationEngine:
         
         # Return score (Sharpe ratio)
         if optimization_results:
-            best_sharpe = max(r.metrics.get("sharpe_ratio", 0) for r in optimization_results)
-            score["return"] = min(best_sharpe / 2.0, 1.0)  # Normalize to 0-1
+            best_sharpe = max(_num(r.metrics.get("sharpe_ratio")) for r in optimization_results)
+            score["return"] = min(max(best_sharpe / 2.0, 0.0), 1.0)  # Normalize to 0-1
         else:
             score["return"] = 0.0
         
         # Risk score (inverse of max drawdown)
         if optimization_results:
-            avg_dd = np.mean([r.metrics.get("max_drawdown", 0) for r in optimization_results])
+            # OPT-04: results emit `max_drawdown_pct`; `max_drawdown` never existed, so this
+            # scored every strategy as drawdown-free.
+            avg_dd = np.mean([abs(_num(r.metrics.get("max_drawdown_pct"))) for r in optimization_results])
             score["risk"] = max(1.0 - avg_dd / 50.0, 0.0)  # Normalize
         else:
             score["risk"] = 0.0
         
         # Stability score (walk-forward consistency)
         if walk_forward_results:
-            test_returns = [r.test_metrics.get("total_return_pct", 0) for r in walk_forward_results]
+            test_returns = [_num(r.test_metrics.get("total_return_pct")) for r in walk_forward_results]
             if test_returns:
                 score["stability"] = 1.0 - np.std(test_returns) / np.mean(np.abs(test_returns)) if np.mean(np.abs(test_returns)) > 0 else 0.0
             else:
@@ -1132,16 +1195,22 @@ class OptimizationEngine:
             score["stability"] = 0.0
         
         # Robustness score (Monte Carlo confidence interval width)
-        if monte_carlo_results:
-            ci_width = monte_carlo_results[0].confidence_intervals.get("total_return_pct", (0, 0))
-            width = ci_width[1] - ci_width[0]
+        ci_band = (
+            monte_carlo_results[0].confidence_intervals.get("total_return_pct")
+            if monte_carlo_results else None
+        )
+        if ci_band:
+            # OPT-04: only a measured band scores. A bootstrap with nothing to resample has
+            # no band, and the old (0, 0) default scored that as perfect robustness.
+            width = ci_band[1] - ci_band[0]
             score["robustness"] = max(1.0 - width / 100.0, 0.0)  # Normalize
         else:
             score["robustness"] = 0.5
         
         # Consistency score (win rate)
         if optimization_results:
-            avg_wr = np.mean([r.metrics.get("win_rate", 0) for r in optimization_results])
+            # OPT-04: results emit `win_rate_pct`; `win_rate` never existed, so this was always 0.
+            avg_wr = np.mean([_num(r.metrics.get("win_rate_pct")) for r in optimization_results])
             score["consistency"] = avg_wr / 100.0
         else:
             score["consistency"] = 0.0
@@ -1164,8 +1233,8 @@ class OptimizationEngine:
         
         # Overfitting risk (train vs test performance difference)
         if walk_forward_results:
-            train_returns = [r.train_metrics.get("total_return_pct", 0) for r in walk_forward_results]
-            test_returns = [r.test_metrics.get("total_return_pct", 0) for r in walk_forward_results]
+            train_returns = [_num(r.train_metrics.get("total_return_pct")) for r in walk_forward_results]
+            test_returns = [_num(r.test_metrics.get("total_return_pct")) for r in walk_forward_results]
             if train_returns and test_returns:
                 overfit = (np.mean(train_returns) - np.mean(test_returns)) / abs(np.mean(train_returns)) if np.mean(train_returns) != 0 else 0
                 score["overfitting_risk"] = max(1.0 - abs(overfit), 0.0)
@@ -1203,8 +1272,8 @@ class OptimizationEngine:
         warnings = []
         
         if walk_forward_results:
-            train_returns = [r.train_metrics.get("total_return_pct", 0) for r in walk_forward_results]
-            test_returns = [r.test_metrics.get("total_return_pct", 0) for r in walk_forward_results]
+            train_returns = [_num(r.train_metrics.get("total_return_pct")) for r in walk_forward_results]
+            test_returns = [_num(r.test_metrics.get("total_return_pct")) for r in walk_forward_results]
             
             if train_returns and test_returns:
                 avg_train = np.mean(train_returns)
