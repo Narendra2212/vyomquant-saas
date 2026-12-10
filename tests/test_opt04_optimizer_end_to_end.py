@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 from typing import Any, Dict, List
 
 import numpy as np
@@ -355,6 +356,10 @@ class _Table:
         return self
 
     def insert(self, payload):
+        # PostgREST sends the payload as JSON. Serialise it here as the real client does, so
+        # a numpy scalar reaching an insert fails this suite instead of production (it did:
+        # "Object of type bool_ is not JSON serializable" after every run's last backtest).
+        json.dumps(payload)
         self.payload = payload
         return self
 
@@ -484,6 +489,23 @@ class TestRoutes:
         assert "trades" not in report["optimization_results"][0]["metrics"]
         inserted = [p for name, p in client.service.store["inserted"] if name == "strategy_research_reports"]
         assert len(inserted) == 1 and inserted[0]["version_id"] == VERSION_ID
+
+    def test_a_numpy_score_below_the_gate_still_stores_the_report(self, client, monkeypatch):
+        # Production: the score is a numpy float, so `score >= 0.6` is a numpy bool_. Below the
+        # gate, `np.False_ and ...` short-circuits to that bool_, which reached the insert and
+        # failed every run after its last backtest. The fake insert serialises like PostgREST.
+        real = OptimizationEngine._calculate_strategy_score
+
+        def numpy_score(self, *a, **k):
+            score = real(self, *a, **k)
+            return {key: np.float64(0.3) for key in score}
+
+        monkeypatch.setattr(OptimizationEngine, "_calculate_strategy_score", numpy_score)
+        res = client.post(f"/api/strategies/{STRATEGY_ID}/optimize", json=BODY)
+        assert res.status_code == 200, res.text
+        assert res.json()["deployment_approved"] is False
+        inserted = [p for name, p in client.service.store["inserted"] if name == "strategy_research_reports"]
+        assert len(inserted) == 1 and inserted[0]["deployment_approved"] is False
 
     def test_an_unknown_parameter_is_a_422_before_anything_runs(self, client):
         res = client.post(f"/api/strategies/{STRATEGY_ID}/optimize",
