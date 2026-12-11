@@ -2520,7 +2520,12 @@ async def _execute_optimization(
             "Check that the date range has market data for this strategy's symbol and timeframe."
         )
 
-    deployment_approved = research_report.overall_quality_score >= 0.6 and len(research_report.warnings) == 0
+    # bool(): the score is a numpy float, so the comparison is a numpy bool_, which neither
+    # the PostgREST insert nor the job record can serialise (found live: every run failed
+    # after its last backtest with "Object of type bool_ is not JSON serializable").
+    deployment_approved = bool(
+        float(research_report.overall_quality_score) >= 0.6 and len(research_report.warnings) == 0
+    )
     report_dict = _slim_report(_jsonable(research_report))
     report_dict["deployment_gate_reason"] = (
         "Quality score >= 0.6 and no warnings" if deployment_approved else "Failed deployment gate"
