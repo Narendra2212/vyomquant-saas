@@ -98,6 +98,26 @@ jobs:
           
           echo "=== All Required Variables Present ==="
 
+          # GA4 is OPTIONAL and checked separately, WITHOUT exit 1. The four above are
+          # load-bearing -- the app cannot reach its API or its database without them, so a
+          # missing one must stop the deploy. A missing Measurement ID only means the site
+          # ships without analytics: `src/bootstrap.js`'s isDummyValue() guard no-ops the
+          # loader, nothing throws, and no partial or broken tag is served. Failing the
+          # deploy over it would block a working release for a reporting gap.
+          #
+          # A VARIABLE, NOT A SECRET (`vars.` not `secrets.`). A GA4 Measurement ID is
+          # public by design: it is in the `gtag/js?id=` URL of every page that loads the
+          # tag, so anyone can read it with View Source. Holding it as a secret would buy
+          # no confidentiality and cost real diagnosability -- Actions masks secret values
+          # in logs, so the echo below could not confirm WHICH id was built, which is the
+          # one thing this check is for. It is also why the value can be printed here.
+          if [ -z "${{ vars.VITE_GA_TRACKING_ID }}" ]; then
+            echo "⚠️  VITE_GA_TRACKING_ID: NOT SET — the build will ship without GA4"
+            echo "    Set it under Settings > Secrets and variables > Actions > Variables."
+          else
+            echo "✅ VITE_GA_TRACKING_ID: PRESENT (${{ vars.VITE_GA_TRACKING_ID }})"
+          fi
+
       - name: Build frontend
         working-directory: ./algo22-terminal
         run: npm run build
@@ -109,6 +129,15 @@ jobs:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_URL }}
           VITE_WS_URL: ${{ secrets.VITE_WS_URL }}
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          # ON THE BUILD STEP, which is the only place it can work. Vite inlines
+          # `import.meta.env.VITE_*` at BUILD time, so a variable present only on the
+          # deploy/upload steps would never reach the bundle -- the exact failure this
+          # analytics integration was shipped broken by: the variable was read by
+          # `src/bootstrap.js` but set by nothing in this workflow, so it compiled to
+          # `undefined`, isDummyValue() no-oped the loader, and no tag was ever sent from
+          # production. The "Verify GA4 Measurement ID embedded in build" step below
+          # confirms it actually landed, rather than trusting this line.
+          VITE_GA_TRACKING_ID: ${{ vars.VITE_GA_TRACKING_ID }}
 
       # CI-03: release provenance. The deployed UI states which commit built it, so "which
       # frontend runs against which backend" is answerable from the running system
@@ -205,6 +234,47 @@ jobs:
           fi
           
           echo "=== Build Verification Complete ==="
+
+      # Proves the Measurement ID reached the BUNDLE, not merely the job environment.
+      # Separate from the Supabase step above because it is conditional: it has nothing to
+      # assert when the variable is unset, and it must not fail the deploy in that case.
+      #
+      # It greps the whole of dist/assets rather than the index bundle alone: the id is read
+      # in `src/bootstrap.js`, a second entry module in index.html, so Rollup is free to
+      # place it in its own chunk and a check scoped to index-*.js would be looking in the
+      # wrong file.
+      - name: Verify GA4 Measurement ID embedded in build
+        if: ${{ vars.VITE_GA_TRACKING_ID != '' }}
+        working-directory: ./algo22-terminal
+        env:
+          EXPECTED_GA_ID: ${{ vars.VITE_GA_TRACKING_ID }}
+        run: |
+          echo "=== Verifying GA4 Measurement ID in Build ==="
+          echo "Expected: $EXPECTED_GA_ID"
+
+          if grep -rqF "$EXPECTED_GA_ID" dist/assets/ 2>/dev/null; then
+            echo "✅ GA4 Measurement ID substituted into the bundle: YES"
+          else
+            echo "❌ GA4 Measurement ID substituted into the bundle: NO"
+            echo "Error: VITE_GA_TRACKING_ID was set but did not reach the build."
+            echo "       Check that it is declared on the 'Build frontend' step's env block."
+            exit 1
+          fi
+
+          # The tag must stay consent-gated. `send_page_view:!1` is Vite's minification of
+          # `send_page_view: false` -- its absence would mean the gtag config call had lost
+          # that option and the tag was back to counting pages itself, unsanitised. Grepped
+          # rather than assumed because it is a privacy control, not a preference.
+          if grep -rqF 'send_page_view:!1' dist/assets/ 2>/dev/null; then
+            echo "✅ Automatic page_view disabled in the built tag: YES"
+          else
+            echo "❌ Automatic page_view disabled in the built tag: NO"
+            echo "Error: the built gtag config is missing send_page_view:false, so GA would"
+            echo "       send unsanitised page_view events including URL query/fragment data."
+            exit 1
+          fi
+
+          echo "=== GA4 Build Verification Complete ==="
 
       - name: Verify production API configuration embedded in build
         working-directory: ./algo22-terminal

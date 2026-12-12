@@ -29,6 +29,10 @@ import { NAV_ENTRIES, routeTitle } from './components/shell/navigation';
 // would render nothing on the first paint — exactly the moment the question
 // needs answering. It is a few hundred bytes.
 import CookieConsent from './components/legal/CookieConsent';
+// GA4 page views for React Router navigations. Imported directly rather than lazily for
+// the same reason as `CookieConsent`: it must be mounted on the first paint to count the
+// landing view, and it renders `null`, so there is no chunk worth deferring.
+import PageViewTracker from './analytics/PageViewTracker';
 // LEGAL-01. Signup records an acceptance, which covers new accounts and nothing
 // else: 182 accounts already exist and NONE has a record, because the old
 // checkbox was never persisted. Without this the table would be accurate about
@@ -920,6 +924,11 @@ export default function AppWrapper() {
             them. Mounted outside <Routes> so the choice is offered on every
             page, including the legal documents themselves. */}
         <CookieConsent />
+        {/* GA4 page views. Mounted OUTSIDE <Routes>, next to the banner it depends on, so
+            it persists across navigations rather than remounting per route — and so it is
+            already listening when the banner it sits beside is answered. Sends nothing
+            until consent is granted; see src/analytics/ga.js. */}
+        <PageViewTracker />
         <Routes>
           {/* Public landing. Every route from here to `/wizard` renders OUTSIDE the shell,
               so all of them take `PUBLIC_FALLBACK` — no page header, no route title. */}

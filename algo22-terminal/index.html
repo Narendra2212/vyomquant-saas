@@ -38,14 +38,47 @@
        moment a customer tries to pay. connect-src's *.vyomquant.in/.com hosts and
        wildcarded Supabase host cover every topology the deploy workflow's own API-hostname
        allow-list names (same-origin CloudFront proxy, a dedicated api.vyomquant.in, or the raw
-       CloudFront domain). -->
+       CloudFront domain).
+
+       GA4's COLLECTION endpoints are wildcarded, and that is a fix rather than a convenience.
+       script-src admits www.googletagmanager.com, so the TAG could always load -- but
+       connect-src named only `https://www.google-analytics.com`, and GA4 does not always post
+       there: it routes /g/collect to REGIONAL endpoints, `region1.google-analytics.com` and
+       siblings, chosen by Google at runtime from the visitor's region and the stream's own
+       configuration. Neither this document nor the application picks that host, so a policy
+       naming one of them drops measurement for whole regions -- and it fails in the worst
+       way, with the tag loading and reporting nothing, because a blocked beacon is invisible
+       from inside the page. `https://*.google-analytics.com` is the narrowest token covering
+       every host Google may choose, and it SUBSUMES the exact `www.google-analytics.com`
+       entry it replaces rather than widening anything else. img-src gets the same token
+       because gtag falls back to an image beacon when fetch and sendBeacon are unavailable;
+       without it that fallback is the silent-failure path again. www.googletagmanager.com
+       joins connect-src because gtag fetches its remote config from the host this policy
+       already trusts to execute script, so it is not a new vendor.
+
+       This is Google's own documented minimum for ANALYTICS WITHOUT ADS FEATURES
+       (developers.google.com/tag-platform/security/guides/csp). Deliberately NOT taken from
+       that page: `https://www.google.com`, `https://*.g.doubleclick.net` and
+       `https://pagead2.googlesyndication.com`, which its fuller table lists so that a CSP
+       need not change if Google Ads is linked later. src/bootstrap.js sets ad_storage,
+       ad_user_data and ad_personalization to `denied`, so those endpoints are unreachable by
+       construction and granting them would be permission for traffic this build cannot
+       generate -- the same reasoning that keeps Stripe out of the policies here. Add
+       `https://www.google.com` only if Google Signals is ever switched on.
+
+       NOT MIRRORED INTO src-tauri/tauri.conf.json, and that is the "where applicable" caveat
+       doing real work. src/bootstrap.js now excludes GA from the packaged desktop app via
+       isDesktopApp(), so no gtag loader and no /g/collect request can originate there, and
+       adding collection origins to that policy would grant permission for code that does not
+       run -- exactly what the Stripe paragraph above refuses to do. Microsoft Clarity is NOT
+       excluded on desktop and keeps its *.clarity.ms grant in both policies. -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self' https://js.sentry-cdn.com https://www.googletagmanager.com https://www.clarity.ms https://checkout.razorpay.com;
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
     font-src 'self' data: https://fonts.gstatic.com;
-    img-src 'self' data: blob: https://www.googletagmanager.com https://*.clarity.ms;
-    connect-src 'self' https://*.vyomquant.com wss://*.vyomquant.com https://vyomquant.in https://*.vyomquant.in wss://vyomquant.in wss://*.vyomquant.in https://*.supabase.co wss://*.supabase.co https://*.sentry.io https://*.clarity.ms https://www.google-analytics.com https://api.razorpay.com https://lumberjack.razorpay.com;
+    img-src 'self' data: blob: https://www.googletagmanager.com https://*.google-analytics.com https://*.clarity.ms;
+    connect-src 'self' https://*.vyomquant.com wss://*.vyomquant.com https://vyomquant.in https://*.vyomquant.in wss://vyomquant.in wss://*.vyomquant.in https://*.supabase.co wss://*.supabase.co https://*.sentry.io https://*.clarity.ms https://www.googletagmanager.com https://*.google-analytics.com https://api.razorpay.com https://lumberjack.razorpay.com;
     frame-src https://checkout.razorpay.com https://api.razorpay.com;
     object-src 'none';
     base-uri 'self';
