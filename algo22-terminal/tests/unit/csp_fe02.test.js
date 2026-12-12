@@ -123,6 +123,63 @@ describe('FE-02: index.html declares a real CSP with no inline-script escape hat
     expect(sawAny).toBe(true);
   });
 
+  /*
+   * GA4 CANNOT REPORT IF ITS COLLECTION ENDPOINTS ARE NOT REACHABLE, and that failure is
+   * silent from inside the page: the tag loads, `gtag('event', 'page_view', …)` returns
+   * normally, and the browser drops the beacon. Nothing in the application can detect it.
+   *
+   * script-src already admitted www.googletagmanager.com, so the tag always loaded. What was
+   * missing was the POST target. GA4 routes /g/collect to regional hosts
+   * (`region1.google-analytics.com` and siblings) picked by Google at runtime, so the exact
+   * `www.google-analytics.com` entry this policy used to carry measured some visitors and
+   * silently dropped others.
+   *
+   * Pinned as a wildcard rather than a host list because the set of regional hosts is
+   * Google's to change. Asserted on BOTH directives because img-src is the fallback transport
+   * when fetch and sendBeacon are unavailable, which is the same silent-failure path.
+   */
+  it('permits GA4 collection endpoints, including regional hosts, in connect-src and img-src', () => {
+    const match = INDEX_HTML.match(
+      /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/s,
+    );
+    const directives = parseCspDirectives(match[1]);
+
+    expect(directives['connect-src']).toContain('https://*.google-analytics.com');
+    expect(directives['img-src']).toContain('https://*.google-analytics.com');
+    // gtag fetches its remote config from the host already trusted to execute script here.
+    expect(directives['connect-src']).toContain('https://www.googletagmanager.com');
+    // The tag itself must still be loadable.
+    expect(directives['script-src']).toContain('https://www.googletagmanager.com');
+  });
+
+  /*
+   * The ads endpoints Google's fuller table lists are deliberately absent, and this pins that
+   * decision so it is a choice rather than a drift.
+   *
+   * src/bootstrap.js sets ad_storage, ad_user_data and ad_personalization to 'denied', so the
+   * tag cannot generate traffic to them. Granting them anyway would be permission for
+   * requests this build does not make — the same objection the file header raises against
+   * carrying Stripe origins for a payment path that does not exist. If Google Signals is ever
+   * enabled, https://www.google.com has to be added and this expectation updated with it.
+   */
+  it('does not grant Google advertising endpoints, which this build cannot reach', () => {
+    const match = INDEX_HTML.match(
+      /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/s,
+    );
+    const directives = parseCspDirectives(match[1]);
+    const adOrigins = [
+      'https://*.g.doubleclick.net',
+      'https://pagead2.googlesyndication.com',
+      'https://www.googleadservices.com',
+    ];
+
+    for (const directive of ['connect-src', 'img-src', 'script-src']) {
+      for (const origin of adOrigins) {
+        expect(directives[directive] || []).not.toContain(origin);
+      }
+    }
+  });
+
   it('loads src/bootstrap.js ahead of src/main.jsx in document order', () => {
     const bootstrapIdx = INDEX_HTML.indexOf('/src/bootstrap.js');
     const mainIdx = INDEX_HTML.indexOf('/src/main.jsx');

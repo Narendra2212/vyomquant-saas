@@ -33,6 +33,16 @@ import {
   neutraliseAnalytics,
   onConsentChange,
 } from './legal/consent.js';
+// GA4 page views are emitted explicitly (see the `send_page_view: false` call below and
+// src/analytics/PageViewTracker.jsx). `markGaActive` is how this loader tells that tracker
+// a real tag exists; the tracker must not infer it from `window.gtag`, which is also
+// installed as an inert stub before consent.
+import { markGaActive } from './analytics/ga.js';
+// The packaged desktop shell is excluded from GA (see `loadAnalytics`). Reusing the
+// project's existing detector rather than testing a Tauri global here, so there is one
+// answer to "is this the desktop app" and `src/runtime/desktop.js` remains the only place
+// that knows how to tell.
+import { isDesktopApp } from './runtime/desktop.js';
 
 function isDummyValue(value) {
   if (!value) return true;
@@ -110,7 +120,16 @@ function loadAnalytics(gaId, clarityId) {
   if (analyticsLoaded) return;
   analyticsLoaded = true;
 
-  if (!isDummyValue(gaId)) {
+  // DESKTOP IS EXCLUDED FROM GA, and only from GA. This property measures acquisition on
+  // the public website: who finds vyomquant.in and how. The packaged app is opened by
+  // people who have already been acquired, downloaded and installed, and it reports a
+  // `tauri://localhost` / `http://tauri.localhost` origin that is not a web page at all, so
+  // its sessions would inflate the very numbers the property exists to answer.
+  //
+  // Clarity and Sentry are untouched here, on purpose: product-interaction replay and crash
+  // diagnostics are as relevant in the desktop shell as in the browser, and nothing about
+  // this exclusion applies to them.
+  if (!isDummyValue(gaId) && !isDesktopApp()) {
     const script = document.createElement('script');
     script.async = true;
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
@@ -127,7 +146,22 @@ function loadAnalytics(gaId, clarityId) {
       ad_user_data: 'denied',
       ad_personalization: 'denied',
     });
-    window.gtag('config', gaId);
+    // `send_page_view: false` — THE TAG MUST NOT COUNT PAGES BY ITSELF.
+    //
+    // Two reasons, and the second is the one that matters. First, this is a single-page app:
+    // the automatic view fires once on load and never again, so React Router navigations
+    // went uncounted entirely. Second, the automatic view reports `window.location` VERBATIM
+    // — including an in-flight PKCE `?code=` on `/reset-password`, and a legacy
+    // `#access_token=…&type=recovery` fragment, both of which are real shapes on this origin
+    // (see App.jsx's `PasswordRecoveryHandler`). That is a bearer credential sent to Google.
+    //
+    // Every view, the first one included, now comes from src/analytics/PageViewTracker.jsx
+    // via `ga.sendPageView`, which allow-lists query parameters and discards the fragment.
+    // Turning this off is therefore what makes the sanitisation effective rather than
+    // merely additional: with it on, GA would send its own unsanitised view first and the
+    // explicit one would be a duplicate.
+    window.gtag('config', gaId, { send_page_view: false });
+    markGaActive();
   }
 
   if (!isDummyValue(clarityId)) {
