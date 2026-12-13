@@ -142,6 +142,104 @@ jobs:
       # CI-03: release provenance. The deployed UI states which commit built it, so "which
       # frontend runs against which backend" is answerable from the running system
       # (compare with the backend image tag, which is the commit SHA too).
+      # ───────────────────────────────────────────────────────────────────────────────
+      # SEO-04: PRERENDER THE PUBLIC ROUTES.
+      #
+      # WHY THIS IS SAFE TO DEPLOY WHILE THE PUBLISHED FUNCTION IS STILL v1.
+      # `scripts/prerender.mjs` writes the homepage to `dist/home/index.html` and leaves
+      # `dist/index.html` exactly as `vite build` produced it. The live CloudFront function
+      # (spa-rewrite v1) rewrites every extensionless path to `/index.html`, so under v1
+      # NOTHING ROUTES TO THE NEW DOCUMENTS: they sit in the bucket, inert, and production
+      # behaviour is byte-for-byte unchanged. They are switched on later by publishing
+      # spa-rewrite v2, which is a separate approval.
+      #
+      # That ordering is the point. The alternative -- prerendering into `index.html` --
+      # would change production the instant the sync completed, serving homepage markup for
+      # /app/dashboard and /signin with no rollback short of re-uploading.
+      # tests/unit/prerenderedHtml.test.js asserts the shell is untouched, so this property
+      # cannot regress silently.
+      #
+      # NO SYNC CHANGE IS NEEDED. The third sync pass below uses `--include "*.html"`, and
+      # AWS CLI filters match across `/`, so `download/index.html` and the rest upload with
+      # the same `max-age=0, must-revalidate` as the shell. Verified by reading the filters,
+      # not assumed.
+      # No `if:` guard here. Unlike 01 PR Check, this workflow has no `changes` step -- it
+      # only runs on pushes that already touched the frontend, so every step is unconditional.
+      - name: Cache the Playwright browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          # Keyed on the lockfile, which is what pins the Playwright version that decides
+          # which browser build `playwright install` wants. Same pin as 11-layout.yml and
+          # 14-a11y.yml so this workflow does not introduce a second cache action version.
+          key: playwright-${{ runner.os }}-${{ hashFiles('algo22-terminal/package-lock.json') }}
+
+      - name: Install chromium for prerendering
+        working-directory: ./algo22-terminal
+        run: npx playwright install --with-deps chromium
+
+      - name: Prerender the public routes
+        working-directory: ./algo22-terminal
+        run: npm run prerender
+
+      # Validates THE ARTIFACT THAT WILL BE SYNCED, not a separate build. These three suites
+      # read `dist/` from disk: the prerendered documents (own canonical, own title and
+      # description, exactly one of each, structured data, no private links, no baked-in GA
+      # tag, client bundle still present), the comment-stripped shell, and the edge function
+      # the documents are laid out for. Running them here rather than trusting 01 PR Check is
+      # the difference between "a build like this one was tested" and "this build was tested".
+      - name: Validate the prerendered documents and HTML payload
+        working-directory: ./algo22-terminal
+        run: |
+          npx vitest --run \
+            tests/unit/prerenderedHtml.test.js \
+            tests/unit/htmlPayload.test.js \
+            tests/unit/spaRewriteFunction.test.js \
+            tests/unit/seoCanonical.test.jsx
+
+      # Fails the deploy if the prerender produced anything unexpected, or missed anything.
+      # An artifact with a half-written route set is worse than one with none: under v2 a
+      # missing document becomes a 404 on a public page, and this step is what stops that
+      # artifact ever reaching the bucket.
+      - name: Verify the prerendered file set is exactly what is expected
+        working-directory: ./algo22-terminal
+        run: |
+          EXPECTED="home/index.html download/index.html marketplace/index.html \
+            legal/terms/index.html legal/privacy/index.html legal/risk/index.html \
+            legal/refund/index.html 404.html"
+          MISSING=""
+          for f in $EXPECTED; do
+            [ -f "dist/$f" ] || MISSING="$MISSING $f"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error title=Prerender incomplete::missing:$MISSING"
+            exit 1
+          fi
+          echo "All 8 prerendered documents present."
+
+          # The shell must still be the shell. If the homepage were prerendered into it, every
+          # application route would be served landing-page markup the moment this syncs.
+          if grep -q '<h1' dist/index.html; then
+            echo "::error title=Shell was overwritten::dist/index.html contains an <h1>, so the"
+            echo "prerendered homepage was written over the shell. Under the published v1"
+            echo "function every extensionless path resolves to this file, so syncing it would"
+            echo "serve homepage markup for /app/dashboard and /signin immediately."
+            exit 1
+          fi
+          echo "dist/index.html is still the application shell."
+
+          # Nothing outside the known set. A stray prerendered document for a private route
+          # would be a public copy of an authenticated page.
+          UNEXPECTED=$(find dist -name 'index.html' -not -path 'dist/index.html' \
+            | grep -vE 'dist/(home|download|marketplace|legal/(terms|privacy|risk|refund))/index.html' \
+            || true)
+          if [ -n "$UNEXPECTED" ]; then
+            echo "::error title=Unexpected prerendered document::$UNEXPECTED"
+            exit 1
+          fi
+          echo "No unexpected prerendered documents."
+      # ───────────────────────────────────────────────────────────────────────────────
+
       - name: Stamp the build with the commit it was built from
         working-directory: ./algo22-terminal
         run: |

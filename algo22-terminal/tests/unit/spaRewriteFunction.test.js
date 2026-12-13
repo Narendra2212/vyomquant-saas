@@ -86,10 +86,16 @@ describe('assets pass through unchanged', () => {
     });
   }
 
-  it('an already-rewritten prerender target is idempotent', () => {
-    // Guards against a second pass mangling the URI if the function were ever associated
-    // twice, and documents that the rewrite targets are themselves asset-shaped.
-    expect(resolvedUri('/index.html')).toBe('/index.html');
+  it('maps /index.html to the prerendered homepage, not the shell', () => {
+    /*
+     * CloudFront applies DefaultRootObject to a request for `/`, so depending on when that
+     * happens relative to this function, the URI it sees may already be `/index.html`. That
+     * string contains a dot, so without the root branch running FIRST the asset branch would
+     * pass it through and the homepage would serve the unprerendered shell -- silently, on
+     * the most important page on the site.
+     */
+    expect(resolvedUri('/index.html')).toBe('/home/index.html');
+    expect(resolvedUri('/')).toBe('/home/index.html');
   });
 });
 
@@ -99,7 +105,7 @@ describe('assets pass through unchanged', () => {
 
 describe('prerendered public routes resolve to their own document', () => {
   const expected = {
-    '/': '/index.html',
+    '/': '/home/index.html',
     '/download': '/download/index.html',
     '/marketplace': '/marketplace/index.html',
     '/legal/terms': '/legal/terms/index.html',
@@ -132,9 +138,17 @@ describe('prerendered public routes resolve to their own document', () => {
     const sitemapPaths = SITEMAP_PAGES.map((page) => page.path).sort();
     const prerenderedPaths = [...source.matchAll(/^\s*'([^']+)':\s*'\/[^']*'/gm)]
       .map((m) => m[1])
+      // `/index.html` is an ALIAS for `/`, not an eighth route: CloudFront may hand the
+      // function either spelling of the root depending on when DefaultRootObject is
+      // applied, so both are mapped. Excluded here so the comparison stays a statement
+      // about ROUTES rather than about map keys.
+      .filter((p) => p !== '/index.html')
       .sort();
 
     expect(prerenderedPaths).toEqual(sitemapPaths);
+
+    // And the alias must actually be present, since the root branch depends on it.
+    expect(source).toContain("'/index.html': '/home/index.html'");
   });
 });
 
@@ -170,31 +184,31 @@ describe('application routes still render from the shell', () => {
   ];
 
   for (const route_ of shellRoutes) {
-    it(`${route_} -> /shell.html`, () => {
-      expect(resolvedUri(route_)).toBe('/shell.html');
+    it(`${route_} -> /index.html`, () => {
+      expect(resolvedUri(route_)).toBe('/index.html');
     });
   }
 
   it('every private prefix robots.txt disallows is a shell route, not a 404', () => {
     // Deindexed is not the same as broken. These must keep working for signed-in users.
     for (const prefix of ['/app', '/admin', '/reset-password', '/2fa', '/wizard']) {
-      expect(resolvedUri(prefix)).toBe('/shell.html');
-      expect(resolvedUri(`${prefix}/anything/deeper`)).toBe('/shell.html');
+      expect(resolvedUri(prefix)).toBe('/index.html');
+      expect(resolvedUri(`${prefix}/anything/deeper`)).toBe('/index.html');
     }
   });
 
-  it('application routes get the CLEAN shell, never the prerendered homepage', () => {
+  it('application routes get the untouched shell, which is what keeps v1 safe', () => {
     /*
-     * THE REASON /shell.html EXISTS. The prerendered homepage has to land in
-     * `dist/index.html`, because that is the only key CloudFront's DefaultRootObject will
-     * serve for `/`. v1 also sent every application route to `/index.html`, so prerendering
-     * the homepage into it would have made `/app/dashboard` paint homepage markup for a
-     * frame before React replaced it — a visible regression on every authenticated route,
-     * introduced by an SEO change. The build copies the clean shell aside first.
+     * THE SAFETY PROPERTY, as an assertion. The prerendered homepage lives at
+     * /home/index.html, NOT at /index.html, so the shell every application route resolves to
+     * is the file `vite build` produced and nothing has overwritten. That is what lets the
+     * prerendered objects be uploaded while v1 is still published: under v1 every
+     * extensionless path lands on this same untouched shell, so production behaviour does
+     * not change until the function does.
      */
     for (const route_ of ['/app/dashboard', '/signin', '/wizard', '/admin/payouts']) {
-      expect(resolvedUri(route_)).not.toBe('/index.html');
-      expect(resolvedUri(route_)).toBe('/shell.html');
+      expect(resolvedUri(route_)).toBe('/index.html');
+      expect(resolvedUri(route_)).not.toBe('/home/index.html');
     }
   });
 
@@ -237,7 +251,7 @@ describe('unknown paths are left alone so the origin can 404', () => {
     for (const uri of unknown) {
       expect(resolvedUri(uri)).not.toBe('/404.html');
       expect(resolvedUri(uri)).not.toBe('/index.html');
-      expect(resolvedUri(uri)).not.toBe('/shell.html');
+      
     }
   });
 
@@ -272,7 +286,7 @@ describe('host handling', () => {
   it('serves app.vyomquant.in identically, without redirecting it', () => {
     // app may be used operationally to reach the authenticated product. Breaking it to win
     // a duplicate-content point is the wrong trade; the canonical tags already consolidate.
-    expect(resolvedUri('/app/dashboard', 'app.vyomquant.in')).toBe('/shell.html');
+    expect(resolvedUri('/app/dashboard', 'app.vyomquant.in')).toBe('/index.html');
     expect(resolvedUri('/download', 'app.vyomquant.in')).toBe('/download/index.html');
   });
 

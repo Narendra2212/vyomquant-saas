@@ -42,14 +42,20 @@ const DIST = path.join(ROOT, 'dist');
 const SCRIPT = path.join(ROOT, 'scripts', 'prerender.mjs');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
 
-/** Where the prerender writes each route, mirroring outputPathFor() in the script. */
+/**
+ * Where the prerender writes each route, mirroring outputPathFor() in the script.
+ *
+ * The homepage goes to `home/index.html`, NOT `index.html`. That is the property which makes
+ * the whole artifact safe to upload while the published CloudFront function still rewrites
+ * every extensionless path to `/index.html`: the shell stays untouched, nothing routes to
+ * the new documents, and production behaviour does not change until the function does.
+ */
 function documentFor(routePath) {
-  if (routePath === '/') return path.join(DIST, 'index.html');
+  if (routePath === '/') return path.join(DIST, 'home', 'index.html');
   return path.join(DIST, routePath.replace(/^\//, ''), 'index.html');
 }
 
 const prerendered = SITEMAP_PAGES.every((page) => fs.existsSync(documentFor(page.path)))
-  && fs.existsSync(path.join(DIST, 'shell.html'))
   && fs.existsSync(path.join(DIST, '404.html'));
 
 const whenPrerendered = prerendered ? describe : describe.skip;
@@ -104,10 +110,11 @@ describe('prerender wiring', () => {
     // the edge rewrites to a key the build never produced.
     const fn = read(path.resolve(ROOT, '../infra/cloudfront/spa-rewrite-v2.js'));
     for (const page of SITEMAP_PAGES) {
-      const key = page.path === '/' ? '/index.html' : `${page.path}/index.html`;
+      const key = page.path === '/' ? '/home/index.html' : `${page.path}/index.html`;
       expect(fn, `${page.path} -> ${key} missing from the function`).toContain(`'${key}'`);
     }
-    expect(fn).toContain("'/shell.html'");
+    // The shell the function sends application routes to is the untouched index.html.
+    expect(fn).toContain("var SHELL_DOCUMENT = '/index.html'");
   });
 });
 
@@ -116,18 +123,33 @@ describe('prerender wiring', () => {
  * ──────────────────────────────────────────────────────────────────────────── */
 
 whenPrerendered('prerendered documents', () => {
-  it('exist for every sitemap route, plus the shell and the 404', () => {
+  it('exist for every sitemap route, plus the 404', () => {
     for (const page of SITEMAP_PAGES) {
       expect(fs.existsSync(documentFor(page.path)), `${page.path} not prerendered`).toBe(true);
     }
-    expect(fs.existsSync(path.join(DIST, 'shell.html'))).toBe(true);
     expect(fs.existsSync(path.join(DIST, '404.html'))).toBe(true);
+  });
+
+  it('leaves dist/index.html as the untouched shell -- the v1 safety property', () => {
+    /*
+     * THE MOST IMPORTANT CASE IN THIS FILE. The published function (v1) sends every
+     * extensionless path to /index.html. If the prerendered homepage were written there,
+     * uploading this artifact would immediately serve homepage markup for /app/dashboard,
+     * /signin and every other application route -- before any function change, with no
+     * rollback other than re-uploading. Keeping the homepage at /home/index.html is what
+     * makes the upload inert and the rollout staged.
+     */
+    const shell = fs.readFileSync(path.join(DIST, 'index.html'), 'utf-8');
+    expect(shell).toMatch(/<div id="root"><\/div>/);
+    expect(shell).not.toMatch(/<h1[\s>]/);
+    // And it must be small -- the shell, not a rendered page.
+    expect(shell.length).toBeLessThan(16 * 1024);
   });
 
   it('contain meaningful rendered content, not an empty shell', () => {
     // The shell is ~13 kB with an empty <div id="root">. A document that size means the
     // capture happened before React rendered and the whole exercise achieved nothing.
-    const shellSize = read(path.join(DIST, 'shell.html')).length;
+    const shellSize = read(path.join(DIST, 'index.html')).length;
     for (const page of SITEMAP_PAGES) {
       const html = read(documentFor(page.path));
       expect(html.length, `${page.path} is no larger than the shell`).toBeGreaterThan(shellSize);
@@ -241,14 +263,6 @@ whenPrerendered('prerendered documents', () => {
       const html = read(documentFor(page.path));
       expect(html, page.path).not.toMatch(/googletagmanager\.com\/gtag\/js/);
     }
-  });
-
-  it('keep shell.html as a pristine shell for application routes', () => {
-    const shell = read(path.join(DIST, 'shell.html'));
-    // An empty root div is exactly what this file is for: application routes must not
-    // inherit the prerendered homepage's markup.
-    expect(shell).toMatch(/<div id="root"><\/div>/);
-    expect(shell).not.toMatch(/<h1[\s>]/);
   });
 
   it('render the 404 document from the app, with no canonical', () => {

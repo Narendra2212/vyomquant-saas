@@ -1,5 +1,48 @@
 # Proposed change to the `spa-rewrite` CloudFront Function
 
+> ## CORRECTION (SEO-04): the object layout in this document is superseded
+>
+> This document originally had the prerendered homepage written to `dist/index.html` and
+> application routes pointed at a separate `/shell.html`. **That was unsafe in the window
+> before v2 is published**, and implementing the prerender is what exposed it.
+>
+> The live function (v1) rewrites every extensionless path to `/index.html`. So the moment a
+> build containing a prerendered `index.html` reached S3 — with no function change at all —
+> `/app/dashboard`, `/signin` and every other application route would have been served
+> homepage markup. React replaces it a frame later, but a crawler following a link to
+> `/signin` reads the homepage, and the visible result is the landing page flashing over the
+> authenticated product. The rollback would have been re-uploading a previous build.
+>
+> **The layout now in `infra/cloudfront/spa-rewrite-v2.js` and `scripts/prerender.mjs`:**
+>
+> | Path | Object | Why |
+> | :--- | :--- | :--- |
+> | `/` and `/index.html` | `/home/index.html` | prerendered homepage |
+> | `/download`, `/marketplace`, `/legal/*` | `/<route>/index.html` | prerendered |
+> | application routes | `/index.html` | the **untouched** `vite build` shell |
+> | unknown | *(unchanged URI)* | origin miss → `CustomErrorResponses` → 404 |
+>
+> `dist/index.html` is never written by the prerender. There is no `shell.html`. **The
+> artifact is therefore inert under v1**: every extensionless path still resolves to the same
+> untouched shell, production behaviour is byte-for-byte unchanged, and the documents are
+> switched on by publishing v2 rather than by uploading them.
+>
+> Two consequences worth stating:
+>
+> 1. **The staged rollout is now a property of the file layout, not a procedure.** Deploying
+>    the prerendered objects first is no longer something to remember — it is what happens.
+> 2. **The root is handled before the asset branch** in v2. `/index.html` contains a dot, so
+>    if CloudFront applies `DefaultRootObject` before the function runs, the asset branch
+>    would pass the homepage straight through to the shell and leave the most important page
+>    on the site unprerendered. Handling both spellings of the root first makes the ordering
+>    irrelevant rather than betting on it.
+>
+> `tests/unit/spaRewriteFunction.test.js` (59 cases) and
+> `tests/unit/prerenderedHtml.test.js` (17 cases) pin both properties. The rest of this
+> document — the 403-vs-404 reasoning, the apex-redirect warning, the rollback commands — is
+> unchanged and still accurate.
+
+
 **Status: PROPOSAL. Not applied.** Changing a CloudFront Function is a production
 infrastructure change and needs explicit approval. Everything below was read back from the
 live account (`273709947018`) on 2026-12-13; nothing here has been deployed.

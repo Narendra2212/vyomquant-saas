@@ -110,9 +110,31 @@ function listen(server) {
   });
 }
 
-/** Where a route's document goes. `/` is `dist/index.html`; see SHELL_DOCUMENT in the function. */
+/**
+ * Where a route's document goes.
+ *
+ * THE HOMEPAGE GOES TO `dist/home/index.html`, NOT `dist/index.html`, AND THAT IS THE WHOLE
+ * SAFETY PROPERTY OF THIS SCRIPT.
+ *
+ * The published CloudFront function (v1) rewrites every extensionless path to
+ * `/index.html`. If the prerendered homepage were written there, then the moment this
+ * artifact reached S3 — before any function change — `/app/dashboard`, `/signin` and every
+ * other application route would be served homepage markup. React would replace it a frame
+ * later, but the visible result is the landing page flashing over the authenticated product,
+ * and a crawler following a link to `/signin` would read the homepage.
+ *
+ * Writing to `/home/index.html` instead makes the whole artifact INERT under v1: nothing
+ * routes to it, `dist/index.html` is still the untouched shell, and production behaviour is
+ * byte-for-byte what it is today. The documents can therefore be deployed, verified in S3,
+ * and only then switched on by publishing v2 — which is the staged rollout the proposal
+ * asks for, expressed as a file layout rather than as a procedure someone has to remember.
+ *
+ * `spa-rewrite-v2.js` maps BOTH `/` and `/index.html` to `/home/index.html`, so the
+ * homepage still serves its prerendered document once the function lands, regardless of
+ * when CloudFront applies DefaultRootObject relative to the function.
+ */
 function outputPathFor(routePath) {
-  if (routePath === '/') return path.join(DIST, 'index.html');
+  if (routePath === '/') return path.join(DIST, 'home', 'index.html');
   return path.join(DIST, routePath.replace(/^\//, ''), 'index.html');
 }
 
@@ -150,18 +172,22 @@ async function main() {
   }
 
   /*
-   * THE CLEAN SHELL IS COPIED ASIDE BEFORE ANYTHING OVERWRITES index.html.
+   * `dist/index.html` IS READ AND NEVER WRITTEN. It stays exactly as `vite build` produced
+   * it, which is what keeps this artifact safe to deploy while v1 is still published: v1
+   * sends every extensionless path here, so an untouched shell means untouched production
+   * behaviour. See outputPathFor() for the rest of the argument.
    *
-   * The prerendered homepage must land in dist/index.html — that is the only key
-   * DefaultRootObject serves for `/`. But the application routes were also being served
-   * from /index.html, so without this copy `/app/dashboard` would paint homepage markup
-   * for a frame before React replaced it: a visible regression on every authenticated
-   * route, caused by an SEO change. spa-rewrite v2 sends those routes to /shell.html
-   * instead, and this is the file it means.
+   * No separate `shell.html` is produced any more. An earlier revision wrote one because
+   * the homepage was being prerendered INTO `index.html` and application routes needed a
+   * clean copy to fall back to. Now that the homepage goes to `home/index.html`,
+   * `index.html` is already that clean copy — a second identical file would be one more
+   * object to keep in step for no benefit.
    */
   const shellHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf-8');
-  fs.writeFileSync(path.join(DIST, 'shell.html'), shellHtml, 'utf-8');
-  console.log('shell.html   <- pristine copy of index.html (for application routes)');
+  console.log(
+    `index.html   left untouched (${(shellHtml.length / 1024).toFixed(1)} kB shell) `
+    + '-- application routes keep using it',
+  );
 
   const server = serveDist(shellHtml);
   const port = await listen(server);
