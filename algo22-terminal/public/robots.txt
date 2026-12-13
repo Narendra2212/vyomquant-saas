@@ -14,4 +14,11 @@ Disallow: /reset-password
 Disallow: /2fa
 Disallow: /wizard
 
-Sitemap: https://vyomquant.in/sitemap.xml
+# www.vyomquant.in, not the apex. `https://vyomquant.in/sitemap.xml` -- what this line
+# named before -- fails its TLS handshake in production, so the sitemap reference was
+# unfetchable. See index.html's canonical comment and docs/canonical-domain.md.
+#
+# The Allow/Disallow rules above are unchanged. /signin and /signup stay crawlable on
+# purpose even though they were dropped from the sitemap: a Disallow would also stop a
+# crawler reading the self-referencing canonical those pages now carry.
+Sitemap: https://www.vyomquant.in/sitemap.xml

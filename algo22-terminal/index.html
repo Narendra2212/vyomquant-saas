@@ -4,7 +4,29 @@
 <head>
   <meta charset="UTF-8" />
   <link rel="icon" type="image/svg+xml" href="/vq-favicon.svg" />
-  <link rel="canonical" href="https://vyomquant.in/" />
+
+  <!-- CANONICAL HOST: `www`, NOT THE APEX, and this is a statement about what is deployed.
+       Measured 2026-12-12 against production:
+         https://www.vyomquant.in/  -> 200, CloudFront + S3 (CNAME to d7d88qs4jmch.cloudfront.net)
+         https://app.vyomquant.in/  -> 200, byte-identical bundle (matching ETag)
+         http://vyomquant.in/       -> 301 to https://www.vyomquant.in (GoDaddy forwarding)
+         https://vyomquant.in/      -> TLS HANDSHAKE FAILS; there is no usable certificate
+       The apex is a forwarding record with no TLS, so the `https://vyomquant.in/` this tag
+       used to name could not be fetched at all. A canonical pointing at an unreachable URL
+       is worse than none: it is an instruction to index an address that does not answer.
+       `public/sitemap.xml` and `public/robots.txt` carried the same apex host and are
+       corrected with it. See docs/canonical-domain.md for the DNS evidence and for what an
+       eventual move back to the apex would require.
+
+       THIS TAG IS THE HOMEPAGE'S, AND IT IS ALSO THE BUILD-TIME DEFAULT FOR EVERY PATH,
+       because CloudFront serves this one document for all of them. That is why it used to
+       deindex the site: every page declared `/` as its canonical, i.e. claimed to be a
+       duplicate of the landing page. `src/seo/RouteMetadata.jsx` now rewrites this href,
+       `og:url`, `twitter:url`, the title and the description on each navigation from the
+       table in `src/seo/canonical.js`. A crawler that does not execute JavaScript still
+       sees the homepage values here; prerendering the nine public routes is the fix for
+       that and is recorded as separate work in docs/canonical-domain.md. -->
+  <link rel="canonical" href="https://www.vyomquant.in/" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <!-- FE-02: this SPA is served as static HTML from S3 behind CloudFront (see
@@ -136,7 +158,8 @@
        correctly. Restore this pair the moment a real 1200x630 asset lands in `public/`. -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="VyomQuant" />
-  <meta property="og:url" content="https://vyomquant.in/" />
+  <!-- Tracks the canonical host above. RouteMetadata.jsx rewrites this per route. -->
+  <meta property="og:url" content="https://www.vyomquant.in/" />
   <meta property="og:title" content="VyomQuant — Build, Backtest & Automate Crypto Trading Strategies" />
   <meta property="og:description" content="Design systematic crypto trading strategies on a visual canvas, backtest them on vectorbt, rehearse in paper trading, then automate them on your own exchange account." />
 
@@ -147,7 +170,7 @@
        a card it cannot build and gets no card at all. `summary` renders from title and
        description alone. This goes back to `summary_large_image` together with the og:image. -->
   <meta property="twitter:card" content="summary" />
-  <meta property="twitter:url" content="https://vyomquant.in/" />
+  <meta property="twitter:url" content="https://www.vyomquant.in/" />
   <meta property="twitter:title" content="VyomQuant — Build, Backtest & Automate Crypto Trading Strategies" />
   <meta property="twitter:description" content="Design systematic crypto trading strategies on a visual canvas, backtest them on vectorbt, rehearse in paper trading, then automate them on your own exchange account." />
 
@@ -175,6 +198,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "VyomQuant",
+      "url": "https://www.vyomquant.in/",
       "operatingSystem": "Web",
       "browserRequirements": "Requires a current desktop browser and a viewport at least 768px wide",
       "applicationCategory": "FinanceApplication",

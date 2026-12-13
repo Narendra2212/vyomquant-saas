@@ -16,7 +16,8 @@
     "tauri": "tauri",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "validate:seo": "node scripts/validate-seo.mjs"
   },
   "dependencies": {
     "@sentry/react": "^10.78.0",

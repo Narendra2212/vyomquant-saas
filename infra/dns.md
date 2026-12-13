@@ -1,5 +1,30 @@
 # GoDaddy DNS Configuration Guide — vyomquant.in
 
+> ## ⚠️ THE "CURRENT STATE" SECTIONS BELOW ARE STALE (noted 2026-12-12)
+>
+> This document was written before the domain went live and still describes a pre-launch
+> estate. Measured against production on 2026-12-12, these statements in §0 and §1.2 are
+> **no longer true**:
+>
+> | This document says | Actually, now |
+> | :--- | :--- |
+> | the domain is on registry `clientHold`, so it resolves `NXDOMAIN` | it resolves publicly |
+> | `Aliases: NONE` on distribution `EEOXECPHQ8SR0` | `www` and `app` are live aliases |
+> | no issued ACM certificate | `www` and `app` serve valid HTTPS |
+> | `CNAME www → @` following a parked apex | `CNAME www → d7d88qs4jmch.cloudfront.net` |
+>
+> **What was implemented is Option A, path A2** (§2 and §3.2): `www.vyomquant.in` and
+> `app.vyomquant.in` are CloudFront aliases, and the apex is a GoDaddy 301 forward to `www`.
+>
+> One consequence is load-bearing for SEO and is documented separately:
+> **`https://vyomquant.in` fails its TLS handshake.** The apex forwards only on port 80, so
+> the bare domain cannot be a canonical URL. See **`docs/canonical-domain.md`** for the
+> measurements, the canonical URL policy, and what a future migration to an apex canonical
+> would require.
+>
+> The architecture comparison in §2, the three traps in §2.1, and the record tables in §3
+> and §4 remain accurate and are still the right reference for DNS work.
+
 Connects the GoDaddy-registered domain `vyomquant.in` to the **actual** live AWS
 infrastructure in account `273709947018`, region `ap-southeast-1`.
 
