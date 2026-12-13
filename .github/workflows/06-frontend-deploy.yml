@@ -25,7 +25,19 @@ env:
 jobs:
   deploy-frontend:
     name: Build & Deploy Frontend to S3 + CloudFront
-    runs-on: ubuntu-latest
+    # PINNED, not `ubuntu-latest`, because this job runs a real browser: the prerender step
+    # below calls `playwright install --with-deps chromium`, and `--with-deps` installs the
+    # system libraries chromium links against from a list Playwright ships PER DISTRIBUTION.
+    # `ubuntu-latest` rolled to 26.04, which Playwright 1.59.1 has no list for, so the step
+    # died with "Playwright does not support chromium on ubuntu26.04-x64" and took the
+    # deploy with it (run 49144172337). The failure landed before the S3 sync, so production
+    # was unchanged -- but the deploy was blocked.
+    #
+    # Same pin, same reasoning, as 11-layout.yml and 14-a11y.yml: chase the runner, not the
+    # Playwright version. A browser-engine major deserves its own PR with its own
+    # measurement rather than riding along in a deploy-wiring commit. All three pins must
+    # move together, which tests/test_browser_workflows_pin_the_runner.py enforces.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
