@@ -41,7 +41,8 @@
 // and only then publishes this function; in that order the window does not exist, because
 // v1 never routes to these keys.
 var PRERENDERED = {
-  '/': '/index.html',
+  '/': '/home/index.html',
+  '/index.html': '/home/index.html',
   '/download': '/download/index.html',
   '/marketplace': '/marketplace/index.html',
   '/legal/terms': '/legal/terms/index.html',
@@ -52,22 +53,27 @@ var PRERENDERED = {
 
 // The UNPRERENDERED shell, for application routes.
 //
-// THIS FILE IS WHY THE ROOT CAN BE PRERENDERED AT ALL. The prerendered homepage lands in
-// `dist/index.html`, because that is the only key CloudFront's DefaultRootObject will serve
-// for `/`. But v1 sent every application route to `/index.html` as well -- so prerendering
-// the homepage into it would make `/app/dashboard` paint homepage markup for one frame
-// before React replaced it. The build therefore copies the clean shell to `shell.html`
-// BEFORE the prerender overwrites `index.html`, and application routes are sent here instead.
+// THIS IS `/index.html`, UNCHANGED FROM v1, AND THAT IS THE SAFETY PROPERTY.
 //
-// `/` AND `/index.html` ARE BOTH LISTED ABOVE ON PURPOSE. CloudFront applies
-// BOTH SPELLINGS OF THE ROOT LAND ON THE PRERENDERED HOMEPAGE, and neither depends on when
-// CloudFront applies DefaultRootObject relative to this function. A viewer request for `/`
-// hits the PRERENDERED map and is rewritten to `/index.html`. A viewer request that has
-// already been turned into `/index.html` hits the asset branch in step 1 and passes through
-// to the same object. There is deliberately no `/index.html` key in the map: the asset
-// branch returns before step 4, so it would be unreachable, and an unreachable entry in the
-// table the drift test compares against the sitemap is worse than no entry.
-var SHELL_DOCUMENT = '/shell.html';
+// The prerendered homepage lives at `/home/index.html` rather than overwriting the shell.
+// That is what makes the prerendered artifact safe to deploy while v1 is still published:
+// under v1 every extensionless path still resolves to this untouched shell, exactly as it
+// does today, and nothing routes to the new documents at all. They can therefore be
+// uploaded, verified in S3, and switched on afterwards by publishing this function --
+// rather than going live the instant they land in the bucket.
+//
+// An earlier revision inverted this: the homepage was prerendered INTO `/index.html` and
+// application routes were pointed at a separate `/shell.html`. That worked once v2 was live
+// but was unsafe in the window before it, because the artifact changed production behaviour
+// on upload. See scripts/prerender.mjs::outputPathFor.
+//
+// BOTH SPELLINGS OF THE ROOT map to the prerendered homepage, and the root is handled BEFORE
+// the asset branch below. CloudFront applies DefaultRootObject to a request for `/`, and the
+// point at which that happens relative to a viewer-request function is not worth betting
+// production on: if it happens first the function sees `/index.html`, which contains a dot
+// and would otherwise pass straight through to the shell -- leaving the most important page
+// on the site unprerendered. Handling both spellings first makes the ordering irrelevant.
+var SHELL_DOCUMENT = '/index.html';
 // Real application routes that are NOT prerendered and must keep rendering from the shell.
 //
 // Prefix match on a SEGMENT boundary, never a bare startsWith: '/app' must match
@@ -114,12 +120,22 @@ function handler(event) {
   var request = event.request;
   var uri = request.uri;
 
-  // 1. Assets pass through untouched. First, so nothing below can affect them.
+  // 1. The root, BEFORE the asset branch. `/index.html` contains a dot, so if
+  //    DefaultRootObject has already rewritten `/` by the time this runs, the asset branch
+  //    below would pass it straight through to the shell and the homepage would never serve
+  //    its prerendered document. See SHELL_DOCUMENT above.
+  if (uri === '/' || uri === '/index.html') {
+    request.uri = PRERENDERED['/'];
+    return request;
+  }
+
+  // 2. Assets pass through untouched, so /assets/*, /robots.txt, /sitemap.xml and
+  //    /release.json keep byte-for-byte v1 behaviour.
   if (uri.indexOf('.') !== -1) {
     return request;
   }
 
-  // 2. Normalise a trailing slash, so '/download/' and '/download' resolve to one document.
+  // 3. Normalise a trailing slash, so '/download/' and '/download' resolve to one document.
   //    Matches normalisePath() in src/seo/canonical.js, which collapses the same pair into
   //    one canonical URL -- the edge and the app must agree or they produce two URLs for
   //    one page.
@@ -127,7 +143,7 @@ function handler(event) {
     uri = uri.substring(0, uri.length - 1);
   }
 
-  // 3. Apex -> www, once DNS points the apex here. Disabled by default; see REDIRECT_APEX.
+  // 4. Apex -> www, once DNS points the apex here. Disabled by default; see REDIRECT_APEX.
   //    Placed after normalisation so the redirect target is already canonical, and before
   //    any rewrite so the browser is redirected rather than silently served the www content
   //    under the apex hostname.
@@ -146,13 +162,13 @@ function handler(event) {
     }
   }
 
-  // 4. Prerendered public documents.
+  // 5. Prerendered public documents.
   if (Object.prototype.hasOwnProperty.call(PRERENDERED, uri)) {
     request.uri = PRERENDERED[uri];
     return request;
   }
 
-  // 5. Real application routes render from the CLEAN shell, NOT from the prerendered
+  // 6. Real application routes render from the CLEAN shell, NOT from the prerendered
   //    homepage. v1 sent these to /index.html, which is exactly where the prerendered
   //    homepage now lands -- so leaving this as /index.html would make /app/dashboard paint
   //    homepage markup for a frame before React replaced it. See SHELL_DOCUMENT above.
@@ -161,7 +177,7 @@ function handler(event) {
     return request;
   }
 
-  // 6. Genuinely unknown. Pass the URI through UNCHANGED so the origin fails to find it and
+  // 7. Genuinely unknown. Pass the URI through UNCHANGED so the origin fails to find it and
   //    the distribution's CustomErrorResponses produce a real 404. Do not rewrite here --
   //    see the header comment on why a rewrite would only reproduce the soft 404.
   return request;
