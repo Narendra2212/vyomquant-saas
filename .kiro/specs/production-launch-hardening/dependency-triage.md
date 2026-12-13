@@ -728,3 +728,88 @@ cannot be inherited after the thing it depended on changed.
 **Revisit when** react-router publishes a release that closes GHSA-qwww-vcr4-c8h2, or when this
 frontend adopts any server-rendered mode — whichever comes first. The seven development-scope npm
 findings are out of scope for task 10.5's runtime standard and are not excepted here.
+
+### 9. `orjson` 3.13.0 -> 3.11.9 — PYSEC-2026-4403/4404/4405/4406 — RUNTIME — PARTLY RESOLVED BY PIN, THREE JUSTIFIED EXCEPTIONS
+
+Ledger: **DEP-05**. This is the first entry in this document whose advisories **stopped a
+production deployment**, so the operational effect is recorded before the dependency analysis.
+
+**What it did.** `05 Security`'s `dependency-audit` job went red on 2026-12-11 and stayed red.
+`03 Deploy` gates on that workflow through `scripts/require_security_scan.py`, which printed
+`REFUSING: 05 Security concluded 'failure'` on every subsequent push. The API tier therefore
+stopped deploying entirely and sat on `a4c3cf29` (PR #504, built 2026-12-10T17:28Z) while `main`
+moved seven commits ahead; `09 Deploy Freshness` reported `[STALE] backend` on each run. The
+frontend tier was unaffected throughout, because `06 Frontend Deploy` gates on `01 PR Check`
+rather than on this workflow — PRs #506 and #507 both shipped during the freeze.
+
+Evidence: runs `49095654460` (03 Deploy, the refusal), `49094759957` (05 Security, the single
+failing job) and `49095856541` (09 Deploy Freshness, the stale commit and the seven-commit gap).
+
+**Not caused by anything in this repository.** The four advisories were published 2026-12-10
+(4406 on 2026-12-08) and landed in the PyPI advisory database around 22:15Z that day — after the
+17:28Z deploy that succeeded on the same manifest. This is the same pass-to-fail-without-a-change
+mechanism DEP-04 records for opentelemetry, and `pip-audit` querying live advisory data is why.
+
+**Runtime classification.** RUNTIME. `requirements-cpu.txt` -> `requirements-base.txt` reaches the
+scanned image, and `orjson` is installed into it as a transitive dependency of `ccxt==4.5.90`.
+
+**No upgrade exists.** Queried PyPI's per-release `vulnerabilities` array, the same service
+`pip-audit` uses by default and the one the starlette removals above were verified against:
+
+| version | advisories |
+| --- | --- |
+| 3.13.0 (latest on PyPI) | 4403, 4404, 4405, 4406 |
+| 3.12.0 | 4403, 4404, 4405, 4406 |
+| 3.11.9 | 4403, 4405, 4406 |
+
+For 4403, 4405 and 4406, OSV records `last_affected: 3.13.0` with **no `fixed` event**, and 3.13.0
+is also the newest release. There is nothing to bump to. Trail of Bits published the set as
+"Unpatched critical vulnerabilities in orjson".
+
+**Not removable.** `ccxt==4.5.90` declares `orjson<4,>=3.11.9` as a hard runtime requirement for
+cpython on every production architecture (`platform_machine in "x86_64 AMD64 aarch64 ..."`), not as
+an extra. Every version in that window carries all three remaining advisories.
+
+**Pinned to 3.11.9, which is a real reduction and not a cosmetic one.** PYSEC-2026-4404
+(CVE-2026-111186, GHSA-gxwc-9pfr-x84p) is a heap buffer overflow in `orjson.dumps()` that the
+advisory says can reach arbitrary code execution depending on heap layout. Its affected set is the
+explicit pair `["3.12.0", "3.13.0"]`, so 3.11.9 is outside it. Checked release by release that
+3.11.9's advisory set is a **strict subset** of 3.13.0's, because a downward pin normally
+reintroduces something a later release fixed and here it does not. `ccxt`'s own `dev` extra pins
+`orjson==3.11.9`, so upstream tests against exactly this version.
+
+**Exposure of the three that remain.** Nothing in this repository imports orjson — grepping the
+token across every `.py` file returns only the `ccxt` comment in `requirements-base.txt`. The whole
+surface is ccxt's own use:
+
+- **PYSEC-2026-4403**, `loads()`, hash collision substitutes one JSON object key for another.
+  Requires an attacker to choose colliding keys in a response body, i.e. a hostile or compromised
+  exchange endpoint. TLS excludes a network attacker.
+- **PYSEC-2026-4405**, `loads()`, use-after-free when decoding a **released** `memoryview`.
+  Requires the caller to pass an already-released view; ccxt passes response bytes.
+- **PYSEC-2026-4406**, `dumps()`, heap overflow closing nested arrays. Requires attacker-chosen
+  nested-array content reaching ccxt's request serialisation.
+
+Real, and neither remotely triggerable from this product's public surface nor reachable without a
+hostile exchange. That is the honest reading: not "low severity", but "not reachable by an internet
+attacker against this deployment".
+
+**The exception is guarded.** `05-security.yml` gained a blocking step that asserts the installed
+orjson is exactly 3.11.9. The ignore list is scoped by advisory **id**, not by version, so a
+resolver drifting up to 3.12.0 or 3.13.0 would silently reintroduce 4404 *and* the audit would say
+nothing about orjson at all. The guard turns that into a build failure. Same reasoning as the
+react-router premise tests in section 8: an exception nothing re-checks is indistinguishable from
+an ignored alert.
+
+**Revisit when** orjson publishes a release that closes any of the three. Condition to check:
+`curl -s https://pypi.org/pypi/orjson/<version>/json` and read `vulnerabilities` — an empty array
+is the trigger. Remove the three `--ignore-vuln` pairs, the `orjson==3.11.9` pin, and the guard
+step **in the same commit**, which is the half the starlette and setuptools ignores both got wrong.
+
+**One structural note, not fixed here.** `Trivy` in this workflow runs with `ignore-unfixed: true`,
+so unfixable container findings never block. `pip-audit` has no equivalent and blocks on every
+advisory it reports, fixable or not — and `scripts/require_security_scan.py`'s own docstring says
+the deploy gate exists so that "a newly published CVE in some transitive package should not be able
+to freeze an unrelated hotfix". That premise did not hold, and seven commits of hotfixes were
+frozen. Aligning pip-audit with Trivy's documented policy would make this class of freeze
+structurally impossible, but it changes gate behaviour and is deliberately out of scope for DEP-05.

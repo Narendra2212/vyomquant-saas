@@ -120,8 +120,17 @@ def main() -> int:
         return 1
 
     print("  REFUSING: %s concluded %r for %s." % (WORKFLOW_NAME, conclusion, sha[:8]))
-    print("  05-security.yml runs Trivy at severity CRITICAL with exit-code 1, so this means a")
-    print("  CRITICAL container vulnerability is present. Fix the pin and push again.")
+    # DEP-05: this used to name Trivy as the cause unconditionally -- "05-security.yml runs
+    # Trivy at severity CRITICAL with exit-code 1, so this means a CRITICAL container
+    # vulnerability is present". That is only one of the jobs that can red this workflow,
+    # and in the incident this comment was added for it was the wrong one: the failing job
+    # was `dependency-audit` (pip-audit), on three orjson advisories with no fixed version,
+    # and the message sent the investigation to the container scan instead. A refusal
+    # message that names a cause it has not checked is worse than one that names none, so
+    # this now points at the run and lets the reader see which job actually failed.
+    print("  This workflow has several blocking jobs -- the Trivy container scan, the")
+    print("  Trivy IaC and secret scans, Bandit, and the pip-audit/npm audit/cargo-audit")
+    print("  dependency gates. OPEN THE RUN AND READ WHICH JOB FAILED before changing a pin:")
     print("  Run: %s" % (newest.get("html_url") or "(url unavailable)"))
     return 1
 
