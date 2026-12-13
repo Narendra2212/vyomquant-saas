@@ -729,7 +729,7 @@ cannot be inherited after the thing it depended on changed.
 frontend adopts any server-rendered mode — whichever comes first. The seven development-scope npm
 findings are out of scope for task 10.5's runtime standard and are not excepted here.
 
-### 9. `orjson` 3.13.0 -> 3.11.9 — PYSEC-2026-4403/4404/4405/4406 — RUNTIME — PARTLY RESOLVED BY PIN, THREE JUSTIFIED EXCEPTIONS
+### 9. `orjson` 3.13.0 -> 3.11.9 — PYSEC-2026-4403/4404/4405/4406 — RUNTIME — PARTLY RESOLVED BY PIN, REMAINDER UNFIXABLE AND REPORTED NON-BLOCKING
 
 Ledger: **DEP-05**. This is the first entry in this document whose advisories **stopped a
 production deployment**, so the operational effect is recorded before the dependency analysis.
@@ -794,22 +794,54 @@ Real, and neither remotely triggerable from this product's public surface nor re
 hostile exchange. That is the honest reading: not "low severity", but "not reachable by an internet
 attacker against this deployment".
 
-**The exception is guarded.** `05-security.yml` gained a blocking step that asserts the installed
-orjson is exactly 3.11.9. The ignore list is scoped by advisory **id**, not by version, so a
-resolver drifting up to 3.12.0 or 3.13.0 would silently reintroduce 4404 *and* the audit would say
-nothing about orjson at all. The guard turns that into a build failure. Same reasoning as the
-react-router premise tests in section 8: an exception nothing re-checks is indistinguishable from
-an ignored alert.
+**How the gate was changed, and why it is not a suppression.** The first attempt was three
+`--ignore-vuln` pairs plus this triage entry — the procedure `05-security.yml`'s policy paragraph
+describes. `tests/test_dep01_local_version_pins_are_audited.py::test_dep01_has_no_remaining_dependency_suppressions`
+failed it, and correctly: its docstring records that *every* historical suppression on DEP-01
+expired without anyone noticing — starlette outlived its pin by several commits, setuptools
+outlived its stated premise, and a torch entry claimed no fix existed after 2.13.0 had shipped one.
+A per-id list has to be removed by hand at exactly the right moment, and this repository has
+already failed that three times.
 
-**Revisit when** orjson publishes a release that closes any of the three. Condition to check:
-`curl -s https://pypi.org/pypi/orjson/<version>/json` and read `vulnerabilities` — an empty array
-is the trigger. Remove the three `--ignore-vuln` pairs, the `orjson==3.11.9` pin, and the guard
-step **in the same commit**, which is the half the starlette and setuptools ignores both got wrong.
+So the ignores were reverted and the job now runs `scripts/pip_audit_fixable_gate.py` instead of
+bare `pip-audit`. It reports **every** advisory — ids and aliases, unfixable ones included, on
+every run — and sets the exit code only on those with a published fix. Nothing is suppressed; only
+the exit code changed. That is the distinction the no-suppressions test protects, and that test now
+passes unchanged because there are no `--ignore-vuln` flags anywhere.
 
-**One structural note, not fixed here.** `Trivy` in this workflow runs with `ignore-unfixed: true`,
-so unfixable container findings never block. `pip-audit` has no equivalent and blocks on every
-advisory it reports, fixable or not — and `scripts/require_security_scan.py`'s own docstring says
-the deploy gate exists so that "a newly published CVE in some transitive package should not be able
-to freeze an unrelated hotfix". That premise did not hold, and seven commits of hotfixes were
-frozen. Aligning pip-audit with Trivy's documented policy would make this class of freeze
-structurally impossible, but it changes gate behaviour and is deliberately out of scope for DEP-05.
+**This is the policy this repository had already written down three times.** The implementation
+matched none of them:
+
+- `05-security.yml`'s own comment on this job: *"the gate here is block on every advisory pip-audit
+  finds a fix for"*.
+- The Trivy container scan **in the same workflow** runs `ignore-unfixed: true`, which this document
+  records above as deliberate: *"only fixable criticals fail the gate"*.
+- `scripts/require_security_scan.py`'s docstring on why the deploy gate exists: *"a newly published
+  CVE in some transitive package should not be able to freeze an unrelated hotfix"*.
+
+The third is the clearest: that is a statement of intent about exactly this scenario, and it did not
+hold. Seven commits of unrelated fixes were frozen behind an advisory nobody could act on.
+
+**The pin is guarded.** PYSEC-2026-4404 is unfixable too, so the gate reports rather than blocks it
+— which means a resolver drifting up to 3.12.0 or 3.13.0 would quietly take on a fourth unpatched
+heap-overflow advisory with nothing failing. `05-security.yml` therefore carries a blocking step
+asserting the installed orjson is exactly 3.11.9, and
+`tests/test_dep05_pip_audit_fixable_gate.py` asserts that step and the pin both still exist. Same
+reasoning as the react-router premise tests in section 8: an exception nothing re-checks is
+indistinguishable from an ignored alert.
+
+**The gate's two halves are pinned by tests**, because a gate that stops blocking is worse than no
+gate. `tests/test_dep05_pip_audit_fixable_gate.py` drives synthetic pip-audit reports and asserts
+both directions: an advisory with a `fix_versions` entry still fails the build (including when
+mixed in among unfixable ones), and an unfixable advisory is still printed with its aliases.
+
+**Revisit when** orjson publishes a release that closes any of the three. No ignore list needs
+cleaning up — the gate re-blocks by itself the moment `fix_versions` is non-empty, which is the
+point of doing it this way. What still needs a human: bump past the fix and delete the
+`orjson==3.11.9` pin, the "Verify the orjson pin" step, and the guard assertions, in the same
+commit. Condition to check: `curl -s https://pypi.org/pypi/orjson/<version>/json` and read
+`vulnerabilities` — an empty array is the trigger.
+
+**Not changed here.** `npm audit` and `cargo-audit` in the same job still block on every finding
+regardless of fixability. Neither has frozen a deploy, so neither was touched, but the same
+argument would apply if one ever does.

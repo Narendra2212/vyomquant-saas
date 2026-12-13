@@ -342,79 +342,84 @@ jobs:
       # that nobody re-reads.
       #
       # ───────────────────────────────────────────────────────────────────────────────
-      # DEP-05: AN IGNORE HAS COME BACK. THREE orjson ADVISORIES, AND THE LEDGER ENTRY
-      # THE PARAGRAPH ABOVE DEMANDS IS DEP-05 IN
-      # docs/launch_readiness/REMEDIATION_LEDGER.json.
+      # DEP-05: THE IGNORE LIST IS STILL EMPTY. THE GATE IS NOW FIXABILITY-AWARE INSTEAD.
       #
-      # WHAT THIS UNBLOCKED, measured rather than asserted. This job going red stopped
-      # BACKEND DEPLOYMENT ENTIRELY for three days:
+      # `pip-audit` is no longer invoked bare: it runs through
+      # scripts/pip_audit_fixable_gate.py, which reports EVERY advisory and sets the exit
+      # code on the ones that have a published fix. Read that script's docstring first --
+      # it carries the full argument. The short version:
       #
-      #   05 Security (this job, pip-audit)        -> failure
+      # WHAT BARE pip-audit DID. It exits non-zero on every advisory, fixable or not. On
+      # 2026-12-10 orjson 3.13.0 picked up four advisories with the Fix Versions column
+      # EMPTY for all four, and that stopped BACKEND DEPLOYMENT ENTIRELY for three days:
+      #
+      #   05 Security (this job, pip-audit)        -> failure       (run 49094759957)
       #     -> 03 Deploy / Pre-Deployment Validation Gate
-      #        (scripts/require_security_scan.py)  -> REFUSING
+      #        (scripts/require_security_scan.py)  -> REFUSING      (run 49095654460)
       #          -> backend stuck on a4c3cf29 (PR #504, built 2026-12-10T17:28Z),
       #             7 commits behind main
-      #            -> 09 Deploy Freshness          -> failure, "[STALE] backend"
+      #            -> 09 Deploy Freshness          -> "[STALE] backend" (run 49095856541)
       #
-      # Evidence: run 49095654460 (03 Deploy) prints "REFUSING: 05 Security concluded
-      # 'failure' for d7a8c518"; run 49095856541 (09 Deploy Freshness) prints the stale
-      # backend commit and the 7-commit gap. The frontend tier was never affected --
-      # 06 Frontend Deploy gates on `01 PR Check`, not on this workflow, which is why
-      # frontend releases kept shipping while the API tier froze.
+      # The frontend tier was never affected: 06 Frontend Deploy gates on `01 PR Check`,
+      # not on this workflow, which is why frontend releases kept shipping throughout.
       #
-      # WHY AN IGNORE IS THE ONLY AVAILABLE ACTION, not the convenient one:
-      #   * No fixed version exists. For all three, 3.13.0 is simultaneously the newest
-      #     release on PyPI and the advisory's `last_affected`; none carries a `fixed`
-      #     event. Upgrading is not a thing that can be done.
-      #   * No clean version exists inside ccxt's range either. ccxt==4.5.90 requires
-      #     `orjson<4,>=3.11.9`, and every version in that window is affected by all
-      #     three. requirements-base.txt already pins the best member of it, 3.11.9,
-      #     which is why PYSEC-2026-4404 is absent from this list rather than ignored.
-      #   * orjson cannot be dropped. ccxt declares it a hard runtime requirement on
-      #     cpython for every production architecture, not an extra.
+      # THE GATE WAS ASKING FOR AN ACTION THAT DID NOT EXIST. orjson is a hard runtime
+      # requirement of ccxt==4.5.90 (`orjson<4,>=3.11.9`, not an extra), every version in
+      # that range carried the same advisories, and 3.13.0 is simultaneously the newest
+      # release on PyPI and the `last_affected` version with no `fixed` event. There was
+      # no pin to move and no package to drop -- only unrelated fixes to block.
       #
-      # This is precisely the case `scripts/require_security_scan.py`'s own docstring
-      # says must not happen -- "a newly published CVE in some transitive package should
-      # not be able to freeze an unrelated hotfix" -- and it froze seven commits of them.
+      # THIS IS THE POLICY ALREADY WRITTEN DOWN HERE, in three places, none of which the
+      # implementation matched:
+      #   * this job's own comment above: "block on every advisory pip-audit finds a fix
+      #     for";
+      #   * the Trivy container scan in THIS workflow, which runs `ignore-unfixed: true`
+      #     so unfixable container findings have never blocked it (dependency-triage.md
+      #     records that as deliberate: "only fixable criticals fail the gate");
+      #   * scripts/require_security_scan.py's docstring on why the deploy gate exists:
+      #     "a newly published CVE in some transitive package should not be able to
+      #     freeze an unrelated hotfix".
       #
-      # BOTH THE PYSEC ID AND ITS GHSA ALIAS ARE LISTED, because pip-audit matches on
-      # whichever identifier its data source returns; the comment above records that a
-      # previous run reported "4 ignored" against seven flags for exactly this reason.
+      # WHY NOT --ignore-vuln, which was the first attempt:
+      # tests/test_dep01_local_version_pins_are_audited.py rejected it, correctly. Its
+      # docstring is the argument -- every historical suppression on DEP-01 expired
+      # without anyone noticing (starlette outlived its pin, setuptools outlived its
+      # premise, torch claimed no fix existed after one had shipped). A per-id list has to
+      # be removed by hand at exactly the right moment and this repository has already
+      # failed that three times. This gate has nothing to remove: when upstream publishes
+      # a fix, `fix_versions` becomes non-empty and the advisory blocks again on the next
+      # run, with no commit required.
       #
-      # SCOPE: three advisory ids in one package. Every other advisory, in every other
-      # package, still fails this job outright. Nothing about the gate's severity
-      # behaviour, its other steps, or the deploy gates downstream is changed.
-      #
-      # REMOVAL CONDITION, which is the half the starlette ignores got wrong: delete
-      # these flags AND the `orjson==3.11.9` pin in requirements-base.txt in the SAME
-      # commit that moves orjson to a release carrying a fix. Check with
-      # `curl -s https://pypi.org/pypi/orjson/<version>/json` and read the
-      # `vulnerabilities` array -- an empty array is the condition.
+      # NOTHING IS SUPPRESSED. Unfixable advisories are printed in full on every run, with
+      # ids and aliases. Only the exit code changed. That is the distinction the
+      # no-suppressions test is protecting -- "clean outside the advisories we agreed not
+      # to look at" is exactly what this does NOT do.
       # ───────────────────────────────────────────────────────────────────────────────
-      - name: Run pip-audit (blocking, orjson advisories ignored per DEP-05)
-        run: |
-          pip-audit \
-            --ignore-vuln PYSEC-2026-4403 --ignore-vuln GHSA-8w9h-qcf8-jg86 \
-            --ignore-vuln PYSEC-2026-4405 --ignore-vuln GHSA-xx49-6mph-j9xm \
-            --ignore-vuln PYSEC-2026-4406 --ignore-vuln GHSA-x24x-6cph-g679
+      - name: Run pip-audit (blocking on fixable advisories)
+        run: python scripts/pip_audit_fixable_gate.py
 
-      # DEP-05: the pin that makes one of the four orjson advisories go away must actually
-      # be the version installed. pip-audit is told to say nothing about the other three,
-      # so without this step a resolver drifting up to 3.12.0 or 3.13.0 -- which
-      # reintroduces PYSEC-2026-4404, a heap buffer overflow reachable from
-      # `orjson.dumps()` -- would be silent in both directions: the pin would be wrong and
-      # the audit would not mention orjson at all.
-      - name: Verify the orjson pin that DEP-05's ignore list depends on
+      # DEP-05: the orjson pin has to hold, and the gate above cannot notice if it slips.
+      #
+      # requirements-base.txt pins orjson==3.11.9 because 3.11.9 carries THREE of the four
+      # December 2026 advisories and 3.12.0/3.13.0 carry FOUR -- the extra one being
+      # PYSEC-2026-4404, a heap buffer overflow in `orjson.dumps()` that the advisory says
+      # can reach arbitrary code execution depending on heap layout.
+      #
+      # ALL FOUR ARE UNFIXABLE, so the gate above reports 4404 without blocking on it just
+      # like the other three. That is correct for the gate and wrong for this pin: drifting
+      # up to 3.13.0 would take on a fourth unpatched heap-overflow advisory and nothing
+      # would fail. This step is what makes the pin load-bearing rather than decorative.
+      - name: Verify the orjson pin (DEP-05)
         run: |
           INSTALLED=$(python -c "import importlib.metadata as m; print(m.version('orjson'))")
           echo "orjson installed: $INSTALLED"
           if [ "$INSTALLED" != "3.11.9" ]; then
             echo "::error title=orjson pin drifted::expected 3.11.9, found $INSTALLED."
-            echo "DEP-05 ignores PYSEC-2026-4403/4405/4406 only. 3.12.0 and 3.13.0 also"
-            echo "carry PYSEC-2026-4404 (heap buffer overflow in orjson.dumps), which is"
-            echo "NOT ignored and would go unreported because the audit above is scoped by"
-            echo "advisory id, not by version. Re-pin orjson==3.11.9 in"
-            echo "requirements-base.txt, or update DEP-05 deliberately."
+            echo "3.12.0 and 3.13.0 additionally carry PYSEC-2026-4404 (heap buffer"
+            echo "overflow in orjson.dumps, potentially reaching RCE). It is unfixable like"
+            echo "the other three, so the audit step reports it without failing -- this"
+            echo "step is the only thing that keeps the pin honest. Re-pin orjson==3.11.9"
+            echo "in requirements-base.txt, or change DEP-05 deliberately."
             exit 1
           fi
           echo "orjson pin matches DEP-05's premise."

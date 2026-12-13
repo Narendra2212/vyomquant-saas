@@ -281,11 +281,24 @@ ccxt==4.5.90
 # every .py file returns the ccxt comment above and nothing else -- so the whole exposure
 # is ccxt's own request serialisation and exchange-response parsing.
 #
-# See .kiro/specs/production-launch-hardening/dependency-triage.md for the exposure
-# assessment and docs/launch_readiness/REMEDIATION_LEDGER.json (DEP-05) for the ignore's
-# removal condition. REMOVE THIS PIN, and the three --ignore-vuln flags in
-# .github/workflows/05-security.yml, in the same commit that takes orjson to a release
-# carrying a fix.
+# THE GATE DOES NOT SUPPRESS THEM, it classifies them. .github/workflows/05-security.yml
+# runs scripts/pip_audit_fixable_gate.py, which prints every advisory pip-audit finds --
+# these three included, with aliases, on every run -- and fails the job only on advisories
+# that have a published fix. That is the same policy the Trivy container scan in the same
+# workflow has always used (`ignore-unfixed: true`), and it is what that job's own comment
+# already claimed to do. No --ignore-vuln flag is involved, so nothing has to be removed by
+# hand later: the moment orjson ships a fix, `fix_versions` becomes non-empty and the gate
+# blocks again by itself.
+#
+# THIS PIN, HOWEVER, IS NOT SELF-MAINTAINING. 4404 is unfixable too, so the gate would
+# report rather than block it if a resolver drifted up to 3.12.0/3.13.0. 05-security.yml
+# therefore carries a step asserting the installed version is exactly 3.11.9, and
+# tests/test_dep05_pip_audit_fixable_gate.py asserts that step and this pin both exist.
+#
+# See .kiro/specs/production-launch-hardening/dependency-triage.md section 9 for the
+# exposure assessment and docs/launch_readiness/REMEDIATION_LEDGER.json (DEP-05) for the
+# incident. REMOVE THIS PIN, the guard step and the guard assertions in the same commit
+# that takes orjson to a release carrying a fix.
 orjson==3.11.9
 # CVE-2025-69223 (zip-bomb DoS via auto_decompress) and CVE-2026-69244 (OOB heap read in
 # the C response parser's error path) are fixed by 3.14.3. Both are on the client-parsing
