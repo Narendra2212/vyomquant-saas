@@ -33,6 +33,11 @@ import CookieConsent from './components/legal/CookieConsent';
 // the same reason as `CookieConsent`: it must be mounted on the first paint to count the
 // landing view, and it renders `null`, so there is no chunk worth deferring.
 import PageViewTracker from './analytics/PageViewTracker';
+// Per-route title, description, canonical and Open Graph URL. Not lazy, for the same
+// reason as the two above: a crawler reads the head of the first rendered frame, and this
+// renders `null`. See src/seo/canonical.js for why every page used to claim the homepage
+// as its canonical.
+import RouteMetadata from './seo/RouteMetadata';
 // LEGAL-01. Signup records an acceptance, which covers new accounts and nothing
 // else: 182 accounts already exist and NONE has a record, because the old
 // checkbox was never persisted. Without this the table would be accurate about
@@ -929,6 +934,11 @@ export default function AppWrapper() {
             already listening when the banner it sits beside is answered. Sends nothing
             until consent is granted; see src/analytics/ga.js. */}
         <PageViewTracker />
+        {/* SEO metadata, mounted alongside the page-view tracker and for the same reason:
+            outside <Routes>, so one instance follows every navigation. It rewrites the
+            canonical, og:url, twitter:url, title and description that index.html can only
+            declare once for every path CloudFront serves it on. */}
+        <RouteMetadata />
         <Routes>
           {/* Public landing. Every route from here to `/wizard` renders OUTSIDE the shell,
               so all of them take `PUBLIC_FALLBACK` — no page header, no route title. */}

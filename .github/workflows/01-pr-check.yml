@@ -1007,3 +1007,26 @@ jobs:
         if: steps.changes.outputs.frontend == 'true'
         working-directory: ./algo22-terminal
         run: npx vitest --run
+
+      # LAST, and that placement follows the ordering rule the comment above already sets
+      # out. A leaked secret in the bundle is the most serious finding here and a failing
+      # unit test is the second; a canonical-domain regression misdirects crawlers but
+      # exposes nothing and breaks nothing at runtime, so it must not be able to stop
+      # either of those from being reported.
+      #
+      # IT READS `dist/`, which is why it cannot move above the build step: Vite transforms
+      # index.html and copies public/ verbatim, and the point of this gate is to check the
+      # bytes that will actually be served rather than the sources the unit tests already
+      # cover. `tests/unit/seoCanonical.test.jsx` checks the source side.
+      #
+      # Only CRITICAL findings exit non-zero. Warnings (a short meta description, a long
+      # title) are printed and ignored, so adding this gate cannot block a release over an
+      # advisory finding. What does fail it: an SEO URL on the apex host
+      # `https://vyomquant.in`, whose TLS handshake fails in production; a sitemap that is
+      # malformed, self-contradictory or advertising a private route; a robots.txt that
+      # stops disallowing the authenticated application; or a public page losing its title,
+      # description or `<h1>`.
+      - name: Validate technical SEO
+        if: steps.changes.outputs.frontend == 'true'
+        working-directory: ./algo22-terminal
+        run: node scripts/validate-seo.mjs
