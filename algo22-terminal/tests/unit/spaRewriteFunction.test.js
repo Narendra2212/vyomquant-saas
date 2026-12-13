@@ -1,0 +1,311 @@
+/**
+ * infra/cloudfront/spa-rewrite-v2.js — the edge routing function, driven against a path
+ * matrix before anyone publishes it.
+ *
+ * WHY THIS TEST READS THE FILE AND EVALUATES IT
+ * =============================================
+ * The artifact that gets uploaded to CloudFront is the file on disk, byte for byte. A test
+ * that imported a re-exported copy, or re-implemented the logic in the test, would be
+ * asserting something other than what ships. So this reads `spa-rewrite-v2.js`, evaluates
+ * it in a function scope, and calls the resulting `handler` — the same entry point
+ * CloudFront calls. The file stays free of `export`/`module.exports`, which the
+ * cloudfront-js-2.0 runtime would not accept.
+ *
+ * WHAT GOING WRONG LOOKS LIKE IN PRODUCTION
+ * =========================================
+ * This function is the only routing policy for every extensionless path on three
+ * hostnames. The failure modes it has to be held against are not hypothetical:
+ *
+ *   * a public page routed to the shell instead of its prerendered document — silently
+ *     loses the per-route metadata the prerender exists to provide;
+ *   * an authenticated route treated as unknown — `/app/dashboard` starts 404ing and the
+ *     product is unreachable for signed-in users;
+ *   * an asset path rewritten — the whole bundle fails to load;
+ *   * an unknown path rewritten to anything at all — reinstates the soft 404 this replaces;
+ *   * a prefix matched without a segment boundary — a future `/application` page inherits
+ *     `/app`'s rule.
+ *
+ * Each of those is a case below.
+ */
+
+import { describe, it, expect, beforeAll } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { PUBLIC_PAGES, SITEMAP_PAGES } from '../../src/seo/canonical.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FUNCTION_PATH = path.resolve(__dirname, '../../../infra/cloudfront/spa-rewrite-v2.js');
+const V1_PATH = path.resolve(__dirname, '../../../infra/cloudfront/spa-rewrite-v1.js');
+
+let handler;
+let source;
+
+beforeAll(() => {
+  source = fs.readFileSync(FUNCTION_PATH, 'utf-8');
+  // eslint-disable-next-line no-new-func
+  handler = new Function(`${source}\nreturn handler;`)();
+});
+
+/** A viewer-request event, shaped as CloudFront delivers it. */
+function request(uri, host = 'www.vyomquant.in') {
+  return { request: { uri, headers: { host: { value: host } } } };
+}
+
+/** The URI the origin would be asked for, or the whole response for a redirect. */
+function route(uri, host) {
+  return handler(request(uri, host));
+}
+
+function resolvedUri(uri, host) {
+  const result = route(uri, host);
+  return result.uri !== undefined ? result.uri : null;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Assets — must be untouched, and checked first because everything depends on them
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('assets pass through unchanged', () => {
+  const assets = [
+    '/assets/index-D_aJ0Ir-.js',
+    '/assets/index-abc123.css',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/release.json',
+    '/vq-favicon.svg',
+    '/theme-boot.js',
+    '/download/index.html',
+    '/legal/terms/index.html',
+  ];
+
+  for (const asset of assets) {
+    it(`${asset} is not rewritten`, () => {
+      expect(resolvedUri(asset)).toBe(asset);
+    });
+  }
+
+  it('an already-rewritten prerender target is idempotent', () => {
+    // Guards against a second pass mangling the URI if the function were ever associated
+    // twice, and documents that the rewrite targets are themselves asset-shaped.
+    expect(resolvedUri('/index.html')).toBe('/index.html');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Prerendered public documents
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('prerendered public routes resolve to their own document', () => {
+  const expected = {
+    '/': '/index.html',
+    '/download': '/download/index.html',
+    '/marketplace': '/marketplace/index.html',
+    '/legal/terms': '/legal/terms/index.html',
+    '/legal/privacy': '/legal/privacy/index.html',
+    '/legal/risk': '/legal/risk/index.html',
+    '/legal/refund': '/legal/refund/index.html',
+  };
+
+  for (const [route_, document_] of Object.entries(expected)) {
+    it(`${route_} -> ${document_}`, () => {
+      expect(resolvedUri(route_)).toBe(document_);
+    });
+  }
+
+  it('a trailing slash resolves to the same document', () => {
+    // '/download/' and '/download' must not become two URLs serving one page; canonical.js
+    // collapses the same pair, and the edge has to agree with it.
+    expect(resolvedUri('/download/')).toBe('/download/index.html');
+    expect(resolvedUri('/legal/terms/')).toBe('/legal/terms/index.html');
+  });
+
+  it('covers exactly the sitemap, no more and no less', () => {
+    /*
+     * THE DRIFT GUARD. The function carries its own copy of the public route list because a
+     * CloudFront Function cannot import anything. This is what stops that copy and
+     * src/seo/canonical.js diverging: a route added to the sitemap but not to PRERENDERED
+     * would be served from the shell with homepage metadata, and a route removed from the
+     * sitemap but left here would point at an object the build no longer produces.
+     */
+    const sitemapPaths = SITEMAP_PAGES.map((page) => page.path).sort();
+    const prerenderedPaths = [...source.matchAll(/^\s*'([^']+)':\s*'\/[^']*'/gm)]
+      .map((m) => m[1])
+      .sort();
+
+    expect(prerenderedPaths).toEqual(sitemapPaths);
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Application routes — the ones that must keep rendering client-side
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('application routes still render from the shell', () => {
+  const shellRoutes = [
+    '/app',
+    '/app/dashboard',
+    '/app/strategies',
+    '/app/strategies/abc-123-uuid',
+    '/app/builder',
+    '/app/backtest',
+    '/app/paper-trading',
+    '/app/live-trading',
+    '/app/exchange',
+    '/app/billing',
+    '/app/profile',
+    '/app/trades',
+    '/app/signal-trace/sig-1',
+    '/app/2fa',
+    '/admin/waitlist',
+    '/admin/marketplace',
+    '/admin/payouts',
+    '/signin',
+    '/signup',
+    '/reset-password',
+    '/2fa',
+    '/wizard',
+    '/legal',
+  ];
+
+  for (const route_ of shellRoutes) {
+    it(`${route_} -> /shell.html`, () => {
+      expect(resolvedUri(route_)).toBe('/shell.html');
+    });
+  }
+
+  it('every private prefix robots.txt disallows is a shell route, not a 404', () => {
+    // Deindexed is not the same as broken. These must keep working for signed-in users.
+    for (const prefix of ['/app', '/admin', '/reset-password', '/2fa', '/wizard']) {
+      expect(resolvedUri(prefix)).toBe('/shell.html');
+      expect(resolvedUri(`${prefix}/anything/deeper`)).toBe('/shell.html');
+    }
+  });
+
+  it('application routes get the CLEAN shell, never the prerendered homepage', () => {
+    /*
+     * THE REASON /shell.html EXISTS. The prerendered homepage has to land in
+     * `dist/index.html`, because that is the only key CloudFront's DefaultRootObject will
+     * serve for `/`. v1 also sent every application route to `/index.html`, so prerendering
+     * the homepage into it would have made `/app/dashboard` paint homepage markup for a
+     * frame before React replaced it — a visible regression on every authenticated route,
+     * introduced by an SEO change. The build copies the clean shell aside first.
+     */
+    for (const route_ of ['/app/dashboard', '/signin', '/wizard', '/admin/payouts']) {
+      expect(resolvedUri(route_)).not.toBe('/index.html');
+      expect(resolvedUri(route_)).toBe('/shell.html');
+    }
+  });
+
+  it('every public page in the route table is routed somewhere real', () => {
+    // /signin and /signup are indexable but not prerendered, so they belong to the shell.
+    for (const page of PUBLIC_PAGES) {
+      const uri = resolvedUri(page.path);
+      expect(uri, `${page.path} resolved to null`).not.toBeNull();
+      expect(uri.endsWith('.html'), `${page.path} -> ${uri}`).toBe(true);
+    }
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Unknown paths — the whole point of the change
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('unknown paths are left alone so the origin can 404', () => {
+  const unknown = [
+    '/nonexistent-xyz',
+    '/blog',
+    '/pricing',
+    '/about-us',
+    '/legacy/path/that/never/existed',
+    '/APP/dashboard',
+  ];
+
+  for (const uri of unknown) {
+    it(`${uri} is not rewritten`, () => {
+      expect(resolvedUri(uri)).toBe(uri);
+    });
+  }
+
+  it('never rewrites an unknown path to the 404 document', () => {
+    /*
+     * A viewer-request function cannot set a response status, so rewriting to /404.html
+     * would serve the 404 page with a 200 — the soft 404 this change exists to remove,
+     * wearing a nicer page. The honest 404 comes from CustomErrorResponses instead.
+     */
+    for (const uri of unknown) {
+      expect(resolvedUri(uri)).not.toBe('/404.html');
+      expect(resolvedUri(uri)).not.toBe('/index.html');
+      expect(resolvedUri(uri)).not.toBe('/shell.html');
+    }
+  });
+
+  it('matches shell prefixes on a segment boundary only', () => {
+    // A bare startsWith('/app') would swallow these and route a public page to the shell.
+    expect(resolvedUri('/application')).toBe('/application');
+    expect(resolvedUri('/apple')).toBe('/apple');
+    expect(resolvedUri('/administrator')).toBe('/administrator');
+    expect(resolvedUri('/signinx')).toBe('/signinx');
+    expect(resolvedUri('/legalese')).toBe('/legalese');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Host handling
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('host handling', () => {
+  it('does not redirect the apex while REDIRECT_APEX is off', () => {
+    /*
+     * The apex resolves to GoDaddy's forwarding IPs today and GoDaddy already 301s to www,
+     * so CloudFront never sees an apex request. Enabling the redirect before DNS moves
+     * means two redirects can chase each other. This asserts the flag ships OFF.
+     */
+    expect(source).toMatch(/var REDIRECT_APEX = false;/);
+
+    const result = route('/download', 'vyomquant.in');
+    expect(result.statusCode).toBeUndefined();
+    expect(result.uri).toBe('/download/index.html');
+  });
+
+  it('serves app.vyomquant.in identically, without redirecting it', () => {
+    // app may be used operationally to reach the authenticated product. Breaking it to win
+    // a duplicate-content point is the wrong trade; the canonical tags already consolidate.
+    expect(resolvedUri('/app/dashboard', 'app.vyomquant.in')).toBe('/shell.html');
+    expect(resolvedUri('/download', 'app.vyomquant.in')).toBe('/download/index.html');
+  });
+
+  it('does not depend on a host header being present', () => {
+    // CloudFront always sends one, but a function that throws on a missing header fails
+    // closed for every request on the distribution.
+    expect(() => handler({ request: { uri: '/download', headers: {} } })).not.toThrow();
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * The artifact itself
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('the deployable artifact', () => {
+  it('exposes a handler and nothing the runtime would reject', () => {
+    expect(typeof handler).toBe('function');
+    // cloudfront-js-2.0 is not a module runtime.
+    expect(source).not.toMatch(/\bexport\s/);
+    expect(source).not.toMatch(/module\.exports/);
+    expect(source).not.toMatch(/\brequire\(/);
+  });
+
+  it('keeps v1 on disk for rollback, unmodified', () => {
+    const v1 = fs.readFileSync(V1_PATH, 'utf-8');
+    // The live function's body, exactly as `get-function` returned it.
+    expect(v1).toMatch(/function handler\(event\) \{/);
+    expect(v1).toMatch(/request\.uri = '\/index\.html';/);
+    expect(v1).toMatch(/if \(uri\.indexOf\('\.'\) !== -1\) \{/);
+  });
+
+  it('is small enough for the CloudFront Functions size limit', () => {
+    // CloudFront Functions cap at 10 KB of code. Comments count.
+    expect(Buffer.byteLength(source, 'utf-8')).toBeLessThan(10 * 1024);
+  });
+});

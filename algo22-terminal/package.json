@@ -17,7 +17,8 @@
     "test": "vitest",
     "test:ui": "vitest --ui",
     "lint": "eslint src/",
-    "validate:seo": "node scripts/validate-seo.mjs"
+    "validate:seo": "node scripts/validate-seo.mjs",
+    "prerender": "node scripts/prerender.mjs"
   },
   "dependencies": {
     "@sentry/react": "^10.78.0",

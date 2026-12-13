@@ -1,0 +1,67 @@
+{
+  "_comment": [
+    "DEP/SEO-03: the half of the real-404 change that a CloudFront Function cannot do.",
+    "",
+    "NOT APPLIED. This is the CustomErrorResponses block to merge into distribution",
+    "EEOXECPHQ8SR0's configuration. The live distribution currently has",
+    "CustomErrorResponses.Quantity = 0, which is why every unknown path answers 200: the",
+    "spa-rewrite v1 function rewrites it to /index.html before the origin is ever consulted,",
+    "so S3 never reports a miss.",
+    "",
+    "WHY A FUNCTION ALONE IS NOT ENOUGH. A viewer-request CloudFront Function can rewrite a",
+    "URI but CANNOT set a response status. Rewriting an unknown path to /404.html would serve",
+    "the 404 document with a 200 status -- the same soft 404, wearing a nicer page. So",
+    "spa-rewrite v2 deliberately leaves unknown URIs ALONE, the origin fails to find the",
+    "object, and this block converts that into an honest 404.",
+    "",
+    "BOTH 403 AND 404 ARE MAPPED, AND 403 IS THE ONE THAT MATTERS. The S3 origin is behind",
+    "Origin Access Control with a GetObject-only bucket policy, so a request for a key that",
+    "does not exist is answered 403 AccessDenied, NOT 404 NoSuchKey -- S3 will not confirm a",
+    "key's absence to a principal that cannot list the bucket. Mapping only 404 would leave",
+    "every unknown path returning 403, which is worse for SEO than the 200 it replaces.",
+    "",
+    "THE COST, STATED: mapping 403 to a 404 page also masks a genuine permissions failure. If",
+    "the OAC policy were ever broken, every page would render the 404 document instead of an",
+    "error that names the cause. That is the accepted trade for this architecture -- it is the",
+    "standard S3+OAC SPA pattern -- and the mitigation is that the deploy workflow already",
+    "verifies specific objects are readable after sync, so a policy break fails the deploy",
+    "rather than waiting to be noticed as a sitewide 404.",
+    "",
+    "ErrorCachingMinTTL is 10 seconds, not the 300 default. A 404 that is wrong (because a",
+    "prerendered object had not finished uploading, say) should expire in seconds, not be",
+    "served from the edge for five minutes after the fix.",
+    "",
+    "500/502/503/504 ARE DELIBERATELY NOT MAPPED. Those come from the ALB behaviours",
+    "(/api/*, /ws/*, /health*), and turning a backend 502 into a pretty HTML page would hide",
+    "an API outage from every client that reads status codes -- including the frontend's own",
+    "error handling and the monitoring in 09 Deploy Freshness.",
+    "",
+    "APPLY WITH (after taking a snapshot):",
+    "  aws cloudfront get-distribution-config --id EEOXECPHQ8SR0 > dist-config-before.json",
+    "  # merge the CustomErrorResponses key below into .DistributionConfig, keep the ETag",
+    "  aws cloudfront update-distribution --id EEOXECPHQ8SR0 \\",
+    "    --if-match <ETag> --distribution-config file://dist-config-after.json",
+    "",
+    "ROLLBACK: re-apply dist-config-before.json, whose CustomErrorResponses is",
+    "{\"Quantity\": 0}. With spa-rewrite v1 restored this block is inert anyway -- v1 never",
+    "lets an extensionless path reach the origin as a miss -- but leaving it configured means",
+    "the next reader sees a distribution claiming a 404 behaviour it does not exercise."
+  ],
+  "CustomErrorResponses": {
+    "Quantity": 2,
+    "Items": [
+      {
+        "ErrorCode": 403,
+        "ResponsePagePath": "/404.html",
+        "ResponseCode": "404",
+        "ErrorCachingMinTTL": 10
+      },
+      {
+        "ErrorCode": 404,
+        "ResponsePagePath": "/404.html",
+        "ResponseCode": "404",
+        "ErrorCachingMinTTL": 10
+      }
+    ]
+  }
+}
