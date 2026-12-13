@@ -728,3 +728,120 @@ cannot be inherited after the thing it depended on changed.
 **Revisit when** react-router publishes a release that closes GHSA-qwww-vcr4-c8h2, or when this
 frontend adopts any server-rendered mode — whichever comes first. The seven development-scope npm
 findings are out of scope for task 10.5's runtime standard and are not excepted here.
+
+### 9. `orjson` 3.13.0 -> 3.11.9 — PYSEC-2026-4403/4404/4405/4406 — RUNTIME — PARTLY RESOLVED BY PIN, REMAINDER UNFIXABLE AND REPORTED NON-BLOCKING
+
+Ledger: **DEP-05**. This is the first entry in this document whose advisories **stopped a
+production deployment**, so the operational effect is recorded before the dependency analysis.
+
+**What it did.** `05 Security`'s `dependency-audit` job went red on 2026-12-11 and stayed red.
+`03 Deploy` gates on that workflow through `scripts/require_security_scan.py`, which printed
+`REFUSING: 05 Security concluded 'failure'` on every subsequent push. The API tier therefore
+stopped deploying entirely and sat on `a4c3cf29` (PR #504, built 2026-12-10T17:28Z) while `main`
+moved seven commits ahead; `09 Deploy Freshness` reported `[STALE] backend` on each run. The
+frontend tier was unaffected throughout, because `06 Frontend Deploy` gates on `01 PR Check`
+rather than on this workflow — PRs #506 and #507 both shipped during the freeze.
+
+Evidence: runs `49095654460` (03 Deploy, the refusal), `49094759957` (05 Security, the single
+failing job) and `49095856541` (09 Deploy Freshness, the stale commit and the seven-commit gap).
+
+**Not caused by anything in this repository.** The four advisories were published 2026-12-10
+(4406 on 2026-12-08) and landed in the PyPI advisory database around 22:15Z that day — after the
+17:28Z deploy that succeeded on the same manifest. This is the same pass-to-fail-without-a-change
+mechanism DEP-04 records for opentelemetry, and `pip-audit` querying live advisory data is why.
+
+**Runtime classification.** RUNTIME. `requirements-cpu.txt` -> `requirements-base.txt` reaches the
+scanned image, and `orjson` is installed into it as a transitive dependency of `ccxt==4.5.90`.
+
+**No upgrade exists.** Queried PyPI's per-release `vulnerabilities` array, the same service
+`pip-audit` uses by default and the one the starlette removals above were verified against:
+
+| version | advisories |
+| --- | --- |
+| 3.13.0 (latest on PyPI) | 4403, 4404, 4405, 4406 |
+| 3.12.0 | 4403, 4404, 4405, 4406 |
+| 3.11.9 | 4403, 4405, 4406 |
+
+For 4403, 4405 and 4406, OSV records `last_affected: 3.13.0` with **no `fixed` event**, and 3.13.0
+is also the newest release. There is nothing to bump to. Trail of Bits published the set as
+"Unpatched critical vulnerabilities in orjson".
+
+**Not removable.** `ccxt==4.5.90` declares `orjson<4,>=3.11.9` as a hard runtime requirement for
+cpython on every production architecture (`platform_machine in "x86_64 AMD64 aarch64 ..."`), not as
+an extra. Every version in that window carries all three remaining advisories.
+
+**Pinned to 3.11.9, which is a real reduction and not a cosmetic one.** PYSEC-2026-4404
+(CVE-2026-111186, GHSA-gxwc-9pfr-x84p) is a heap buffer overflow in `orjson.dumps()` that the
+advisory says can reach arbitrary code execution depending on heap layout. Its affected set is the
+explicit pair `["3.12.0", "3.13.0"]`, so 3.11.9 is outside it. Checked release by release that
+3.11.9's advisory set is a **strict subset** of 3.13.0's, because a downward pin normally
+reintroduces something a later release fixed and here it does not. `ccxt`'s own `dev` extra pins
+`orjson==3.11.9`, so upstream tests against exactly this version.
+
+**Exposure of the three that remain.** Nothing in this repository imports orjson — grepping the
+token across every `.py` file returns only the `ccxt` comment in `requirements-base.txt`. The whole
+surface is ccxt's own use:
+
+- **PYSEC-2026-4403**, `loads()`, hash collision substitutes one JSON object key for another.
+  Requires an attacker to choose colliding keys in a response body, i.e. a hostile or compromised
+  exchange endpoint. TLS excludes a network attacker.
+- **PYSEC-2026-4405**, `loads()`, use-after-free when decoding a **released** `memoryview`.
+  Requires the caller to pass an already-released view; ccxt passes response bytes.
+- **PYSEC-2026-4406**, `dumps()`, heap overflow closing nested arrays. Requires attacker-chosen
+  nested-array content reaching ccxt's request serialisation.
+
+Real, and neither remotely triggerable from this product's public surface nor reachable without a
+hostile exchange. That is the honest reading: not "low severity", but "not reachable by an internet
+attacker against this deployment".
+
+**How the gate was changed, and why it is not a suppression.** The first attempt was three
+`--ignore-vuln` pairs plus this triage entry — the procedure `05-security.yml`'s policy paragraph
+describes. `tests/test_dep01_local_version_pins_are_audited.py::test_dep01_has_no_remaining_dependency_suppressions`
+failed it, and correctly: its docstring records that *every* historical suppression on DEP-01
+expired without anyone noticing — starlette outlived its pin by several commits, setuptools
+outlived its stated premise, and a torch entry claimed no fix existed after 2.13.0 had shipped one.
+A per-id list has to be removed by hand at exactly the right moment, and this repository has
+already failed that three times.
+
+So the ignores were reverted and the job now runs `scripts/pip_audit_fixable_gate.py` instead of
+bare `pip-audit`. It reports **every** advisory — ids and aliases, unfixable ones included, on
+every run — and sets the exit code only on those with a published fix. Nothing is suppressed; only
+the exit code changed. That is the distinction the no-suppressions test protects, and that test now
+passes unchanged because there are no `--ignore-vuln` flags anywhere.
+
+**This is the policy this repository had already written down three times.** The implementation
+matched none of them:
+
+- `05-security.yml`'s own comment on this job: *"the gate here is block on every advisory pip-audit
+  finds a fix for"*.
+- The Trivy container scan **in the same workflow** runs `ignore-unfixed: true`, which this document
+  records above as deliberate: *"only fixable criticals fail the gate"*.
+- `scripts/require_security_scan.py`'s docstring on why the deploy gate exists: *"a newly published
+  CVE in some transitive package should not be able to freeze an unrelated hotfix"*.
+
+The third is the clearest: that is a statement of intent about exactly this scenario, and it did not
+hold. Seven commits of unrelated fixes were frozen behind an advisory nobody could act on.
+
+**The pin is guarded.** PYSEC-2026-4404 is unfixable too, so the gate reports rather than blocks it
+— which means a resolver drifting up to 3.12.0 or 3.13.0 would quietly take on a fourth unpatched
+heap-overflow advisory with nothing failing. `05-security.yml` therefore carries a blocking step
+asserting the installed orjson is exactly 3.11.9, and
+`tests/test_dep05_pip_audit_fixable_gate.py` asserts that step and the pin both still exist. Same
+reasoning as the react-router premise tests in section 8: an exception nothing re-checks is
+indistinguishable from an ignored alert.
+
+**The gate's two halves are pinned by tests**, because a gate that stops blocking is worse than no
+gate. `tests/test_dep05_pip_audit_fixable_gate.py` drives synthetic pip-audit reports and asserts
+both directions: an advisory with a `fix_versions` entry still fails the build (including when
+mixed in among unfixable ones), and an unfixable advisory is still printed with its aliases.
+
+**Revisit when** orjson publishes a release that closes any of the three. No ignore list needs
+cleaning up — the gate re-blocks by itself the moment `fix_versions` is non-empty, which is the
+point of doing it this way. What still needs a human: bump past the fix and delete the
+`orjson==3.11.9` pin, the "Verify the orjson pin" step, and the guard assertions, in the same
+commit. Condition to check: `curl -s https://pypi.org/pypi/orjson/<version>/json` and read
+`vulnerabilities` — an empty array is the trigger.
+
+**Not changed here.** `npm audit` and `cargo-audit` in the same job still block on every finding
+regardless of fixability. Neither has frozen a deploy, so neither was touched, but the same
+argument would apply if one ever does.

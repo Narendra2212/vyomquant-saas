@@ -247,6 +247,59 @@ setuptools==84.2.1
 # coincurve, orjson, winloop, zlib-ng. All have wheels, and the Dockerfile installs with
 # --prefer-binary, so none adds a compiler to the image build.
 ccxt==4.5.90
+# orjson is PINNED DOWN from the 3.13.0 that ccxt's own `orjson<4,>=3.11.9` floor resolves
+# to, and this pin exists for exactly one reason: 3.11.9 carries THREE of the four
+# December 2026 orjson advisories instead of four.
+#
+# Measured against PyPI's per-release `vulnerabilities` array -- the same service pip-audit
+# queries by default, which is how the starlette ignores above were verified before removal:
+#
+#     orjson 3.13.0  ->  PYSEC-2026-4403, 4404, 4405, 4406   (4 advisories)
+#     orjson 3.12.0  ->  PYSEC-2026-4403, 4404, 4405, 4406   (4 advisories)
+#     orjson 3.11.9  ->  PYSEC-2026-4403,       4405, 4406   (3 advisories)
+#
+# The one this clears, PYSEC-2026-4404 (CVE-2026-111186, GHSA-gxwc-9pfr-x84p), is a HEAP
+# BUFFER OVERFLOW in `orjson.dumps()`: serialising a list whose strings precede numbers can
+# write past the output buffer, and the advisory says that can reach arbitrary code
+# execution depending on heap layout. Its affected set is the explicit pair
+# ["3.12.0", "3.13.0"], so 3.11.9 is genuinely outside it rather than merely unreported.
+#
+# 3.11.9 IS A STRICT SUBSET, NOT A TRADE. It introduces no advisory that 3.13.0 does not
+# also carry, so pinning down cannot reintroduce something a later release fixed -- checked
+# release by release rather than assumed, because a downward pin usually does exactly that.
+#
+# THE OTHER THREE CANNOT BE PINNED AWAY, AND THAT IS WHY THE GATE CARRIES AN IGNORE.
+# PYSEC-2026-4403 spans 2.0.10 -> 3.13.0, 4405 spans 3.5.0 -> 3.13.0, 4406 spans
+# 3.10.6 -> 3.13.0. None has a `fixed` event: 3.13.0 is BOTH the latest release on PyPI and
+# the `last_affected` version, so there is no version to upgrade to and no subset of ccxt's
+# allowed range that is clean. Trail of Bits titled the disclosure "Unpatched critical
+# vulnerabilities in orjson" for that reason.
+#
+# orjson is NOT removable either: ccxt declares it as a hard runtime requirement on
+# cpython for every production architecture (`platform_machine in "x86_64 AMD64 ..."`), not
+# an extra. Nothing in this repository imports orjson directly -- `grep -r orjson` over
+# every .py file returns the ccxt comment above and nothing else -- so the whole exposure
+# is ccxt's own request serialisation and exchange-response parsing.
+#
+# THE GATE DOES NOT SUPPRESS THEM, it classifies them. .github/workflows/05-security.yml
+# runs scripts/pip_audit_fixable_gate.py, which prints every advisory pip-audit finds --
+# these three included, with aliases, on every run -- and fails the job only on advisories
+# that have a published fix. That is the same policy the Trivy container scan in the same
+# workflow has always used (`ignore-unfixed: true`), and it is what that job's own comment
+# already claimed to do. No --ignore-vuln flag is involved, so nothing has to be removed by
+# hand later: the moment orjson ships a fix, `fix_versions` becomes non-empty and the gate
+# blocks again by itself.
+#
+# THIS PIN, HOWEVER, IS NOT SELF-MAINTAINING. 4404 is unfixable too, so the gate would
+# report rather than block it if a resolver drifted up to 3.12.0/3.13.0. 05-security.yml
+# therefore carries a step asserting the installed version is exactly 3.11.9, and
+# tests/test_dep05_pip_audit_fixable_gate.py asserts that step and this pin both exist.
+#
+# See .kiro/specs/production-launch-hardening/dependency-triage.md section 9 for the
+# exposure assessment and docs/launch_readiness/REMEDIATION_LEDGER.json (DEP-05) for the
+# incident. REMOVE THIS PIN, the guard step and the guard assertions in the same commit
+# that takes orjson to a release carrying a fix.
+orjson==3.11.9
 # CVE-2025-69223 (zip-bomb DoS via auto_decompress) and CVE-2026-69244 (OOB heap read in
 # the C response parser's error path) are fixed by 3.14.3. Both are on the client-parsing
 # path; this codebase's aiohttp usage is exclusively aiohttp.ClientSession (no
