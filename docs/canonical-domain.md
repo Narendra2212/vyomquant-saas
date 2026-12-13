@@ -22,7 +22,26 @@ Not a preference. The apex **cannot serve the site over HTTPS at all.**
 | `https://www.vyomquant.in/` | **200 OK** — CloudFront → S3 (`Server: AmazonS3`, `Via: … cloudfront.net`) |
 | `https://app.vyomquant.in/` | **200 OK** — byte-identical bundle, matching `ETag "dfe01292c5f24ee6d5e6a3fb97424176"` |
 | `http://vyomquant.in/` | **301** → `https://www.vyomquant.in` (GoDaddy forwarding, `Server: ip-100-74-…eu-west-2.compute.internal`) |
-| `https://vyomquant.in/` | **TLS handshake fails** — `SEC_E_ILLEGAL_MESSAGE`, fatal TLS alert, no usable certificate |
+| `https://vyomquant.in/` | **TLS handshake fails** — `SEC_E_ILLEGAL_MESSAGE`, fatal TLS alert |
+
+> **CORRECTION (2026-12-13).** An earlier revision of this document attributed the apex TLS
+> failure to a missing certificate. That was wrong, and the real cause is both narrower and
+> easier to fix. Read back from the live AWS account (`273709947018`):
+>
+> | Fact | Value |
+> | :--- | :--- |
+> | Distribution aliases | `www.vyomquant.in`, `app.vyomquant.in`, **`vyomquant.in`** |
+> | Viewer certificate | `arn:aws:acm:us-east-1:273709947018:certificate/0ccf9401-214d-4691-bf69-f4786c7db010` |
+> | Certificate domain | `vyomquant.in` (primary) |
+> | SANs | `vyomquant.in`, `www.vyomquant.in`, `app.vyomquant.in` |
+> | Status | **ISSUED**, valid to 2027-03-29, validation SUCCESS on all three names |
+>
+> So CloudFront is **already configured and already certified** to serve the apex over
+> HTTPS. The only thing missing is DNS: `vyomquant.in` resolves to GoDaddy's forwarding
+> IPs instead of the distribution, so a browser never reaches the certificate that would
+> have answered for it. The apex TLS fix is therefore a **DNS change only** — no
+> certificate request, no CloudFront change, no new validation records. See
+> [Migrating to an apex canonical later](#migrating-to-an-apex-canonical-later).
 
 DNS, resolved through `8.8.8.8`:
 
@@ -158,16 +177,29 @@ than cosmetic. Both the unit test and the validation script now check for it.
 If the bare domain is wanted as canonical, all of the following are required. **Do not
 change DNS or CloudFront aliases without explicit approval**; none of it is done here.
 
-1. **Resolve the apex TLS failure.** GoDaddy forwarding cannot serve HTTPS on the apex for
-   this setup. Either:
-   - move DNS hosting to Route 53 and point the apex at the distribution with an
-     **A/ALIAS** plus **AAAA/ALIAS** record (the distribution has `IsIPV6Enabled: true`) —
-     this is path **A1** in `infra/dns.md`; or
-   - keep GoDaddy DNS and accept that the apex can only ever 301 from HTTP, which rules it
-     out as a canonical.
-2. **Add `vyomquant.in` to the CloudFront distribution's aliases** (`EEOXECPHQ8SR0`) and to
-   a `us-east-1` ACM certificate. CloudFront only accepts `us-east-1` certificates.
-3. **Reverse the redirect**: `www` → apex, instead of apex → `www`.
+**Steps 1 and 2 of an earlier revision are already done.** The distribution already lists
+`vyomquant.in` as an alias and the `us-east-1` certificate already covers it, ISSUED and
+validated (see the correction near the top). Nothing needs requesting. What remains:
+
+1. **Point the apex at CloudFront in DNS.** This is the whole of the TLS fix, and it is the
+   only genuinely blocking step. GoDaddy cannot put a CNAME on an apex — a DNS protocol
+   restriction with no `ALIAS`/`ANAME` alternative there — so either:
+   - **Move DNS hosting to Route 53** (path **A1** in `infra/dns.md`): create a public
+     hosted zone for `vyomquant.in`, add an **A/ALIAS** and an **AAAA/ALIAS** record for `@`
+     targeting `d7d88qs4jmch.cloudfront.net` with hosted-zone id `Z2FDTNDATAQYW2` (the
+     AWS-published constant for CloudFront; the distribution has `IsIPV6Enabled: true`),
+     recreate `www` and `app` as ALIAS records to the same target, then change the
+     nameservers at GoDaddy. **Remove the two parking/forwarding A records** only at
+     cutover.
+   - Or **keep GoDaddy DNS**, in which case the apex can only ever be an HTTP 301 forward
+     and cannot be the canonical host. That is the current state and it is self-consistent.
+
+   Reversible: the aliases and the certificate already exist, so a rollback is a DNS
+   change, and `d7d88qs4jmch.cloudfront.net` keeps working throughout.
+
+2. **Reverse the redirect**: `www` → apex, instead of apex → `www`. With both names on the
+   distribution this is a CloudFront Function concern, not a registrar one — see
+   `docs/cloudfront-spa-rewrite-proposal.md`, which has to change anyway.
 4. **Change `CANONICAL_ORIGIN`** in `src/seo/canonical.js`, regenerate `public/sitemap.xml`
    and update the `Sitemap:` line in `public/robots.txt`. The unit tests and
    `validate-seo.mjs` both read that constant, so they will fail until all three agree.
