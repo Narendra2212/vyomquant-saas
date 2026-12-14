@@ -1,0 +1,93 @@
+---
+slug: pipeline-smoke-test
+title: Pipeline smoke test — not for publication
+description: An unpublished fixture that exercises every part of the MDX rendering pipeline so the blog infrastructure can be tested before any real article exists.
+excerpt: A deliberately unpublished article used to verify that headings, code, tables, formulas and metadata all render correctly.
+category: backtesting
+tags:
+  - infrastructure
+  - testing
+author: VyomQuant Research
+publishedAt: 2026-12-14
+draft: true
+---
+
+This file exists to prove the publishing pipeline works. It is **permanently
+`draft: true`** and must never be published.
+
+It is not research, it makes no claim about any trading strategy, and it reports no
+performance figures. Its only job is to make every renderer in the pipeline execute at
+least once, so that the blog infrastructure can be tested before a single real article has
+been written or reviewed.
+
+## Why a fixture instead of a real article
+
+Testing a publishing system with no content leaves every path untested: the heading
+extractor has no headings to find, the reading-time estimate has no prose to count, the
+table of contents has nothing to anchor to, and the draft filter has nothing to filter.
+
+Writing a real article to fill that gap would mean publishing quantitative-finance research
+that nobody qualified has reviewed. This fixture is the alternative: it carries the full
+shape of an article without asserting anything about markets.
+
+### What it covers
+
+- Headings at two levels, so the table of contents has a hierarchy to build.
+- Fenced code with a language, so the build-time highlighter runs.
+- A table, so the GitHub-flavoured Markdown extension is exercised.
+- Inline and display mathematics, so KaTeX renders at build time.
+- Enough prose that the reading-time estimate returns something other than its floor.
+
+## Code
+
+Highlighting happens during the build, so no highlighter reaches the browser. This function
+is a plain arithmetic utility — it is not a trading signal.
+
+```python
+def compound(principal: float, rate: float, periods: int) -> float:
+    """Return the value of `principal` after `periods` of growth at `rate`.
+
+    This is arithmetic, not a forecast. It says nothing about whether any
+    particular rate is achievable.
+    """
+    if periods < 0:
+        raise ValueError("periods must be non-negative")
+    return principal * (1.0 + rate) ** periods
+```
+
+Inline code such as `publishedArticles()` should be visually distinct from the surrounding
+prose without shouting.
+
+## A table
+
+Tables must stay readable on a phone, which means scrolling horizontally inside their own
+container rather than forcing the page to scroll.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `slug` | yes | must match the filename stem |
+| `draft` | yes | must be exactly `false` to publish |
+| `updatedAt` | no | must not precede `publishedAt` |
+| `imageAlt` | conditional | required whenever `image` is set |
+
+## Mathematics
+
+Inline mathematics, for example $\sigma = \sqrt{\operatorname{Var}(r)}$, should sit on the
+text baseline without disturbing the line height.
+
+Display mathematics is centred and given room:
+
+$$
+\mathrm{SD}(r) = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}\left(r_i - \bar{r}\right)^2}
+$$
+
+That is the ordinary sample standard deviation of a return series. It is reproduced here
+because it is uncontroversial and well known, so rendering it asserts nothing that would
+need review.
+
+## What this fixture must never become
+
+If this file is ever given `draft: false`, the test suite fails on purpose. It is not a
+template for real articles either — `docs/blog/editorial-guidelines.md` holds the structure
+a genuine article is expected to follow, including the methodology, assumptions and
+limitations sections this fixture deliberately omits.

@@ -3,6 +3,11 @@ import react from "@vitejs/plugin-react";
 import { visualizer } from "rollup-plugin-visualizer";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 
+// BLOG-01: MDX. Defined in mdx.config.mjs and imported by BOTH this config and
+// vitest.config.js, because Vitest resolves its own config and ignores this file -- a plugin
+// registered only here is absent during tests, which produced a RollupError on every `.mdx`
+// import while `vite build` succeeded. One module imported twice cannot drift.
+import { mdxPlugin } from "./mdx.config.mjs";
 const host = process.env.TAURI_DEV_HOST;
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN;
 
@@ -91,6 +96,8 @@ const deleteSourcemapsPlugin = () => ({
 export default defineConfig(async () => ({
   base: '/',
   plugins: [
+    // BEFORE react(): MDX compiles to JSX that react() must still transform.
+    mdxPlugin(),
     react(),
     visualizer({ open: false, filename: 'bundle-analysis.html' }),
     sentryAuthToken && sentryVitePlugin({

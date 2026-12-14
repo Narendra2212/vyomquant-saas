@@ -1,9 +1,14 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { mdxPlugin } from './mdx.config.mjs';
 
 export default defineConfig({
   root: './',
-  plugins: [react()],
+  // mdxPlugin BEFORE react(), and it also carries `enforce: 'pre'`. Vitest resolves THIS
+  // file and ignores vite.config.js, so a plugin registered only there is absent during
+  // tests -- which is why the MDX plugin lives in mdx.config.mjs and is imported by both.
+  // See the header of that file for the failure this prevents.
+  plugins: [mdxPlugin(), react()],
   test: {
     root: './',
     // `tests/unit/**` is where this suite has always lived and stays collected unchanged. The
