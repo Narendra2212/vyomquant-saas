@@ -218,6 +218,8 @@ import React, { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, CheckCircle, Database, ExternalLink, Mail, ShieldCheck } from "lucide-react";
 
+// BRAND-01 — see the mark's call site for why this route had no visible brand at all.
+import VyomQuantLogo from "../components/brand/VyomQuantLogo";
 import { Alert } from "../components/ds/Alert";
 import { CommandButton } from "../components/ds/CommandButton";
 import { Metric, NotAvailableMarker } from "../components/ds/Metric";
@@ -505,6 +507,20 @@ export default function Wizard() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-surface-canvas p-8">
+      {/* BRAND-01 — the onboarding route's only brand statement.
+          `/wizard` renders OUTSIDE the shell, so there is no sidebar brand block here: before
+          this, a user on the first step of onboarding had nothing on screen naming the product
+          they were setting up.
+
+          `alt="VyomQuant"` AND NOT `alt=""`, which is where this diverges from the same mark on
+          `/2fa` and the responsive gate. Those two screens sit above an `<h1>` that already
+          announces the product, so an announced mark there would repeat it. This route has no
+          heading element at all — the first thing in the tree is the progress `<ol>` — so the
+          mark is the only thing that can carry the name, and a decorative one would leave a
+          screen-reader user on step one of account setup with no statement of whose setup it
+          is. If a heading is added to this route later, revisit this `alt` with it. */}
+      <VyomQuantLogo height={34} className="mb-8" />
+
       {/* ── Progress ──────────────────────────────────────────────────────── */}
       <ol className="mb-9 flex w-full items-center" style={{ maxWidth: 560 }}>
         {STEPS.map((label, index) => {

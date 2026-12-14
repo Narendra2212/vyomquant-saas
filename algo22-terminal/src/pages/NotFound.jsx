@@ -18,6 +18,9 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Compass, Home } from 'lucide-react';
 
+// BRAND-01 — rendered on the PUBLIC variant only. See its call site.
+import VyomQuantLogo from '../components/brand/VyomQuantLogo';
+
 export default function NotFound({ variant = 'public' }) {
   const { pathname } = useLocation();
   const inApp = variant === 'app';
@@ -27,6 +30,13 @@ export default function NotFound({ variant = 'public' }) {
       data-page="not-found"
       className="mx-auto flex max-w-lg flex-col items-center px-6 text-center"
     >
+      {/* BRAND-01 — THE MARK IS ON THE PUBLIC VARIANT AND NOT THE `app` ONE.
+          The `app` variant renders inside the shell, so the sidebar's brand block is already
+          on screen roughly 200px to the left; a second mark in the content column would be the
+          same logo twice in one viewport. The public variant has no chrome at all — it is a
+          bare card on the canvas — and it is where a visitor who followed a stale external
+          link lands, which is the one case where the page has to say whose site this is. */}
+      {inApp ? null : <VyomQuantLogo height={40} className="mb-6" />}
       <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-brand-wash">
         <Compass className="h-7 w-7 text-brand" aria-hidden="true" />
       </div>

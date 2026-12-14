@@ -115,6 +115,9 @@ import { token } from '../../design/tokens';
 // one strip. Same argument `ds/index.js` makes for keeping `Chart` out of itself, applied
 // one level up. `ds/Panel` imports `./EmptyState` directly for the same reason.
 import { Alert } from '../ds/Alert';
+// BRAND-01. Same direct-module reasoning as the `ds/Alert` import above: this component wraps
+// the shell and is in every route's import graph, so it pays for nothing it does not render.
+import VyomQuantLogo from '../brand/VyomQuantLogo';
 // The trader's persisted width PREFERENCE. It is a request, not a width: `sidebarModeFor`
 // below resolves it against the viewport, and the viewport floor wins. See that function.
 // Dependency-free on purpose — `store/useSidebarStore.js` explains why it is not `zustand`.
@@ -518,6 +521,14 @@ function GateScreen({ minimumWidthPx }) {
       data-responsive-gate="unsupported"
       className="flex min-h-dvh w-full flex-col items-center justify-center gap-4 bg-surface-canvas px-4 py-10 text-center"
     >
+      {/* BRAND-01. This screen is the whole of what is on it — the docblock above is explicit
+          that `children` are not in the tree here — so without a mark it was an unbranded
+          refusal page. A visitor following a shared `/app/builder` link on a phone sees this
+          and nothing else.
+
+          `alt=""`: the `<h1>` immediately below is the first announced content, and a mark
+          announced ahead of the sentence that explains the screen only delays it. */}
+      <VyomQuantLogo height={40} alt="" className="mb-2" />
       <div className="flex items-center gap-3 text-content-secondary">
         <Maximize2 size={20} strokeWidth={1.5} aria-hidden="true" />
         <MonitorUp size={32} strokeWidth={1.5} aria-hidden="true" />

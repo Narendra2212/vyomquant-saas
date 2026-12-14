@@ -9,6 +9,10 @@ import { supabase } from './supabase';
 import { carriesLiveSession } from './auth/sessionEvents';
 import { isDesktopApp } from './runtime/desktop';
 import ErrorBoundary from './components/ErrorBoundary';
+// BRAND-01. In the entry chunk deliberately: `PUBLIC_FALLBACK` below is what renders WHILE a
+// lazy chunk is being fetched, so the mark has to be present before any of them resolve. It is
+// one <picture> element and no runtime state.
+import VyomQuantLogo from './components/brand/VyomQuantLogo';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import SupportCenter from './components/SupportCenter';
@@ -115,7 +119,23 @@ const PaperTrading        = lazy(() => import('./pages/PaperTrading'));
  * screen-reader user waiting on a chunk otherwise gets silence.
  */
 const PUBLIC_FALLBACK = (
-  <div className="min-h-screen w-full bg-surface-canvas" role="status" aria-busy="true">
+  <div
+    className="flex min-h-screen w-full items-center justify-center bg-surface-canvas"
+    role="status"
+    aria-busy="true"
+  >
+    {/* BRAND-01. This was a bare canvas-coloured rectangle, and it is what a visitor sees for
+        the duration of the landing page's chunk fetch on a cold load — the product's genuine
+        first frame. The mark is the only thing in it, `aria-hidden` via `alt=""` so the
+        `role="status"` region still announces "Loading" and nothing else.
+
+        It is still CLAIMING NOTHING: no spinner, no progress bar, no text beyond the existing
+        screen-reader label. The reason this element exists (see the docblock) is that it
+        reserves the viewport without asserting anything about the page arriving into it, and a
+        static mark does not change that. `opacity-80` keeps it quieter than the page it is
+        standing in for, so the transition reads as the app arriving rather than as the logo
+        being replaced. */}
+    <VyomQuantLogo height={56} alt="" className="opacity-80" />
     <span className="sr-only">Loading</span>
   </div>
 );
