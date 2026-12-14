@@ -6,27 +6,22 @@
 //
 // WHAT v1 DOES, AND WHY IT IS BEING REPLACED
 // -----------------------------------------
-// v1 is seven lines: anything without a dot in its URI is rewritten to /index.html. That
-// single rule produces three separate defects at once:
-//   * every unknown path answers 200 with the SPA shell (a soft 404 to Google);
-//   * prerendered per-route HTML can never be reached, because the URI is rewritten before
-//     the S3 origin is consulted and CloudFront does not resolve directory indexes for
-//     subpaths anyway;
-//   * the apex cannot be redirected to www, because the function never reads Host.
+// v1 rewrites anything without a dot in its URI to /index.html. That one rule means every
+// unknown path answers 200 with the SPA shell (a soft 404), prerendered per-route HTML can
+// never be reached, and the apex cannot be redirected because Host is never read.
 //
-// THE ORDER OF THE BRANCHES BELOW IS LOAD-BEARING
-// ----------------------------------------------
-// Assets first, so /assets/*, /robots.txt, /sitemap.xml and /release.json keep byte-for-byte
-// v1 behaviour. Then prerendered documents. Then real application routes, which keep
-// rendering from the shell exactly as today. Only then is a path treated as unknown.
+// THE ORDER OF THE BRANCHES BELOW IS LOAD-BEARING, and it is NOT assets-first: the root and
+// the canonical redirect must run before the asset branch because both match URIs that
+// contain a dot. Assets then pass through, so /assets/*, /robots.txt, /sitemap.xml and
+// /release.json keep byte-for-byte v1 behaviour. Then prerendered documents, then real
+// application routes, which keep rendering from the shell. Only then is a path unknown.
 //
-// UNKNOWN PATHS ARE NOT REWRITTEN AT ALL, and that is deliberate: a viewer-request function
-// CANNOT set a response status. Rewriting an unknown path to /404.html would serve the 404
-// document with a 200 status, which is the soft-404 defect wearing a nicer page. Leaving the
-// URI alone makes S3 fail to find the object, and the distribution's CustomErrorResponses
-// turn that into a real 404. BOTH 403 AND 404 must be mapped there: with Origin Access
-// Control and a GetObject-only bucket policy, S3 answers 403 AccessDenied for a missing key,
-// not 404. See the proposal document.
+// UNKNOWN PATHS ARE NOT REWRITTEN AT ALL, deliberately: a viewer-request function cannot set
+// a response status, so rewriting to /404.html would serve the 404 document with a 200 --
+// the soft-404 defect wearing a nicer page. Leaving the URI alone makes S3 fail to find the
+// object and CustomErrorResponses turn that into a real 404. BOTH 403 AND 404 must be mapped
+// there: with Origin Access Control and a GetObject-only bucket policy, S3 answers 403
+// AccessDenied for a missing key. See the proposal document.
 //
 // KEEP PRERENDERED IN STEP WITH algo22-terminal/src/seo/canonical.js. PUBLIC_PAGES there is
 // the source of truth for which paths are public; this is the edge's copy of it, and
@@ -34,12 +29,10 @@
 
 // Public routes that have their own prerendered document in S3.
 //
-// A ROUTE LISTED HERE MUST ALREADY EXIST IN THE BUCKET BEFORE THIS FUNCTION IS PUBLISHED.
-// If it does not, the rewrite points at a missing key and that route serves the 404 page --
-// a loud, immediate, total failure for one of the seven pages this whole exercise is meant
-// to help. The runbook therefore deploys the prerendered objects FIRST, verifies them in S3,
-// and only then publishes this function; in that order the window does not exist, because
-// v1 never routes to these keys.
+// A ROUTE LISTED HERE MUST ALREADY EXIST IN THE BUCKET BEFORE THIS FUNCTION IS PUBLISHED,
+// or the rewrite points at a missing key and that page serves the 404 document. The runbook
+// therefore deploys the objects first, verifies them in S3, and publishes this afterwards;
+// in that order no window exists, because v1 never routes to these keys.
 var PRERENDERED = {
   '/': '/home/index.html',
   '/index.html': '/home/index.html',
@@ -51,28 +44,38 @@ var PRERENDERED = {
   '/legal/refund': '/legal/refund/index.html'
 };
 
+// Reverse of PRERENDERED: an S3 document key -> the one clean URL that should serve it.
+// These keys answer 200 today, because v1 only rewrites dotless URIs, so they are orphaned
+// duplicates of the seven pages this exercise exists to get indexed. One hop retires them.
+//
+// BOTH ROOT SPELLINGS ARE EXCLUDED ON PURPOSE: redirecting `/index.html` to `/` can bounce
+// forever, since DefaultRootObject may rewrite `/` to `/index.html` before this function
+// runs. Branch 1 rewrites them instead. `/404.html` is excluded as the error target with no
+// clean URL. See docs/cloudfront-spa-rewrite-proposal.md.
+var CANONICAL_URL_FOR_DOCUMENT = {
+  '/home/index.html': '/',
+  '/download/index.html': '/download',
+  '/marketplace/index.html': '/marketplace',
+  '/legal/terms/index.html': '/legal/terms',
+  '/legal/privacy/index.html': '/legal/privacy',
+  '/legal/risk/index.html': '/legal/risk',
+  '/legal/refund/index.html': '/legal/refund'
+};
+
 // The UNPRERENDERED shell, for application routes.
 //
 // THIS IS `/index.html`, UNCHANGED FROM v1, AND THAT IS THE SAFETY PROPERTY.
 //
-// The prerendered homepage lives at `/home/index.html` rather than overwriting the shell.
-// That is what makes the prerendered artifact safe to deploy while v1 is still published:
-// under v1 every extensionless path still resolves to this untouched shell, exactly as it
-// does today, and nothing routes to the new documents at all. They can therefore be
-// uploaded, verified in S3, and switched on afterwards by publishing this function --
-// rather than going live the instant they land in the bucket.
+// The prerendered homepage lives at `/home/index.html` rather than overwriting the shell, so
+// under v1 every extensionless path still resolves to this untouched shell and nothing routes
+// to the new documents. That is what let the artifact ship before this function: deployed and
+// verified in S3 first, switched on afterwards. An earlier revision inverted it (homepage into
+// `/index.html`, app routes to a separate `/shell.html`) and changed production on upload.
 //
-// An earlier revision inverted this: the homepage was prerendered INTO `/index.html` and
-// application routes were pointed at a separate `/shell.html`. That worked once v2 was live
-// but was unsafe in the window before it, because the artifact changed production behaviour
-// on upload. See scripts/prerender.mjs::outputPathFor.
-//
-// BOTH SPELLINGS OF THE ROOT map to the prerendered homepage, and the root is handled BEFORE
-// the asset branch below. CloudFront applies DefaultRootObject to a request for `/`, and the
-// point at which that happens relative to a viewer-request function is not worth betting
-// production on: if it happens first the function sees `/index.html`, which contains a dot
-// and would otherwise pass straight through to the shell -- leaving the most important page
-// on the site unprerendered. Handling both spellings first makes the ordering irrelevant.
+// BOTH SPELLINGS OF THE ROOT map to the prerendered homepage, handled BEFORE the asset branch:
+// if DefaultRootObject runs first the function sees `/index.html`, which contains a dot and
+// would pass through to the unprerendered shell. Handling both first makes the order
+// irrelevant. See scripts/prerender.mjs::outputPathFor and the proposal document.
 var SHELL_DOCUMENT = '/index.html';
 // Real application routes that are NOT prerendered and must keep rendering from the shell.
 //
@@ -129,7 +132,23 @@ function handler(event) {
     return request;
   }
 
-  // 2. Assets pass through untouched, so /assets/*, /robots.txt, /sitemap.xml and
+  // 2. A prerendered document asked for by its own S3 key redirects to the clean URL it
+  //    backs. MUST precede the asset branch: every such key contains a dot and would
+  //    otherwise pass through and serve the duplicate. Absolute Location consolidates host
+  //    and path in ONE hop; independent of REDIRECT_APEX. Cannot loop -- the targets are
+  //    rewritten by branches 1 and 6, and a rewrite does not re-enter this function.
+  if (Object.prototype.hasOwnProperty.call(CANONICAL_URL_FOR_DOCUMENT, uri)) {
+    return {
+      statusCode: 301,
+      statusDescription: 'Moved Permanently',
+      headers: {
+        location: { value: 'https://' + CANONICAL_HOST + CANONICAL_URL_FOR_DOCUMENT[uri] },
+        'cache-control': { value: 'max-age=3600' }
+      }
+    };
+  }
+
+  // 3. Assets pass through untouched, so /assets/*, /robots.txt, /sitemap.xml and
   //    /release.json keep byte-for-byte v1 behaviour.
   if (uri.indexOf('.') !== -1) {
     return request;

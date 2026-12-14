@@ -41,11 +41,24 @@ const V1_PATH = path.resolve(__dirname, '../../../infra/cloudfront/spa-rewrite-v
 
 let handler;
 let source;
+/** The function's own route tables, read from the artifact rather than re-declared here. */
+let tables;
 
 beforeAll(() => {
   source = fs.readFileSync(FUNCTION_PATH, 'utf-8');
+  /*
+   * The tables come out of the evaluated artifact, NOT out of a regex over its text. An
+   * earlier revision scraped `'key': '/value'` lines with a source regex, which silently
+   * widened the moment a second map was added to the file -- the drift guard below started
+   * comparing PRERENDERED's routes plus CANONICAL_URL_FOR_DOCUMENT's document keys against
+   * the sitemap. Reading the bindings means the assertions describe what the function will
+   * actually do at the edge.
+   */
   // eslint-disable-next-line no-new-func
-  handler = new Function(`${source}\nreturn handler;`)();
+  tables = new Function(
+    `${source}\nreturn { handler, PRERENDERED, CANONICAL_URL_FOR_DOCUMENT, SHELL_PREFIXES, SHELL_DOCUMENT, REDIRECT_APEX };`,
+  )();
+  handler = tables.handler;
 });
 
 /** A viewer-request event, shaped as CloudFront delivers it. */
@@ -76,8 +89,12 @@ describe('assets pass through unchanged', () => {
     '/release.json',
     '/vq-favicon.svg',
     '/theme-boot.js',
-    '/download/index.html',
-    '/legal/terms/index.html',
+    // `/404.html` is an asset, not a duplicate: it is the CustomErrorResponses target and
+    // has no clean URL, so unlike the prerendered documents it must NOT be redirected.
+    '/404.html',
+    // NOTE: `/download/index.html` and `/legal/terms/index.html` used to be asserted here as
+    // pass-through assets. They are prerendered DOCUMENTS, so they now 301 to the clean URL
+    // they back -- see the canonical-redirect block below.
   ];
 
   for (const asset of assets) {
@@ -136,8 +153,7 @@ describe('prerendered public routes resolve to their own document', () => {
      * sitemap but left here would point at an object the build no longer produces.
      */
     const sitemapPaths = SITEMAP_PAGES.map((page) => page.path).sort();
-    const prerenderedPaths = [...source.matchAll(/^\s*'([^']+)':\s*'\/[^']*'/gm)]
-      .map((m) => m[1])
+    const prerenderedPaths = Object.keys(tables.PRERENDERED)
       // `/index.html` is an ALIAS for `/`, not an eighth route: CloudFront may hand the
       // function either spelling of the root depending on when DefaultRootObject is
       // applied, so both are mapped. Excluded here so the comparison stays a statement
@@ -148,7 +164,122 @@ describe('prerendered public routes resolve to their own document', () => {
     expect(prerenderedPaths).toEqual(sitemapPaths);
 
     // And the alias must actually be present, since the root branch depends on it.
-    expect(source).toContain("'/index.html': '/home/index.html'");
+    expect(tables.PRERENDERED['/index.html']).toBe('/home/index.html');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Canonical redirects — retiring the reachable `.html` duplicates
+ *
+ * The prerendered documents answer 200 at their own S3 key in production today: v1 only
+ * rewrites URIs WITHOUT a dot, so `/home/index.html` passes it, reaches S3, finds a real
+ * object and returns the page. (Predicted to 403 before the b9a39f65 deploy; verified
+ * against production afterwards, where it returned 200.) They are harmless orphans --
+ * each self-canonicalises to its clean URL, nothing links to them, no sitemap entry names
+ * them -- but they are duplicates of the seven pages this work exists to get indexed, and
+ * a single hop retires them.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('a prerendered document redirects to the clean URL it backs', () => {
+  const expected = {
+    '/home/index.html': 'https://www.vyomquant.in/',
+    '/download/index.html': 'https://www.vyomquant.in/download',
+    '/marketplace/index.html': 'https://www.vyomquant.in/marketplace',
+    '/legal/terms/index.html': 'https://www.vyomquant.in/legal/terms',
+    '/legal/privacy/index.html': 'https://www.vyomquant.in/legal/privacy',
+    '/legal/risk/index.html': 'https://www.vyomquant.in/legal/risk',
+    '/legal/refund/index.html': 'https://www.vyomquant.in/legal/refund',
+  };
+
+  for (const [document_, location] of Object.entries(expected)) {
+    it(`${document_} -> 301 ${location}`, () => {
+      const result = route(document_);
+      expect(result.statusCode).toBe(301);
+      expect(result.headers.location.value).toBe(location);
+      // A response, not a mutated request: if this still carried a `uri` the function would
+      // be rewriting rather than redirecting and the duplicate would still be served.
+      expect(result.uri).toBeUndefined();
+    });
+  }
+
+  it('redirects permanently and lets the hop be cached', () => {
+    const result = route('/download/index.html');
+    expect(result.statusDescription).toBe('Moved Permanently');
+    expect(result.headers['cache-control'].value).toBe('max-age=3600');
+  });
+
+  it('sends an absolute URL, so one hop fixes the hostname too', () => {
+    /*
+     * app.vyomquant.in is an alias on this distribution. A bare-path Location would keep the
+     * visitor on that hostname and need a second hop to consolidate; an absolute URL lands
+     * them on the canonical host directly. This is independent of REDIRECT_APEX, which
+     * solves a different problem and is still off.
+     */
+    const result = route('/download/index.html', 'app.vyomquant.in');
+    expect(result.headers.location.value).toBe('https://www.vyomquant.in/download');
+    expect(tables.REDIRECT_APEX).toBe(false);
+  });
+
+  it('never redirects either spelling of the root, because that is the loop', () => {
+    /*
+     * THE ONE WAY THIS BRANCH COULD TAKE THE SITE DOWN. CloudFront applies DefaultRootObject
+     * to `/`, so the function may be handed `/index.html` for a request to `/`. Redirecting
+     * `/index.html` to `/` would then bounce `/` to `/` forever -- on the homepage. Both
+     * spellings are rewritten by branch 1 instead, which the client never sees.
+     */
+    for (const rootSpelling of ['/', '/index.html']) {
+      const result = route(rootSpelling);
+      expect(result.statusCode).toBeUndefined();
+      expect(result.uri).toBe('/home/index.html');
+    }
+    expect(tables.CANONICAL_URL_FOR_DOCUMENT['/index.html']).toBeUndefined();
+  });
+
+  it('never redirects the 404 document, which has no clean URL', () => {
+    const result = route('/404.html');
+    expect(result.statusCode).toBeUndefined();
+    expect(result.uri).toBe('/404.html');
+  });
+
+  it('every redirect lands on a route that resolves back to the same document', () => {
+    /*
+     * The round trip is the real no-loop proof, and it is stronger than asserting the
+     * Location string: it follows the hop through the function a second time and insists the
+     * destination is a REWRITE to the document we started from. If a target were ever itself
+     * redirected, this fails instead of shipping an infinite bounce.
+     */
+    for (const [document_, location] of Object.entries(tables.CANONICAL_URL_FOR_DOCUMENT)) {
+      const followed = route(location);
+      expect(followed.statusCode, `${document_} -> ${location} must not redirect again`)
+        .toBeUndefined();
+      expect(followed.uri, `${location} must resolve back to ${document_}`).toBe(document_);
+    }
+  });
+
+  it('covers exactly the prerendered documents, no more and no less', () => {
+    /*
+     * The second drift guard. A route added to PRERENDERED without a redirect entry leaves a
+     * new reachable duplicate behind; an entry here with no matching document points a 301
+     * at a page that does not exist.
+     */
+    const documents = Object.values(tables.PRERENDERED);
+    const redirected = Object.keys(tables.CANONICAL_URL_FOR_DOCUMENT);
+    expect(redirected.sort()).toEqual([...new Set(documents)].sort());
+
+    // And each one points back at a path the function actually serves.
+    for (const cleanUrl of Object.values(tables.CANONICAL_URL_FOR_DOCUMENT)) {
+      expect(Object.keys(tables.PRERENDERED)).toContain(cleanUrl);
+    }
+  });
+
+  it('leaves a near-miss alone rather than guessing', () => {
+    // Exact match only. A trailing slash or a wrong case is not a document this function
+    // knows about, so it passes through and the origin decides -- which ends in a real 404.
+    for (const uri of ['/download/index.html/', '/Download/index.html', '/download/index.htm']) {
+      const result = route(uri);
+      expect(result.statusCode).toBeUndefined();
+      expect(result.uri).toBe(uri);
+    }
   });
 });
 

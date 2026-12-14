@@ -100,86 +100,79 @@ never looks at `Host`. Host canonicalisation has to happen here or not at all.
 
 ## Proposed replacement
 
-```js
-// spa-rewrite v2
-//
-// Three jobs, in this order: canonicalise the host, serve prerendered HTML for the known
-// public routes, and send genuinely unknown paths to a real 404. Everything else keeps the
-// v1 behaviour of rewriting to /index.html so client-side routing is untouched.
-//
-// KEEP THIS LIST IN STEP WITH algo22-terminal/src/seo/canonical.js. PUBLIC_PAGES there is
-// the source of truth for which paths are public; this is the edge's copy of it.
-var PRERENDERED = {
-  '/': '/index.html',
-  '/download': '/download/index.html',
-  '/marketplace': '/marketplace/index.html',
-  '/legal/terms': '/legal/terms/index.html',
-  '/legal/privacy': '/legal/privacy/index.html',
-  '/legal/risk': '/legal/risk/index.html',
-  '/legal/refund': '/legal/refund/index.html'
-};
+**The function is `infra/cloudfront/spa-rewrite-v2.js`. Publish that file, not a listing
+from this document.**
 
-// Paths that are real application routes but are NOT prerendered: they render
-// client-side from the shell exactly as they do today. Prefix match on a segment
-// boundary. /app and /admin are authenticated; /api, /ws, /health, /metrics and
-// /openapi.json never reach this behaviour at all (they have their own ALB behaviours).
-var SHELL_PREFIXES = [
-  '/app', '/admin', '/signin', '/signup', '/reset-password', '/2fa', '/wizard', '/legal'
-];
+This section used to inline a draft copy of the code. That copy went stale and contradicted
+the real artifact in four ways at once -- it mapped `'/'` to `/index.html` (the inverted
+design that was rejected precisely because it changes production the moment the prerendered
+objects land in the bucket), it put the asset branch first, it omitted the `/index.html`
+root alias, and its step 5 rewrote unknown paths to `/404.html`, which is the soft-404
+defect this whole proposal exists to remove. Anyone following the stale listing would have
+published a function that undid the design. A runbook that carries its own copy of the code
+is a second source of truth, so it no longer carries one.
 
-function isShellRoute(uri) {
-  for (var i = 0; i < SHELL_PREFIXES.length; i++) {
-    var p = SHELL_PREFIXES[i];
-    if (uri === p || uri.indexOf(p + '/') === 0) { return true; }
-  }
-  return false;
-}
+`algo22-terminal/tests/unit/spaRewriteFunction.test.js` covers the artifact with 72 cases
+and fails if `PRERENDERED` and `src/seo/canonical.js` disagree.
 
-function handler(event) {
-  var request = event.request;
-  var uri = request.uri;
+### Branch order, which is load-bearing
 
-  // 1. Anything with a file extension is an asset. Unchanged from v1, and first so that
-  //    /assets/*, /robots.txt, /sitemap.xml and /release.json keep their exact behaviour.
-  if (uri.indexOf('.') !== -1) {
-    return request;
-  }
+1. **The root**, both `/` and `/index.html`, rewritten to `/home/index.html`. First, because
+   CloudFront may apply `DefaultRootObject` before the function runs, and `/index.html`
+   contains a dot -- so the asset branch would otherwise pass the homepage straight through
+   unprerendered.
+2. **Canonical redirect** for a prerendered document requested by its own S3 key: 301 to the
+   clean URL it backs. Also before the asset branch, for the same dot-in-the-URI reason. See
+   below.
+3. **Assets** pass through untouched, so `/assets/*`, `/robots.txt`, `/sitemap.xml`,
+   `/release.json` and `/404.html` keep byte-for-byte v1 behaviour.
+4. **Trailing slash** normalised, matching `normalisePath()` in `src/seo/canonical.js`.
+5. **Apex to `www`**, gated behind `REDIRECT_APEX`, which is `false` until DNS moves.
+6. **Prerendered documents** for the seven public routes.
+7. **Application routes** render from the untouched shell at `/index.html`.
+8. **Unknown paths are passed through unchanged**, deliberately -- see the 404 half below.
 
-  // 2. Normalise a trailing slash so '/download/' and '/download' resolve identically,
-  //    matching normalisePath() in src/seo/canonical.js.
-  if (uri.length > 1 && uri.charAt(uri.length - 1) === '/') {
-    uri = uri.substring(0, uri.length - 1);
-  }
+### The reachable `.html` duplicates, and the redirect that retires them
 
-  // 3. Prerendered public routes get their own document.
-  if (PRERENDERED[uri]) {
-    request.uri = PRERENDERED[uri];
-    return request;
-  }
+Found by verifying production after the `b9a39f65` deploy, and worth recording because the
+prediction was wrong. The prerendered documents were expected to return **403** while v1 was
+still published, on the reasoning that v1 would keep them unreachable. They return **200**.
 
-  // 4. Real application routes keep rendering from the shell.
-  if (isShellRoute(uri)) {
-    request.uri = '/index.html';
-    return request;
-  }
+v1 only rewrites URIs *without* a dot. `/home/index.html` contains one, so it is never
+rewritten, reaches S3, finds a real object and is served. Every prerendered document has
+been publicly fetchable since the artifact landed in the bucket.
 
-  // 5. Anything else is genuinely unknown. Serve the shell from a path that the
-  //    distribution maps to a 404 response, so the status code is honest. See
-  //    "The 404 half" below -- this line alone is not sufficient.
-  request.uri = '/404.html';
-  return request;
-}
-```
+This is not an outage and did not change any existing route: `/`, `/app/dashboard`,
+`/signin`, `/download` and `/marketplace` all still serve the 4,430-byte shell with an empty
+`#root`, verified. The documents are orphans -- each self-canonicalises to its clean URL,
+nothing links to them, and no sitemap entry names them -- so the practical indexing exposure
+is close to nil. But they duplicate the seven pages this work exists to get indexed, so v2
+retires them with one hop via `CANONICAL_URL_FOR_DOCUMENT`.
+
+Two exclusions carry the risk:
+
+- **`/index.html` is never redirected.** `DefaultRootObject` may hand the function
+  `/index.html` for a request to `/`, so redirecting it to `/` can bounce the homepage
+  forever. Both root spellings are *rewritten* instead, which the client never sees.
+- **`/404.html` is never redirected.** It is the `CustomErrorResponses` target and has no
+  clean URL to point at.
+
+The `Location` is absolute (`https://www.vyomquant.in/...`) so one hop fixes hostname and
+path together, which matters because `app.vyomquant.in` is an alias on this distribution.
+This is independent of `REDIRECT_APEX`.
 
 ### The 404 half needs more than the function
 
 A viewer-request function can rewrite a URI but **cannot set a response status**. Returning
 a real 404 therefore needs one of:
 
-- **(a) A `CustomErrorResponse`** mapping S3's 404 to `/404.html` with
-  `ResponseCode: 404`. The function would then simply *not* rewrite unknown paths (delete
-  step 5 and let them 404 at the origin), and CloudFront would serve `/404.html` with a 404
-  status. **This is the recommended option**: one distribution setting, no second function,
+- **(a) A `CustomErrorResponse`** mapping **both 403 and 404** to `/404.html` with
+  `ResponseCode: 404`. With Origin Access Control and a `GetObject`-only bucket policy, S3
+  answers **403 AccessDenied** for a missing key rather than 404, so mapping only 404 would
+  leave every unknown path on the 403 — confirmed empirically against this bucket. The
+  function already does *not* rewrite unknown paths (branch 8), so this setting is the whole
+  remaining change. **This is the recommended option**: one distribution setting, no second
+  function,
   and `404.html` can be a prerendered copy of the app's existing `NotFound` component.
 - **(b) A viewer-**response** function** that rewrites the status for responses whose
   request URI was flagged. More moving parts, and it needs a second function association.
@@ -188,22 +181,14 @@ Option (a) also means the function keeps working unchanged if the prerender list
 
 ### Host canonicalisation, if the apex is ever pointed at CloudFront
 
-Add, before step 1:
+Nothing to add: the branch is already in the artifact, gated behind `REDIRECT_APEX`. Flip
+that one flag to `true`.
 
-```js
-  var host = request.headers.host && request.headers.host.value;
-  if (host === 'vyomquant.in') {
-    return {
-      statusCode: 301,
-      statusDescription: 'Moved Permanently',
-      headers: { location: { value: 'https://www.vyomquant.in' + request.uri } }
-    };
-  }
-```
-
-**Do not add this while the apex still resolves to GoDaddy forwarding.** Today the apex
-never reaches CloudFront, so the branch would be dead code; once DNS moves, GoDaddy's own
-301 goes away and this takes over. Adding both at once risks a redirect loop.
+**Flip it in the same change that points the apex A/AAAA records at the distribution, not
+before.** Today the apex resolves to GoDaddy forwarding IPs that already 301 to
+`https://www.vyomquant.in`, so CloudFront never sees an apex request and the branch is dead
+code. Enabling it while GoDaddy's forward is also live is how a redirect loop gets built.
+`infra/dns-apex-migration.md` holds the DNS half.
 
 `app.vyomquant.in` is deliberately **not** redirected: it may be used operationally to
 reach the authenticated app, and breaking it to win a duplicate-content point is the wrong
@@ -228,8 +213,13 @@ documents are inert while v1 is live because v1 never routes to them.
 ## Exact commands, for whoever approves this
 
 ```bash
+# 0. The artifact must fit. CloudFront Functions cap the code at 10,240 bytes, COMMENTS
+#    INCLUDED, and this file runs close to it -- confirm before spending an ETag.
+wc -c infra/cloudfront/spa-rewrite-v2.js   # must be < 10240
+
 # 1. Snapshot the live function first.
-aws cloudfront get-function --name spa-rewrite --stage LIVE spa-rewrite-v1.js
+aws cloudfront get-function --name spa-rewrite --stage LIVE spa-rewrite-live-snapshot.js
+diff spa-rewrite-live-snapshot.js infra/cloudfront/spa-rewrite-v1.js   # expect no output
 aws cloudfront describe-function --name spa-rewrite --stage LIVE   # note the ETag
 
 # 2. Update and publish.
@@ -237,7 +227,7 @@ aws cloudfront update-function \
   --name spa-rewrite \
   --if-match <ETag> \
   --function-config '{"Comment":"SPA routing: prerendered public routes, shell routes, 404","Runtime":"cloudfront-js-2.0"}' \
-  --function-code fileb://spa-rewrite-v2.js
+  --function-code fileb://infra/cloudfront/spa-rewrite-v2.js
 aws cloudfront publish-function --name spa-rewrite --if-match <new-ETag>
 
 # 3. If taking option (a) for the 404 half, add the custom error response to the
@@ -247,7 +237,19 @@ aws cloudfront publish-function --name spa-rewrite --if-match <new-ETag>
 aws cloudfront create-invalidation --distribution-id EEOXECPHQ8SR0 --paths '/*'
 ```
 
-**Verify after, not before:** every path in `PRERENDERED` returns 200 with its own
-`<title>`; `/app/dashboard` and `/signin` still return 200 and still render client-side;
-`/nonexistent-xyz` returns **404**; `/assets/*`, `/robots.txt` and `/sitemap.xml` are
-unchanged; and `/api/health` still reaches the ALB.
+**Verify after, not before:**
+
+| Request | Expected |
+| --- | --- |
+| every path in `PRERENDERED` | 200 with its **own** `<title>`, not the homepage's |
+| `/app/dashboard`, `/signin` | 200, shell, still renders client-side |
+| `/nonexistent-xyz` | **404**, not 200 |
+| `/home/index.html` | **301** to `https://www.vyomquant.in/` |
+| `/download/index.html` | **301** to `https://www.vyomquant.in/download` |
+| `/index.html` | 200 homepage — **not** a redirect, and not a loop |
+| `/404.html` | 200, served directly, not redirected |
+| `/assets/*`, `/robots.txt`, `/sitemap.xml`, `/release.json` | unchanged |
+| `/api/health` | still reaches the ALB |
+
+The `/index.html` row is the one that matters most: if it redirects, the homepage is in a
+loop and the function must be rolled back immediately.
