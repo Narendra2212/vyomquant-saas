@@ -22,6 +22,13 @@ def gate(monkeypatch):
 
 def _run(mod, runs):
     mod._runs_for = lambda *_: list(runs)
+    # CI-01 rerun race: the gate now CONFIRMS a verdict by re-reading after a settle window,
+    # because a GitHub re-run rewrites `conclusion` in place on the same run id and so
+    # "completed" is not "final". `_runs_for` above is stable, so the re-read returns the
+    # same verdict and the decision is unchanged -- but the real sleep would cost a minute
+    # per case here. Patching the hook keeps these tests exercising the full main() loop at
+    # full speed; see tests/test_ci01_deploy_gate_rerun_race.py for the race itself.
+    mod._sleep = lambda _seconds: None
     return mod.main()
 
 
@@ -61,7 +68,7 @@ def test_missing_credentials_refuse(gate, monkeypatch):
 
 
 def test_deploy_workflow_runs_the_gate_before_building_anything():
-    wf = yaml.safe_load(open(os.path.join(WF, "03-deploy.yml")))
+    wf = yaml.safe_load(open(os.path.join(WF, "03-deploy.yml"), encoding="utf-8"))
     steps = wf["jobs"]["pre-deployment-validation"]["steps"]
     cmds = [s.get("run", "") for s in steps]
     i = next(k for k, c in enumerate(cmds) if "require_tests_passed.py" in c)
@@ -72,7 +79,7 @@ def test_deploy_workflow_runs_the_gate_before_building_anything():
 
 
 def test_test_workflow_also_runs_on_push_to_main_and_gate_name_matches():
-    wf = yaml.safe_load(open(os.path.join(WF, "01-pr-check.yml")))
+    wf = yaml.safe_load(open(os.path.join(WF, "01-pr-check.yml"), encoding="utf-8"))
     triggers = wf[True]
     assert "push" in triggers and "main" in triggers["push"]["branches"]
     assert wf["name"] == "01 PR Check"  # the name the gate looks up
@@ -82,7 +89,7 @@ def test_test_workflow_also_runs_on_push_to_main_and_gate_name_matches():
 
 
 def _frontend_job():
-    wf = yaml.safe_load(open(os.path.join(WF, "06-frontend-deploy.yml")))
+    wf = yaml.safe_load(open(os.path.join(WF, "06-frontend-deploy.yml"), encoding="utf-8"))
     return wf, wf["jobs"]["deploy-frontend"]
 
 

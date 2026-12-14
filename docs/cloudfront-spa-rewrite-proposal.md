@@ -115,6 +115,46 @@ is a second source of truth, so it no longer carries one.
 `algo22-terminal/tests/unit/spaRewriteFunction.test.js` covers the artifact with 72 cases
 and fails if `PRERENDERED` and `src/seo/canonical.js` disagree.
 
+### Blog routing is computed, and it had to be
+
+One article costs about **230 bytes** across `PRERENDERED` and `CANONICAL_URL_FOR_DOCUMENT`
+(115 each, for a 41-character slug). Before this change the function was 9,916 bytes against
+the 10,240-byte limit, leaving **324 bytes** — so an enumerated design admitted **exactly one
+article**, or two with very short slugs. A twenty-article archive would have needed roughly
+2.3 kB more than the function is permitted to contain.
+
+So `/blog/<slug>` is resolved by a rule costing a fixed amount for any number of articles:
+
+```
+/blog                      -> /blog/index.html
+/blog/<slug>               -> /blog/<slug>/index.html
+/blog/<slug>/index.html    -> 301 /blog/<slug>
+```
+
+`SLUG_PATTERN` (`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`) is the entire security boundary for that
+branch. It admits lowercase alphanumerics in hyphen-separated groups and nothing else, which
+rejects by construction: `..` and `.` cannot pass because dots are not in the class, so
+traversal is impossible; `a/b` cannot pass because slashes are not either, so nested article
+paths are impossible; `%2e%2e` has no `%`; and empty strings, edge hyphens, double hyphens and
+uppercase all fail. Anything rejected falls through to the unknown branch and is passed
+through unchanged, so the origin misses and `CustomErrorResponses` produce a real 404 — it is
+never guessed at and never mapped to a different article.
+
+The same pattern is declared independently in `src/lib/blog/schema.js`, because a CloudFront
+Function cannot import anything. A slug the build accepts but the edge rejects is an article
+that 404s in production; a slug the edge accepts but the build rejects is a URL pointing at an
+object that was never generated. `spaRewriteFunction.test.js` asserts the two patterns agree
+over a shared case list rather than assuming it.
+
+### Where the headroom came from
+
+Reclaiming space was a prerequisite, not housekeeping. The function went from 9,916 to
+**9,540 bytes — 700 free** — while *gaining* the blog branch, by moving explanatory prose into
+this document. What stayed inline is limited to invariants a future editor could break by
+accident: the branch-order warning, the root-spelling exclusion, the segment-boundary rule for
+shell prefixes, and the `REDIRECT_APEX` warning. The size limit is asserted by the test suite,
+so this cannot regress silently.
+
 ### Branch order, which is load-bearing
 
 1. **The root**, both `/` and `/index.html`, rewritten to `/home/index.html`. First, because

@@ -56,7 +56,9 @@ beforeAll(() => {
    */
   // eslint-disable-next-line no-new-func
   tables = new Function(
-    `${source}\nreturn { handler, PRERENDERED, CANONICAL_URL_FOR_DOCUMENT, SHELL_PREFIXES, SHELL_DOCUMENT, REDIRECT_APEX };`,
+    `${source}\nreturn { handler, PRERENDERED, CANONICAL_URL_FOR_DOCUMENT, SHELL_PREFIXES,`
+    + ` SHELL_DOCUMENT, REDIRECT_APEX, BLOG_ROOT, BLOG_PREFIX, SLUG_PATTERN,`
+    + ` blogDocumentFor, blogCanonicalFor };`,
   )();
   handler = tables.handler;
 });
@@ -144,15 +146,42 @@ describe('prerendered public routes resolve to their own document', () => {
     expect(resolvedUri('/legal/terms/')).toBe('/legal/terms/index.html');
   });
 
+  it('RESOLVES every sitemap path to its own document, however it is routed', () => {
+    /*
+     * THE DRIFT GUARD, AS A STATEMENT ABOUT RESOLUTION RATHER THAN ABOUT MAP KEYS.
+     *
+     * It used to assert that `PRERENDERED`'s keys equalled the sitemap's paths. That was
+     * adequate while every route was enumerated and became WRONG the moment blog routing
+     * became a computed prefix rule: a published article resolves correctly through
+     * `blogDocumentFor` while never appearing as a map key, so key-equality would fail on a
+     * function that works. Asserting resolution covers both mechanisms and is strictly
+     * stronger -- key-equality never proved the key pointed anywhere sensible.
+     *
+     * Each path is driven through the real handler, so this tests the branch order too.
+     */
+    for (const page of SITEMAP_PAGES) {
+      const resolved = resolvedUri(page.path);
+      expect(resolved, `${page.path} must resolve to a document`).not.toBeNull();
+      expect(resolved, `${page.path} must not fall through to the shell`)
+        .not.toBe(tables.SHELL_DOCUMENT);
+      expect(resolved, `${page.path} must resolve to an index document`)
+        .toMatch(/\/index\.html$/);
+      expect(resolved, `${page.path} must not resolve to another page's document`)
+        .toBe(page.path === '/' ? '/home/index.html' : `${page.path}/index.html`);
+    }
+  });
+
   it('covers exactly the sitemap, no more and no less', () => {
     /*
-     * THE DRIFT GUARD. The function carries its own copy of the public route list because a
-     * CloudFront Function cannot import anything. This is what stops that copy and
-     * src/seo/canonical.js diverging: a route added to the sitemap but not to PRERENDERED
-     * would be served from the shell with homepage metadata, and a route removed from the
-     * sitemap but left here would point at an object the build no longer produces.
+     * The complement of the resolution test above: the STATIC map must not accumulate
+     * entries for routes the sitemap no longer lists, which would point at objects the build
+     * no longer produces. Blog paths are excluded because they are served by rule, not by
+     * key -- which is what the resolution test covers.
      */
-    const sitemapPaths = SITEMAP_PAGES.map((page) => page.path).sort();
+    const sitemapPaths = SITEMAP_PAGES
+      .map((page) => page.path)
+      .filter((p) => p !== tables.BLOG_ROOT && !p.startsWith(tables.BLOG_PREFIX))
+      .sort();
     const prerenderedPaths = Object.keys(tables.PRERENDERED)
       // `/index.html` is an ALIAS for `/`, not an eighth route: CloudFront may hand the
       // function either spelling of the root depending on when DefaultRootObject is
@@ -165,6 +194,143 @@ describe('prerendered public routes resolve to their own document', () => {
 
     // And the alias must actually be present, since the root branch depends on it.
     expect(tables.PRERENDERED['/index.html']).toBe('/home/index.html');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Blog routing — by RULE, because enumeration does not fit
+ *
+ * One article costs ~230 bytes across PRERENDERED and CANONICAL_URL_FOR_DOCUMENT, and the
+ * function had 324 bytes of headroom against CloudFront's 10,240-byte limit. An enumerated
+ * design therefore admitted exactly ONE article. These tests cover the computed rule that
+ * replaced it, and in particular the slug pattern, which is the whole security boundary.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('blog routing resolves by rule', () => {
+  const slugs = [
+    'backtest-overfitting-and-how-to-detect-it',
+    'grid-trading',
+    'rsi2',
+    'a',
+    'walk-forward-validation-2026',
+  ];
+
+  for (const slug of slugs) {
+    it(`/blog/${slug} -> /blog/${slug}/index.html`, () => {
+      expect(resolvedUri(`/blog/${slug}`)).toBe(`/blog/${slug}/index.html`);
+    });
+  }
+
+  it('scales without a map entry per article', () => {
+    // The property the rule exists for: no article appears as a key in either map, yet all
+    // of them resolve. This is what makes an archive of any size publishable at all.
+    for (const slug of slugs) {
+      expect(Object.keys(tables.PRERENDERED)).not.toContain(`/blog/${slug}`);
+      expect(resolvedUri(`/blog/${slug}`)).toBe(`/blog/${slug}/index.html`);
+    }
+  });
+
+  it('serves the blog index from its own document', () => {
+    expect(resolvedUri('/blog')).toBe('/blog/index.html');
+  });
+
+  it('normalises a trailing slash to the same document', () => {
+    expect(resolvedUri('/blog/')).toBe('/blog/index.html');
+    expect(resolvedUri('/blog/grid-trading/')).toBe('/blog/grid-trading/index.html');
+  });
+
+  it('redirects an article document to its clean URL', () => {
+    const result = route('/blog/grid-trading/index.html');
+    expect(result.statusCode).toBe(301);
+    expect(result.headers.location.value).toBe('https://www.vyomquant.in/blog/grid-trading');
+  });
+
+  it('redirects the blog index document to /blog', () => {
+    const result = route('/blog/index.html');
+    expect(result.statusCode).toBe(301);
+    expect(result.headers.location.value).toBe('https://www.vyomquant.in/blog');
+  });
+
+  it('round-trips every slug: the redirect target resolves back to the document', () => {
+    // The no-loop proof for the computed branch, matching the one for the static map.
+    for (const slug of slugs) {
+      const document_ = `/blog/${slug}/index.html`;
+      const redirect = route(document_);
+      expect(redirect.statusCode).toBe(301);
+      const clean = redirect.headers.location.value.replace('https://www.vyomquant.in', '');
+      const followed = route(clean);
+      expect(followed.statusCode, `${clean} must not redirect again`).toBeUndefined();
+      expect(followed.uri).toBe(document_);
+    }
+  });
+});
+
+describe('blog routing rejects everything it should', () => {
+  /*
+   * ADVERSARIAL PATHS. None of these may become a blog document. Anything that is not a valid
+   * slug falls through to the unknown branch, where the URI is passed through unchanged so
+   * the origin misses and CustomErrorResponses produce a real 404 -- it is never guessed at
+   * and never silently mapped to a different article.
+   */
+  const rejected = [
+    ['parent traversal', '/blog/../secrets'],
+    ['current directory', '/blog/./x'],
+    ['bare dots', '/blog/..'],
+    ['nested path', '/blog/2026/grid-trading'],
+    ['nested index', '/blog/a/b/index.html'],
+    ['uppercase', '/blog/Grid-Trading'],
+    ['underscore', '/blog/grid_trading'],
+    ['space', '/blog/grid trading'],
+    ['leading hyphen', '/blog/-grid'],
+    ['trailing hyphen', '/blog/grid-'],
+    ['double hyphen', '/blog/grid--trading'],
+    ['percent encoding', '/blog/%2e%2e%2fsecrets'],
+    ['null byte', '/blog/grid\u0000trading'],
+    ['query-like', '/blog/grid?x=1'],
+    ['prefix collision', '/bloggy'],
+    ['prefix collision with path', '/blogger/post'],
+  ];
+
+  for (const [label, uri] of rejected) {
+    it(`rejects ${label}: ${JSON.stringify(uri)}`, () => {
+      expect(tables.blogDocumentFor(uri)).toBeNull();
+    });
+  }
+
+  it('never maps a rejected path into the blog namespace', () => {
+    for (const [, uri] of rejected) {
+      const result = route(uri);
+      if (result.statusCode !== undefined) continue; // a redirect is not a blog document
+      expect(result.uri, `${uri} must not resolve inside /blog/`)
+        .not.toMatch(/^\/blog\/[a-z0-9-]+\/index\.html$/);
+    }
+  });
+
+  it('leaves a genuinely unknown blog path unchanged so the origin can 404', () => {
+    // Passed through, NOT rewritten to /404.html -- a viewer-request function cannot set a
+    // status, so rewriting would serve the 404 page with a 200.
+    expect(resolvedUri('/blog/2026/grid-trading')).toBe('/blog/2026/grid-trading');
+  });
+});
+
+describe('the edge slug pattern matches the build-time one', () => {
+  it('accepts and rejects exactly what src/lib/blog/schema.js does', () => {
+    /*
+     * A slug the build accepts but the edge rejects is an article that 404s in production; a
+     * slug the edge accepts but the build rejects is a URL pointing at an object that was
+     * never generated. Both patterns are declared independently -- a CloudFront Function
+     * cannot import anything -- so their agreement is asserted rather than assumed.
+     */
+    const edge = tables.SLUG_PATTERN;
+    const build = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+    const cases = [
+      'a', 'grid-trading', 'rsi2', 'walk-forward-validation-2026', 'x-y-z',
+      '', '-x', 'x-', 'x--y', 'X', 'x_y', 'x y', 'x.y', 'x/y', '..', '%2e',
+    ];
+    for (const candidate of cases) {
+      expect(edge.test(candidate), `edge disagrees with build on ${JSON.stringify(candidate)}`)
+        .toBe(build.test(candidate));
+    }
   });
 });
 
@@ -360,7 +526,12 @@ describe('application routes still render from the shell', () => {
 describe('unknown paths are left alone so the origin can 404', () => {
   const unknown = [
     '/nonexistent-xyz',
-    '/blog',
+    // `/blog` WAS here and has been removed, because it is no longer unknown: the blog index
+    // now resolves to `/blog/index.html` through the prefix rule. The expectation changed
+    // because the system changed, not to make a failing test pass -- the blog block above
+    // asserts the new behaviour positively, and `/bloggy` keeps proving the prefix matches on
+    // a segment boundary rather than a bare startsWith.
+    '/bloggy',
     '/pricing',
     '/about-us',
     '/legacy/path/that/never/existed',
