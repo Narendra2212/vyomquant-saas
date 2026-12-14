@@ -30,6 +30,34 @@
 # `1280x720: the builder column fills <main> exactly` fail with
 # "off by 11.0px … which is LAYOUT-01". Restoring `flex: 1` + `minHeight: 0` returned all
 # nine to green.
+#
+# ── MOBILE-OVF-01: THE PUBLIC LANDING PAGE JOINED THIS PROJECT ───────────────────────────
+#
+# `tests/e2e/landingResponsive.spec.ts` now carries `(@layout)` in its titles, so this job
+# runs it alongside the builder sweep: 21 tests in two files rather than 9 in one. NO new
+# workflow and NO change to the run step below — `--project=layout` already selects by tag,
+# and `playwright.config.ts`'s `grep` is what does the selecting. Measured locally at 1.3
+# minutes for all 21 against a warm dev server, up from 49 seconds for 9.
+#
+# A SECOND WORKFLOW WAS THE OBVIOUS ALTERNATIVE AND IS THE WRONG ONE. The cold
+# `playwright install` is the expensive part (see the section above), and the browser cache
+# key here is deliberately identical to `14-a11y.yml`'s so that one download serves both
+# jobs. A third job would pay for another chromium to ask a question this one is already
+# configured to ask.
+#
+# WHAT IT ADDS. `/` measured at nine widths — 320, 360, 375, 390, 414, 768, 1024, 1280,
+# 1440 — twice each: once at `networkidle` and again after the pricing catalogue, the
+# webfonts and the logo's `<picture>` have settled, because a page can fit at first paint
+# and overflow a second later. Per width: no document-level horizontal scroll, no section
+# crossing the viewport edge, no clipped heading or control. Plus the pricing capacity table
+# held as a contained, focusable, named scroll region that moves under ArrowRight while the
+# document does not.
+#
+# ALSO PROVEN TO FAIL ON ITS OWN DEFECT, by the same standard this file already sets.
+# Removing the single `relative` class from the pricing scroll container made
+# `(@layout) / fits a 320px viewport` fail with "scrollWidth 701 > clientWidth 320
+# (+381px)" and print the removal-attributed subtree chain down to the escaping `sr-only`
+# span. Restoring it returned all 21 to green.
 
 name: 11 Layout
 
@@ -57,7 +85,9 @@ env:
 
 jobs:
   layout:
-    name: Layout sweep (real browser, three viewports)
+    # The shell's three viewports plus the landing page's nine widths. The name says what a
+    # red badge is about before anyone opens the log.
+    name: Layout sweep (real browser — shell at 3 viewports, landing at 9 widths)
     # PINNED, and not to be changed to `ubuntu-latest` without re-measuring.
     #
     # `ubuntu-latest` now resolves to Ubuntu 26.04, which Playwright 1.59.1 does not

@@ -37,6 +37,35 @@
 # `TEST_BASE_URL`, so it can be pointed at a seeded environment with a real session without
 # being rewritten, and that is the next increment rather than a limitation to live with.
 #
+# ── A11Y-03: THE PUBLIC LANDING PAGE IS NOW MEASURED TOO ─────────────────────────────────
+#
+# `/` was outside this gate until now, which was the wrong way round: it is the surface the
+# most people see, the only one reachable without an account, and the one a search engine
+# renders. The job ran fifteen authenticated routes and skipped the front door.
+#
+# THE OMISSION WAS NOT THEORETICAL. The first axe run over `/` found FIVE serious
+# `color-contrast` nodes, all in the LIGHT theme, all one construct — `text-status-warning`
+# drawn on `bg-status-warning-wash`, a 10% wash of the same hue:
+#
+#     4.18:1 (needs 4.5:1)  #b45309 on #f1e9e3 at 10px  — the "beta · unsigned" badge
+#     4.39:1 (needs 4.5:1)  #b45309 on #f8eee6 at 13px  — x3, the platform caveat lines
+#
+# Fixed at source, NOT recorded as known debt: the hue moved to the border and the icon,
+# which are graphical objects held to 3:1, and the text took `content-primary`. There is no
+# waiver map for `/` and it is held at zero unconditionally.
+#
+# `/` is measured in THREE states, because axe reads the DOM as it stands and a closed menu
+# is a menu it cannot see: desktop width, phone width, and phone width with the navigation
+# sheet open — the only state in which the mobile navigation's links and its social row
+# exist. Plus one test for the two things axe has no rule for at all: that a focused control
+# shows a visible indicator (WCAG 2.4.7) and that Tab from the top of the document reaches
+# something (2.1.1).
+#
+# The fifteen shell routes are UNCHANGED, and deliberately so: one of their three assertions
+# — that the DOCUMENT does not scroll vertically — is false on a marketing page by design,
+# so the landing page got its own block rather than that assertion being relaxed for
+# everyone. 16 tests became 20; measured locally at 2.2 minutes.
+#
 # WHAT IT GATES
 # ----------------------------------------------------------------------------
 # Nothing, yet. `03 Deploy`'s pre-deployment gate reads `01 PR Check`'s conclusion, and
@@ -69,7 +98,8 @@ env:
 
 jobs:
   a11y:
-    name: Accessibility sweep (real browser, every route)
+    # "every route" was true of the shell and false of the site. The name now says both.
+    name: Accessibility sweep (real browser — 15 shell routes + the public landing page)
     # PINNED to 24.04, not `ubuntu-latest`, for the reason `11-layout.yml` documents at
     # length: `ubuntu-latest` resolves to 26.04, which the pinned Playwright does not
     # support, and `--with-deps` is what needs a supported OS. Chasing the runner with a
