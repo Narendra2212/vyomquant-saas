@@ -242,9 +242,29 @@ export default function Footer() {
                   automated platform. */}
               {SUMMARY_DISCLAIMER}
             </p>
-            <div className="flex shrink-0 items-center gap-4">
+            {/*
+              LAYOUT-OVF-04 — THIS ROW OWNED THE LAST 27px OF THE 320px DOCUMENT OVERFLOW.
+
+              Removal-based attribution assigned 27px to this subtree in every post-render
+              state at a 320px viewport. The combination is what does it: `shrink-0` forbids
+              the row from shrinking, no `flex-wrap` forbids it from reflowing, and
+              `whitespace-nowrap` on BOTH children forbids the text inside from wrapping. With
+              a `gap-4` between a "Cookie settings" link and a full copyright line, the row has
+              no legal way to fit 320px, so the document grew instead.
+
+              `flex-wrap` lets the copyright drop below the link, and dropping `shrink-0`
+              lets the row participate in shrinking before it has to. `whitespace-nowrap`
+              STAYS on the cookie link -- "Cookie settings" broken across two lines reads as
+              two separate controls -- but comes OFF the copyright, which is a sentence and is
+              fine wrapped.
+
+              Not `overflow-x: hidden` on an ancestor: the copyright and the cookie-settings
+              control would then be unreachable rather than merely cramped, and the cookie
+              link is a consent affordance that has to stay operable.
+            */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <CookieSettingsLink className="whitespace-nowrap text-xs text-content-secondary underline hover:text-content-primary transition-colors" />
-              <p className="whitespace-nowrap text-xs text-content-secondary">
+              <p className="text-xs text-content-secondary">
                 © {new Date().getFullYear()} VyomQuant. All rights reserved.
               </p>
             </div>

@@ -96,7 +96,29 @@ export default function Navbar() {
               </span>
             </Link>
 
-            <div className="hidden items-center gap-7 md:flex">
+            {/*
+              LAYOUT-OVF-05 — THE NAV ROW DID NOT FIT AT EXACTLY 768px.
+
+              `landingResponsive.spec.ts:210` reported one element clipped by the viewport
+              edge: the "Start free" CTA at left=670 right=787 against a 768 viewport, 19px
+              over. Tailwind's `md:` is `min-width: 768px`, so at exactly that width the
+              desktop nav switches on -- brand, five section links at `gap-7`, "Sign In" and
+              the CTA -- and there is not room for it. One pixel narrower the burger menu
+              handles it and the row is fine, which is why this only ever failed at 768.
+
+              Four gaps at `gap-7` (28px) are 112px of the row. `gap-5` (20px) at the md tier
+              returns 32px, comfortably more than the 19px deficit, and `lg:gap-7` restores
+              the original spacing from 1024px up where the room exists.
+
+              NOT moving the whole nav to `lg:`. The burger, the drawer and both desktop
+              groups are all keyed to `md:` as a set; moving only some of them would leave
+              768-1023px with no navigation at all, and moving all of them would hand tablets
+              a mobile menu to win 19 pixels.
+
+              NOT shrinking the CTA. `shrink-0` on that group is deliberate -- "Start free"
+              wrapping or compressing is a worse outcome than slightly tighter link spacing.
+            */}
+            <div className="hidden items-center gap-5 md:flex lg:gap-7">
               {SECTIONS.map(({ label, href }) => (
                 <button
                   key={label}
