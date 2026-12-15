@@ -761,6 +761,38 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         # F2: `max_asset_concentration_pct` is `gt=0, le=100`.
         body={"max_asset_concentration_pct": 500},
     ),
+    # ══════════════════ tradingview.py (prefix /api/tradingview) - F4 ══════════════════
+    MutatingRoute(
+        key="tradingview.create_webhook",
+        method="POST",
+        path="/api/tradingview/webhooks",
+        handler="backend_app.routers.tradingview:create_webhook",
+        body={"strategy_id": "not-a-uuid"},
+    ),
+    MutatingRoute(
+        key="tradingview.rotate_webhook",
+        method="POST",
+        path=f"/api/tradingview/webhooks/{_ID}/rotate",
+        handler="backend_app.routers.tradingview:rotate_webhook",
+        body=None,
+    ),
+    MutatingRoute(
+        key="tradingview.revoke_webhook",
+        method="DELETE",
+        path=f"/api/tradingview/webhooks/{_ID}",
+        handler="backend_app.routers.tradingview:revoke_webhook",
+        body=None,
+    ),
+    MutatingRoute(
+        key="tradingview.receive_alert",
+        method="POST",
+        path="/api/tradingview/hook/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        handler="backend_app.routers.tradingview:receive_alert",
+        # The public receiver reads its raw body (TradingView sends text or JSON), so
+        # there is no schema to violate; it must still never answer 500.
+        body=None,
+        no_schema=True,
+    ),
     # ══════════════════ signal_trace.py (prefix /api/signal-trace) ══════════════════
     # AUD-01: `create_signal`/`update_risk_decision`/`update_order`/`update_execution`
     # were deleted as routes - any authenticated trader could call them to write
@@ -1679,6 +1711,7 @@ _SWEPT_MODULE_PREFIXES: Tuple[str, ...] = (
     # above) - removed from this prefix list too, since app.routes has nothing under it
     # to walk.
     "backend_app.routers.auth",
+    "backend_app.routers.tradingview",
 )
 
 #: Handlers this sweep deliberately does not exercise with a malformed body, and why.

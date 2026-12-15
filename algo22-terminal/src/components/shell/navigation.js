@@ -139,7 +139,8 @@ export const NAV_GROUPS = freezeNavGroups([
         icon: Layers,
         path: '/app/strategies',
         // `(\/|$)` is what picks up `/app/strategies/:strategyId` → `StrategyDetail`.
-        matches: [/^\/app\/strategies(\/|$)/i],
+        // F4: TradingView alerts are a way of creating and driving a strategy.
+        matches: [/^\/app\/strategies(\/|$)/i, /^\/app\/tradingview(\/|$)/i],
       },
       {
         id: 'builder',

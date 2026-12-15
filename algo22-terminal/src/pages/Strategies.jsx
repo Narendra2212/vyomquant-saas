@@ -4,7 +4,7 @@ import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   Plus, Layers, TrendingUp, Edit2,
   BarChart2, Pause, Play, Trash2, Copy, Settings, Square,
-  Activity, Zap, Globe, Shield, RefreshCw, LayoutTemplate
+  Activity, Zap, Globe, Shield, RefreshCw, LayoutTemplate, Webhook
 } from "lucide-react";
 import { endpoints, api, publicGet } from "../api";
 import { devLog } from "../utils/devLog";
@@ -2307,6 +2307,13 @@ export default function Strategies() {
               aria-expanded={showTemplates}
               aria-label={showTemplates ? "Hide strategy templates" : "Start from a template"}
               title="Start from a template"
+            />
+            <CommandButton
+              intent="secondary"
+              icon={Webhook}
+              onClick={() => navigate("/app/tradingview")}
+              aria-label="Trade from TradingView alerts"
+              title="Trade from TradingView alerts"
             />
             <CommandButton intent="primary" icon={Plus} onClick={() => setView("builder")}>
               New strategy

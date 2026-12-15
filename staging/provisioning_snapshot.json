@@ -14911,6 +14911,193 @@
       "NEVER"
     ],
     [
+      "tradingview_alerts",
+      "action",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "alert_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "deployment_id",
+      "uuid",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "outcome",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "reason",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "received_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "strategy_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_alerts",
+      "webhook_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "last_alert_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "revoked_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "strategy_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "token_hash",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "tradingview_webhooks",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "training_governance_decisions",
       "approved_epochs",
       "integer",
@@ -16737,6 +16924,21 @@
     [
       "ticket_comments",
       "ticket_comments_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
+      "tradingview_alerts",
+      "tradingview_alerts_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
+      "tradingview_alerts",
+      "tradingview_alerts_webhook_id_fkey",
+      "FOREIGN KEY (webhook_id) REFERENCES tradingview_webhooks(id) ON DELETE CASCADE"
+    ],
+    [
+      "tradingview_webhooks",
+      "tradingview_webhooks_user_id_fkey",
       "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
     ],
     [
@@ -19769,6 +19971,41 @@
       "CREATE UNIQUE INDEX trade_history_pkey ON public.trade_history USING btree (trade_id)"
     ],
     [
+      "tradingview_alerts",
+      "idx_tva_user_received",
+      "CREATE INDEX idx_tva_user_received ON public.tradingview_alerts USING btree (user_id, received_at DESC)"
+    ],
+    [
+      "tradingview_alerts",
+      "idx_tva_webhook",
+      "CREATE INDEX idx_tva_webhook ON public.tradingview_alerts USING btree (webhook_id)"
+    ],
+    [
+      "tradingview_alerts",
+      "tradingview_alerts_pkey",
+      "CREATE UNIQUE INDEX tradingview_alerts_pkey ON public.tradingview_alerts USING btree (id)"
+    ],
+    [
+      "tradingview_webhooks",
+      "idx_tvw_user",
+      "CREATE INDEX idx_tvw_user ON public.tradingview_webhooks USING btree (user_id)"
+    ],
+    [
+      "tradingview_webhooks",
+      "tradingview_webhooks_pkey",
+      "CREATE UNIQUE INDEX tradingview_webhooks_pkey ON public.tradingview_webhooks USING btree (id)"
+    ],
+    [
+      "tradingview_webhooks",
+      "uq_tvw_active_strategy",
+      "CREATE UNIQUE INDEX uq_tvw_active_strategy ON public.tradingview_webhooks USING btree (strategy_id) WHERE (revoked_at IS NULL)"
+    ],
+    [
+      "tradingview_webhooks",
+      "uq_tvw_token_hash",
+      "CREATE UNIQUE INDEX uq_tvw_token_hash ON public.tradingview_webhooks USING btree (token_hash)"
+    ],
+    [
       "training_governance_decisions",
       "idx_fk_training_governance_decisions_training_governan_30a9ffd8",
       "CREATE INDEX idx_fk_training_governance_decisions_training_governan_30a9ffd8 ON public.training_governance_decisions USING btree (strategy_id)"
@@ -21780,6 +22017,33 @@
       "true"
     ],
     [
+      "tradingview_alerts",
+      "tradingview_alerts_owner_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(user_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "tradingview_alerts",
+      "tradingview_alerts_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
+      "tradingview_webhooks",
+      "tradingview_webhooks_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "training_governance_decisions",
       "tgd_owner_insert",
       "PERMISSIVE",
@@ -22390,6 +22654,16 @@
       "trade_history",
       "trade_history_pkey",
       "trade_id"
+    ],
+    [
+      "tradingview_alerts",
+      "tradingview_alerts_pkey",
+      "id"
+    ],
+    [
+      "tradingview_webhooks",
+      "tradingview_webhooks_pkey",
+      "id"
     ],
     [
       "training_governance_decisions",
@@ -27609,6 +27883,81 @@
       "UPDATE"
     ],
     [
+      "tradingview_alerts",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "tradingview_alerts",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "tradingview_webhooks",
+      "service_role",
+      "UPDATE"
+    ],
+    [
       "training_governance_decisions",
       "authenticated",
       "DELETE"
@@ -28496,6 +28845,11 @@
       "step1"
     ],
     [
+      "migrations/088_f4_tradingview_webhooks.sql",
+      "c7f24a53b63a236514c88d79bc07eaf4c92e8564e99949fb9c103bafec4d4fa8",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -29098,6 +29452,16 @@
       false
     ],
     [
+      "tradingview_alerts",
+      true,
+      false
+    ],
+    [
+      "tradingview_webhooks",
+      true,
+      false
+    ],
+    [
       "training_governance_decisions",
       true,
       false
@@ -29556,6 +29920,14 @@
     ],
     [
       "trade_history",
+      "postgres"
+    ],
+    [
+      "tradingview_alerts",
+      "postgres"
+    ],
+    [
+      "tradingview_webhooks",
       "postgres"
     ],
     [
@@ -31186,6 +31558,24 @@
       "unique_strategy_version",
       "u",
       "UNIQUE (strategy_id, version)"
+    ],
+    [
+      "tradingview_alerts",
+      "chk_tva_outcome",
+      "c",
+      "CHECK ((outcome = ANY (ARRAY['queued'::text, 'duplicate'::text, 'rejected'::text])))"
+    ],
+    [
+      "tradingview_webhooks",
+      "chk_tvw_token_hash",
+      "c",
+      "CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))"
+    ],
+    [
+      "tradingview_webhooks",
+      "uq_tvw_token_hash",
+      "u",
+      "UNIQUE (token_hash)"
     ],
     [
       "training_governance_decisions",
