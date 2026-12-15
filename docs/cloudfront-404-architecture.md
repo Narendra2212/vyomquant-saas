@@ -1,0 +1,151 @@
+# Genuine HTTP 404 for unknown frontend routes — architecture comparison
+
+**Status: specified, not implemented.** Neither option below has been deployed or proven
+against the live distribution. This document exists so the choice is made from event
+semantics rather than from guesswork, and so the interim soft 404 is not mistaken for the
+finished thing.
+
+## What is live today, and why it is not enough
+
+`spa-rewrite` v2 branch 9 rewrites unknown **navigation** to `/404.html`. The visitor sees
+the branded page. **The HTTP status is 200.** That is a soft 404: correct for a human, wrong
+for a crawler, and it is the defect v2 was originally meant to remove.
+
+Assets cannot reach that branch — branch 3 returns for any URI containing a dot — so a missing
+`.js` or `.css` still fails as an asset rather than being handed an HTML body.
+
+## Why the obvious fix is unavailable
+
+`CustomErrorResponses` would map S3's 403 to `/404.html` with `ResponseCode: 404`. It is not
+usable here, and this was established by reading the live configuration rather than by
+assumption:
+
+- The field exists **only** on `DistributionConfig`. Dumping the live config shows the
+  `/api/*` cache behaviour has keys for `CachePolicyId`, `FunctionAssociations`,
+  `OriginRequestPolicyId` and others — and **no** `CustomErrorResponses`. There is no
+  per-behaviour form of it.
+- The distribution has nine behaviours pointing at `ALB-vyomquant-backend`: `/api/*`,
+  `/auth/v1/*`, `/rest/v1/*`, `/storage/v1/*`, `/graphql/v1*`, `/ws/*`, `/health*`,
+  `/metrics*`, `/openapi.json`.
+- **Eleven backend files return HTTP 403**, including `core/dependencies.py` (four sites),
+  `core/subscription_dependencies.py`, `core/subscription_middleware.py` and
+  `routers/copilot.py`.
+
+So a global `403 → /404.html` would convert every subscription-gate, authorisation and MFA
+refusal from JSON into an HTML 404 page. Measured on production, an unauthenticated
+`/api/billing/currency` returns **401 `application/json`**, so the 401 path is untouched — but
+the 403 path is exactly what authorisation failures use.
+
+The 404-only variant has the same defect in smaller form: the API legitimately returns 404 for
+missing resources, and those would become HTML too.
+
+## Option A — viewer-request marker plus viewer-response status rewrite
+
+A second CloudFront Function on `viewer-response`, on the same behaviour.
+
+```
+viewer-request  : unknown navigation -> request.uri = '/404.html'
+                  and set a marker header on the request
+origin          : S3 returns /404.html with 200
+viewer-response : marker present -> response.statusCode = 404
+```
+
+### The restriction, and why the interim rewrite defuses it
+
+**A viewer-response function does not execute when the origin returns 400 or higher.** That
+is what killed the original plan: leaving unknown paths to miss meant S3 answered 403, and no
+viewer-response function would ever have run to correct it.
+
+The interim rewrite is therefore not merely a stopgap — it is **the prerequisite that makes
+Option A possible at all.** Because the origin now returns a real 200 for an object that
+genuinely exists, viewer-response runs and can set the status.
+
+### How the original URI is recovered
+
+It is not recovered from `request.uri`. In a viewer-response event, `request.uri` reflects the
+value **after** viewer-request modified it, so it reads `/404.html` — indistinguishable from
+someone requesting the error page directly.
+
+The marker is therefore explicit: viewer-request sets a request header, and the
+viewer-response event exposes `event.request.headers`. A direct request to `/404.html` returns
+at branch 3 before any marker is set, so it keeps its 200 — which is a stated requirement.
+
+**To verify before implementing** (none of this is yet confirmed against the live
+distribution):
+
+1. That a header set in viewer-request is visible in `event.request.headers` in
+   viewer-response on the **same** request.
+2. Behaviour on a **cache hit**. Both functions run per viewer request, so the marker should
+   survive — but this must be observed, not reasoned about, because a cached response could
+   otherwise serve a 404 status to a later direct request for `/404.html`.
+3. That the marker does not enter the cache key. `CachePolicyId` is `None` on this
+   distribution, so caching is governed by legacy `ForwardedValues`; the whitelisted headers
+   must be checked, or two URLs could share one cached status.
+4. That `statusCode` is actually writable in viewer-response for this runtime
+   (`cloudfront-js-2.0`).
+
+### Cost and operability
+
+No additional service. Same pricing model as the existing function, sub-millisecond, no VPC,
+no cold start. Rollback is removing one association.
+
+**Risk:** a bug sets 404 on responses that should be 200. The blast radius is the S3
+behaviour only, and the association can be removed in one call.
+
+## Option B — Lambda@Edge on origin-response, scoped to the S3 behaviour
+
+```
+origin-response : inspect the S3 response; if it is a missing-key error for a
+                  navigation request, replace body and set status 404
+```
+
+### What it can do that Option A cannot
+
+It sees origin errors, so it does not need the interim rewrite and could act on the raw 403.
+It can also distinguish a missing key from an unrelated origin failure — a genuine S3 outage
+returning 503 should not be presented as a branded 404, and Option A cannot tell those apart
+because it never sees them.
+
+### What it must be made to do
+
+- Attach to the **S3 behaviour only**. Lambda@Edge associations are per behaviour, so the ALB
+  behaviours are untouched by construction — the property `CustomErrorResponses` cannot offer.
+- Distinguish `AccessDenied` on a missing key from a real permissions failure. With Origin
+  Access Control both surface as 403, so the discrimination has to come from the request path
+  (extensionless navigation) rather than from the status alone.
+- Supply the branded body itself, or fetch `/404.html`. Fetching from inside the function adds
+  a request per miss.
+
+### Cost and operability
+
+Materially heavier. Lambda@Edge is billed per request **and** per GB-second, replicates to
+every edge location, and carries cold starts measured in tens of milliseconds. Deployment is
+slower: a new version must be published and the distribution updated, and **deleting a
+replicated function requires removing the association and waiting for replicas to clear**,
+which makes rollback minutes rather than seconds.
+
+It also requires `us-east-1` deployment and an execution role, neither of which this project
+currently has for edge compute.
+
+## Recommendation
+
+**Option A**, for three reasons specific to this distribution:
+
+1. The interim rewrite already satisfies its one hard prerequisite — the origin returns 200,
+   so viewer-response executes.
+2. It needs no new service, role or region, and rollback is removing one association.
+3. The discrimination Option B is better at — telling a missing key from an origin outage —
+   is not needed, because the interim rewrite means unknown navigation never reaches the
+   origin as an error in the first place.
+
+Option B remains the right answer if the S3 behaviour ever needs to present genuine origin
+failures differently from missing keys.
+
+## What must not happen in the meantime
+
+- Do not describe the current behaviour as a 404. It is a 200 serving a branded document.
+- Do not add `CustomErrorResponses` as a shortcut. The ALB behaviours cannot be excluded from
+  it.
+- Do not attach `spa-rewrite` to a wider cache behaviour. Branch 9 would rewrite API paths to
+  HTML; `tests/unit/spaRewriteFunction.test.js` demonstrates that explicitly rather than
+  implying the function is safe everywhere.

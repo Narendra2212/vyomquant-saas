@@ -252,7 +252,12 @@ describe('blog documents are not routed until they exist', () => {
   });
 
   it('still does not treat /bloggy as the blog', () => {
-    expect(resolvedUri('/bloggy')).toBe('/bloggy');
+    // The segment-boundary hazard restated for the blog prefix: `/bloggy` must not be
+    // mistaken for `/blog/`. It reaches the branded 404 like any other unknown navigation,
+    // and crucially NOT the shell, which is where a real blog route would go.
+    expect(resolvedUri('/bloggy')).toBe('/404.html');
+    expect(resolvedUri('/bloggy')).not.toBe(tables.SHELL_DOCUMENT);
+    expect(tables.isBlogRoute('/bloggy')).toBe(false);
   });
 });
 
@@ -588,14 +593,134 @@ describe('application routes still render from the shell', () => {
  * Unknown paths — the whole point of the change
  * ──────────────────────────────────────────────────────────────────────────── */
 
-describe('unknown paths are left alone so the origin can 404', () => {
-  const unknown = [
+/* ─────────────────────────────────────────────────────────────────────────────
+ * The interim soft-404's blast radius
+ *
+ * Rewriting unknown navigation to an HTML document is only safe if it CANNOT catch anything
+ * that is not navigation. These are the cases that would turn a 403 into a confusing MIME
+ * error or, worse, corrupt an API response.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('the 404 rewrite cannot catch anything that is not navigation', () => {
+  it.each([
+    ['javascript', '/assets/missing-chunk-a1b2c3.js'],
+    ['javascript at root', '/missing.js'],
+    ['stylesheet', '/assets/missing-styles.css'],
+    ['source map', '/assets/index-abc.js.map'],
+    ['png', '/assets/branding/missing.png'],
+    ['webp', '/assets/branding/missing.webp'],
+    ['svg', '/missing-icon.svg'],
+    ['font', '/assets/fonts/missing.woff2'],
+    ['ico', '/favicon.ico'],
+    ['json', '/missing-data.json'],
+    ['xml', '/missing-feed.xml'],
+  ])('a missing %s asset is passed through, not turned into HTML', (_label, uri) => {
+    /*
+     * A missing script answered with an HTML body is strictly worse than a missing script
+     * answered with an error: the browser parses the document as JavaScript and reports a
+     * syntax error at line 1, which hides the real cause. Branch 3 returns for any dotted URI
+     * before branch 9 can see it, so this is structural -- but it is the single property most
+     * worth pinning, because widening branch 3 would break it silently.
+     */
+    expect(resolvedUri(uri)).toBe(uri);
+    expect(resolvedUri(uri)).not.toBe('/404.html');
+  });
+
+  it('API paths are protected by the ASSOCIATION, not by this function', () => {
+    /*
+     * A CORRECTION WORTH STATING, BECAUSE THE FIRST VERSION OF THIS TEST ASSERTED A SAFETY
+     * PROPERTY THAT DOES NOT EXIST HERE.
+     *
+     * `/api/billing/currency` has no dot, so if this function ever ran for it, branch 9 would
+     * rewrite it to `/404.html`. That is demonstrated below rather than hidden, because
+     * pretending otherwise would be the dangerous kind of green test.
+     *
+     * What actually keeps the API safe is the DISTRIBUTION: `/api/*`, `/auth/v1/*`,
+     * `/rest/v1/*`, `/storage/v1/*`, `/graphql/v1*`, `/ws/*`, `/health*`, `/metrics*` and
+     * `/openapi.json` each have their own cache behaviour pointing at the ALB, and
+     * `get-distribution-config` reports FunctionAssociations Quantity 0 for every one of
+     * them. The function is attached to DefaultCacheBehavior alone, so it never executes for
+     * those paths.
+     *
+     * The consequence to remember: ATTACHING THIS FUNCTION TO A WIDER BEHAVIOUR WOULD TURN
+     * API RESPONSES INTO HTML. That is a distribution-level mistake this file cannot prevent,
+     * so it is written down where someone changing the association will read it.
+     */
+    expect(resolvedUri('/api/billing/currency')).toBe('/404.html');
+
+    // The one API path this function would leave alone on its own merits: it has a dot, so
+    // branch 3 returns it before branch 9 is reached.
+    expect(resolvedUri('/openapi.json')).toBe('/openapi.json');
+  });
+
+  it('a traversal or encoded path is never turned into a blog document', () => {
+    /*
+     * The property that matters is that none of these becomes a `/blog/<slug>/index.html`
+     * key. Where they land otherwise is unremarkable: a dotted one passes through, a dotless
+     * one under `/blog/` reaches the shell (the guard treats the whole subtree as
+     * client-rendered) and the app renders not-found, and anything else gets the branded 404.
+     * Asserting a single destination for all of them would be asserting an accident.
+     */
+    for (const uri of ['/../etc/passwd', '/%2e%2e%2fsecrets', '/blog/%2e%2e%2fsecrets',
+      '/..%2f..%2fetc', '/blog/../../app/dashboard']) {
+      expect(resolvedUri(uri), `${uri} must not become a blog document`)
+        .not.toMatch(/^\/blog\/[a-z0-9-]+\/index\.html$/);
+      expect(tables.blogDocumentFor(uri), `${uri} must not resolve as a blog slug`).toBeNull();
+    }
+  });
+
+  it('is decided by path alone, so the query string cannot change routing', () => {
+    /*
+     * CloudFront exposes the query separately from `request.uri`, so a query cannot reach the
+     * branching at all. Pinned because a future edit that starts reading `request.querystring`
+     * would make routing depend on it, and cache keys are configured per behaviour rather than
+     * per branch -- two URLs differing only by query would then share one cached document.
+     */
+    const withQuery = { request: { uri: '/nonexistent-xyz', querystring: 'utm_source=x', headers: {} } };
+    expect(handler(withQuery).uri).toBe('/404.html');
+    const knownWithQuery = { request: { uri: '/download', querystring: 'ref=abc', headers: {} } };
+    expect(handler(knownWithQuery).uri).toBe('/download/index.html');
+  });
+
+  it('is method independent, so HEAD resolves exactly as GET', () => {
+    // The function never reads `request.method`. A HEAD that resolved differently from its GET
+    // would give a link checker a different answer from a browser.
+    for (const uri of ['/nonexistent-xyz', '/download', '/blog', '/assets/missing.js']) {
+      const get = handler({ request: { uri, method: 'GET', headers: {} } });
+      const head = handler({ request: { uri, method: 'HEAD', headers: {} } });
+      expect(head.uri ?? head.statusCode).toBe(get.uri ?? get.statusCode);
+    }
+  });
+
+  it('normalises a trailing slash before deciding, including for unknown paths', () => {
+    expect(resolvedUri('/download/')).toBe('/download/index.html');
+    expect(resolvedUri('/nonexistent-xyz/')).toBe('/404.html');
+    expect(resolvedUri('/blog/')).toBe(tables.SHELL_DOCUMENT);
+  });
+});
+
+describe('unknown navigation gets the branded 404 document', () => {
+  /*
+   * THIS BLOCK'S EXPECTATION INVERTED, AND THE REASON IS WORTH READING.
+   *
+   * It previously asserted that unknown paths pass through UNCHANGED so the origin would miss
+   * and `CustomErrorResponses` would answer with a real 404. That plan is dead, killed by
+   * measurement rather than preference: `CustomErrorResponses` exists only at
+   * `DistributionConfig` level -- the live `/api/*` cache behaviour has no such field -- so a
+   * mapping applies to EVERY behaviour, including the ALB. Eleven backend files return HTTP
+   * 403 (`core/dependencies.py`, `subscription_dependencies.py`, `subscription_middleware.py`,
+   * `routers/copilot.py` and others), so a global `403 -> /404.html` would turn every
+   * subscription-gate and authorisation refusal into an HTML 404 page.
+   *
+   * Passing through instead leaves the visitor S3's raw `AccessDenied` XML, measured on
+   * production at `/nonexistent-asset-xyz.js`. That is worse for a human than today's shell.
+   *
+   * So the interim answer is the branded document with a 200 -- AN ADMITTED SOFT 404, not a
+   * real one. `docs/cloudfront-404-architecture.md` specifies the viewer-response follow-up
+   * that fixes the status without touching the ALB.
+   */
+  const unknownNavigation = [
     '/nonexistent-xyz',
-    // `/blog` WAS here and has been removed, because it is no longer unknown: the blog index
-    // now resolves to `/blog/index.html` through the prefix rule. The expectation changed
-    // because the system changed, not to make a failing test pass -- the blog block above
-    // asserts the new behaviour positively, and `/bloggy` keeps proving the prefix matches on
-    // a segment boundary rather than a bare startsWith.
     '/bloggy',
     '/pricing',
     '/about-us',
@@ -603,32 +728,39 @@ describe('unknown paths are left alone so the origin can 404', () => {
     '/APP/dashboard',
   ];
 
-  for (const uri of unknown) {
-    it(`${uri} is not rewritten`, () => {
-      expect(resolvedUri(uri)).toBe(uri);
+  for (const uri of unknownNavigation) {
+    it(`${uri} serves the branded 404`, () => {
+      expect(resolvedUri(uri)).toBe('/404.html');
     });
   }
 
-  it('never rewrites an unknown path to the 404 document', () => {
-    /*
-     * A viewer-request function cannot set a response status, so rewriting to /404.html
-     * would serve the 404 page with a 200 — the soft 404 this change exists to remove,
-     * wearing a nicer page. The honest 404 comes from CustomErrorResponses instead.
-     */
-    for (const uri of unknown) {
-      expect(resolvedUri(uri)).not.toBe('/404.html');
-      expect(resolvedUri(uri)).not.toBe('/index.html');
-      
+  it('does not send unknown navigation to the SPA shell', () => {
+    // The shell would render the app's own not-found view -- the v1 behaviour. The branded
+    // document is prerendered from that same route, so the visible result matches without
+    // booting the whole application to produce it.
+    for (const uri of unknownNavigation) {
+      expect(resolvedUri(uri)).not.toBe(tables.SHELL_DOCUMENT);
     }
   });
 
+  it('serves the 404 document directly rather than rewriting it onto itself', () => {
+    // It contains a dot, so branch 3 returns it untouched. Without that, a request for the
+    // error page would be rewritten to the error page: harmless but circular, and it would
+    // mask the object going missing.
+    expect(resolvedUri('/404.html')).toBe('/404.html');
+  });
   it('matches shell prefixes on a segment boundary only', () => {
-    // A bare startsWith('/app') would swallow these and route a public page to the shell.
-    expect(resolvedUri('/application')).toBe('/application');
-    expect(resolvedUri('/apple')).toBe('/apple');
-    expect(resolvedUri('/administrator')).toBe('/administrator');
-    expect(resolvedUri('/signinx')).toBe('/signinx');
-    expect(resolvedUri('/legalese')).toBe('/legalese');
+    /*
+     * A bare `startsWith('/app')` would swallow these and route a public page to the shell.
+     * They now resolve to the branded 404 rather than passing through, which is the same
+     * statement about PREFIX MATCHING: what matters is that none of them reaches
+     * SHELL_DOCUMENT, because that is what a boundary bug would produce.
+     */
+    for (const uri of ['/application', '/apple', '/administrator', '/signinx', '/legalese']) {
+      expect(resolvedUri(uri), `${uri} must not be treated as a shell route`)
+        .not.toBe(tables.SHELL_DOCUMENT);
+      expect(resolvedUri(uri)).toBe('/404.html');
+    }
   });
 });
 
