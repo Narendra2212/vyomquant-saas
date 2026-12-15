@@ -1,25 +1,20 @@
 // spa-rewrite v2 - CloudFront Function, viewer-request, distribution EEOXECPHQ8SR0.
 //
-// NOT PUBLISHED until the rollout in docs/cloudfront-spa-rewrite-proposal.md is executed.
-// infra/cloudfront/spa-rewrite-v1.js holds the live code verbatim for rollback.
+// NOT PUBLISHED. Rollout, rationale and rollback: docs/cloudfront-spa-rewrite-proposal.md.
+// spa-rewrite-v1.js holds the live code verbatim.
 //
-// THE RATIONALE LIVES IN THE PROPOSAL DOCUMENT, NOT HERE. CloudFront Functions cap the
-// source at 10,240 bytes INCLUDING COMMENTS, and this file is the artifact that has to fit.
-// Prose explaining *why* was moved to the document so that *what* stays readable and the
-// blog prefix rule can exist at all. Only invariants a future editor could break by accident
-// are kept inline.
+// 10,240-BYTE CAP, COMMENTS INCLUDED. Only invariants a future editor could break by accident
+// are inline; everything else is in the proposal doc.
 //
-// BRANCH ORDER IS LOAD-BEARING AND IS NOT ASSETS-FIRST. The root and the canonical redirect
-// both match URIs containing a dot, so they must run before the asset passthrough.
-//
-// UNKNOWN PATHS ARE NOT REWRITTEN. A viewer-request function cannot set a status, so
-// rewriting to /404.html would serve the 404 page with a 200 - the soft 404 this replaces.
-// Leaving the URI alone makes S3 miss and CustomErrorResponses produce a real 404. BOTH 403
-// AND 404 must be mapped there: with Origin Access Control, S3 answers 403 for a missing key.
-//
-// KEEP PRERENDERED IN STEP WITH src/seo/canonical.js. PUBLIC_PAGES there is the source of
-// truth; spaRewriteFunction.test.js fails if the two disagree. A route listed here must
-// already exist in the bucket before this function is published, or it serves the 404 page.
+// FOUR RULES THAT MUST NOT BE BROKEN:
+//  1. Branch order is NOT assets-first. The root and the canonical redirect match URIs
+//     containing a dot, so they run before the asset passthrough.
+//  2. Unknown paths are NOT rewritten. A viewer-request function cannot set a status, so
+//     rewriting to /404.html serves it with a 200 - the soft 404 this replaces. Let S3 miss
+//     and CustomErrorResponses answer. BOTH 403 AND 404 must map there: under Origin Access
+//     Control S3 answers 403 for a missing key.
+//  3. A route mapped here MUST already exist in the bucket, or it serves the 404 page.
+//  4. PRERENDERED must stay in step with src/seo/canonical.js; the tests fail if it drifts.
 
 // Static public routes, each with its own prerendered document.
 var PRERENDERED = {
@@ -33,11 +28,11 @@ var PRERENDERED = {
   '/legal/refund': '/legal/refund/index.html'
 };
 
-// Reverse of PRERENDERED: document key -> the clean URL it backs. These keys answer 200
-// today because v1 only rewrites dotless URIs, so they are orphaned duplicates; one hop
-// retires them. BOTH ROOT SPELLINGS ARE EXCLUDED: redirecting /index.html to / can bounce
-// forever, since DefaultRootObject may rewrite / to /index.html before this runs. Branch 1
-// rewrites them instead. /404.html is excluded as the error target with no clean URL.
+// Reverse of PRERENDERED: document key -> the clean URL it backs. These keys answer 200 today
+// because v1 only rewrites dotless URIs, so they are orphaned duplicates; one hop retires
+// them. BOTH ROOT SPELLINGS ARE EXCLUDED: redirecting /index.html to / can bounce forever,
+// since DefaultRootObject may rewrite / first. Branch 1 rewrites them. /404.html is the error
+// target and has no clean URL.
 var CANONICAL_URL_FOR_DOCUMENT = {
   '/home/index.html': '/',
   '/download/index.html': '/download',
@@ -48,32 +43,35 @@ var CANONICAL_URL_FOR_DOCUMENT = {
   '/legal/refund/index.html': '/legal/refund'
 };
 
-// BLOG ROUTING IS COMPUTED, NOT ENUMERATED, AND THAT IS A HARD CONSTRAINT RATHER THAN A
-// PREFERENCE. One article costs ~230 bytes across the two maps above, and this file had 324
-// bytes of headroom - so an enumerated design admitted exactly ONE article before exceeding
-// the 10,240-byte limit. The rule below costs a fixed amount for any number of articles.
+// BLOG ROUTING IS COMPUTED, NOT ENUMERATED, AND THAT IS A HARD CONSTRAINT. One article costs
+// ~230 bytes across the two maps above against 324 bytes of headroom, so an enumerated design
+// admitted exactly ONE article. The rule costs a fixed amount for any number.
 //
-// SLUG_PATTERN is the whole security boundary for this branch. It admits lowercase
-// alphanumerics in hyphen-separated groups and nothing else, which rejects by construction:
-//   '..' and '.'        - no dots, so no traversal
-//   'a/b'               - no slashes, so no nested article paths
-//   '%2e%2e'            - '%' is not in the class (CloudFront presents a decoded URI)
-//   '', '-x', 'x-', 'A' - empty, edge hyphens and uppercase all fail
-// It mirrors the `slug` validator in src/lib/blog/schema.js; the tests assert the two agree,
-// so a slug the build accepts can always be served and vice versa.
+// SLUG_PATTERN is the whole security boundary here. Lowercase alphanumerics in
+// hyphen-separated groups and nothing else, which rejects BY CONSTRUCTION: no dots so no
+// traversal ('..'), no slashes so no nested paths ('a/b'), no '%' so no encoded traversal,
+// and empty, edge-hyphen and uppercase slugs all fail. Mirrors the validator in
+// src/lib/blog/schema.js; the tests assert the two agree.
 var BLOG_ROOT = '/blog';
 var BLOG_PREFIX = '/blog/';
 var SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-// The shell for application routes. UNCHANGED FROM v1, and that is the safety property: the
-// prerendered homepage lives at /home/index.html instead of overwriting this, which is why
-// the artifact could be deployed before this function and stay inert.
+// BLOG DOCUMENT ROUTING IS OFF UNTIL THE DOCUMENTS EXIST. prerender.mjs iterates
+// SITEMAP_PAGES and /blog is deliberately absent (no published articles), so
+// dist/blog/index.html is never built. Routing to it would 404 a route that WORKS today, by
+// the exact rule this header states: a mapped route must already exist in the bucket. While
+// false, blog paths are shell routes -- what v1 does now. Flip it in the SAME change that
+// adds blog paths to SITEMAP_PAGES and verifies the objects in S3. See the proposal doc.
+var BLOG_PRERENDERED = false;
+
+// The shell. UNCHANGED FROM v1, and that is the safety property: the prerendered homepage
+// lives at /home/index.html instead of overwriting this, which is why the artifact could be
+// deployed before this function and stay inert.
 var SHELL_DOCUMENT = '/index.html';
 
-// Application routes that are NOT prerendered and keep rendering client-side. Prefix match
-// on a SEGMENT boundary, never a bare startsWith: '/app' must match '/app/dashboard' but not
-// a future '/application' page. '/legal' is here as well as in PRERENDERED because App.jsx
-// redirects it to /legal/terms client-side and needs the shell to do it.
+// Client-rendered application routes. SEGMENT-BOUNDARY prefix match, never a bare startsWith:
+// '/app' must match '/app/dashboard' but not a future '/application'. '/legal' is here as well
+// as in PRERENDERED because App.jsx redirects it to /legal/terms client-side.
 var SHELL_PREFIXES = [
   '/app', '/admin', '/signin', '/signup', '/reset-password', '/2fa', '/wizard', '/legal'
 ];
@@ -95,8 +93,14 @@ function isShellRoute(uri) {
   return false;
 }
 
+/** Whether a URI is anywhere under the blog, valid slug or not. */
+function isBlogRoute(uri) {
+  return uri === BLOG_ROOT || uri.indexOf(BLOG_PREFIX) === 0;
+}
+
 /** The S3 document for a clean blog URL, or null. Single source for the prefix rule. */
 function blogDocumentFor(uri) {
+  if (!BLOG_PRERENDERED) { return null; }
   if (uri === BLOG_ROOT) { return BLOG_ROOT + '/index.html'; }
   if (uri.indexOf(BLOG_PREFIX) !== 0) { return null; }
   var slug = uri.substring(BLOG_PREFIX.length);
@@ -106,6 +110,7 @@ function blogDocumentFor(uri) {
 
 /** The clean blog URL for a document key, or null. The inverse of blogDocumentFor. */
 function blogCanonicalFor(uri) {
+  if (!BLOG_PRERENDERED) { return null; }
   if (uri === BLOG_ROOT + '/index.html') { return BLOG_ROOT; }
   if (uri.indexOf(BLOG_PREFIX) !== 0) { return null; }
   var tail = uri.substring(BLOG_PREFIX.length);
@@ -191,7 +196,10 @@ function handler(event) {
   // 8. Application routes render from the CLEAN shell, not the prerendered homepage - v1
   //    sent these to /index.html, which is where the prerendered homepage now lands, so
   //    leaving it would paint homepage markup over /app/dashboard for a frame.
-  if (isShellRoute(uri)) {
+  //
+  //    Blog routes join them while BLOG_PRERENDERED is false, so /blog renders client-side
+  //    as it does under v1 rather than 404ing on a document the build does not produce.
+  if (isShellRoute(uri) || (!BLOG_PRERENDERED && isBlogRoute(uri))) {
     request.uri = SHELL_DOCUMENT;
     return request;
   }

@@ -146,6 +146,43 @@ that 404s in production; a slug the edge accepts but the build rejects is a URL 
 object that was never generated. `spaRewriteFunction.test.js` asserts the two patterns agree
 over a shared case list rather than assuming it.
 
+### `BLOG_PRERENDERED` — why blog documents are not routed yet
+
+**Publishing v2 with blog document routing enabled would break a route that currently works.**
+
+`scripts/prerender.mjs` iterates `SITEMAP_PAGES`, and `/blog` is deliberately absent from it:
+there are no published articles, and advertising an empty publication is the thin-content
+pattern this work exists to avoid. So `dist/blog/index.html` is never built and never reaches
+S3.
+
+With document routing on, `/blog` would be rewritten to that missing key. Under Origin Access
+Control S3 answers **403** for a missing key, `CustomErrorResponses` would map it to
+`/404.html`, and the blog index would serve the 404 page. Today, under v1, `/blog` reaches the
+shell and React renders the blog home correctly. So the regression would be introduced *by
+publishing the fix* — which is exactly the hazard rule 3 in the function header states: a
+route mapped here must already exist in the bucket.
+
+`BLOG_PRERENDERED = false` makes v2 publishable **now**. While it is false, `/blog` and every
+`/blog/<slug>` are treated as shell routes, which is byte-for-byte what v1 does with them
+today, and an invalid slug reaches the app's own not-found view rather than an edge 404 — so
+the site has one not-found experience rather than two.
+
+The flag is modelled on `REDIRECT_APEX` in the same file: an off-by-default switch whose
+prerequisite is written down next to it, asserted by the test suite, and flipped in the same
+change that satisfies the prerequisite.
+
+**Flip it only in the change that:**
+
+1. adds the blog paths to `SITEMAP_PAGES` (which requires at least one published article),
+2. runs `npm run prerender` and confirms `dist/blog/index.html` and each
+   `dist/blog/<slug>/index.html` exist and are non-empty,
+3. verifies those objects are present in `s3://vyomquant-frontend/` after the sync.
+
+The prefix rule itself stays fully tested while the flag is off: the suite forces
+`BLOG_PRERENDERED` to true in an isolated evaluation and drives `blogDocumentFor` /
+`blogCanonicalFor` against the same slug set, because a rule that is only exercised after a
+flag flip is a rule nobody has tested.
+
 ### Where the headroom came from
 
 Reclaiming space was a prerequisite, not housekeeping. The function went from 9,916 to
