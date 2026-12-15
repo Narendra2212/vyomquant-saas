@@ -411,6 +411,26 @@ class CreatorPayoutScheduler:
             if owner_id and owner_id not in seen_set:
                 seen_set.add(owner_id)
                 seen.append(owner_id)
+        # F5 (migration 091): sellers paid copy-trading profit share are creators too;
+        # create_creator_payout sums their paid statements into the same payout.
+        # A failure here must never cost marketplace creators their payout, so it
+        # is logged and the marketplace candidates are still returned.
+        try:
+            stmt_resp = (
+                svc.table("copy_profit_statements")
+                .select("seller_id")
+                .eq("status", "paid")
+                .execute()
+            )
+            stmt_rows = getattr(stmt_resp, "data", None) or []
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"[CreatorPayoutScheduler] could not list profit-share sellers: {exc}")
+            stmt_rows = []
+        for row in stmt_rows:
+            owner_id = row.get("seller_id")
+            if owner_id and owner_id not in seen_set:
+                seen_set.add(owner_id)
+                seen.append(owner_id)
         return seen
 
     # ── Service client ────────────────────────────────────────────────────────

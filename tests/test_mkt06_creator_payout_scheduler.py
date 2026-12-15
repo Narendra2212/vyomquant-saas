@@ -292,15 +292,18 @@ class _RecordingSvc:
     are recorded -- proving the scheduler calls the atomic function once per owner
     and does NOT itself inspect settlement amounts or currencies."""
 
-    def __init__(self, owner_ids, created_rows_by_owner=None):
+    def __init__(self, owner_ids, created_rows_by_owner=None, profit_share_sellers=()):
         self._owner_ids = owner_ids
         self._created_rows_by_owner = created_rows_by_owner or {}
+        self._profit_share_sellers = list(profit_share_sellers)
         self.rpc_calls = []
         self.sweep_rows = []
 
     def table(self, name):
         if name == "marketplace_settlements":
             return _SettlementsTable(self._owner_ids)
+        if name == "copy_profit_statements":
+            return _PaidStatementsTable(self._profit_share_sellers)
         if name == "marketplace_creator_payout_sweeps":
             return _SweepTable(self.sweep_rows)
         raise AssertionError(f"unexpected table {name!r}")
@@ -330,6 +333,29 @@ class _SettlementsTable:
                 return r
 
         return _Q(self._owner_ids)
+
+
+class _PaidStatementsTable:
+    """copy_profit_statements filtered to status=paid: the profit-share sellers."""
+
+    def __init__(self, seller_ids):
+        self._seller_ids = seller_ids
+        self.filters = []
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, col, val):
+        assert (col, val) == ("status", "paid")
+        return self
+
+    def execute(self):
+        class _Resp:
+            pass
+
+        r = _Resp()
+        r.data = [{"seller_id": s} for s in self._seller_ids]
+        return r
 
 
 class _SweepTable:
@@ -433,3 +459,32 @@ def test_a_single_owners_rpc_failure_does_not_abort_the_whole_sweep(monkeypatch)
     assert "owner-good" in svc.rpc_calls, (
         "a failure for one owner must not prevent the sweep from reaching the next one"
     )
+
+
+# ── F5 (migration 091): sellers paid copy-trading profit share ────────────────────
+
+
+def test_run_sweep_includes_profit_share_sellers_once(monkeypatch):
+    svc = _RecordingSvc(owner_ids=["owner-a", "seller-x"], profit_share_sellers=["seller-x", "seller-y", "seller-y"])
+    scheduler = CreatorPayoutScheduler()
+    monkeypatch.setattr(scheduler, "_service_client", lambda: svc)
+
+    run(scheduler._run_sweep())
+
+    assert sorted(svc.rpc_calls) == ["owner-a", "seller-x", "seller-y"]
+
+
+def test_a_profit_share_lookup_failure_still_pays_marketplace_creators(monkeypatch):
+    class _BrokenStatementsSvc(_RecordingSvc):
+        def table(self, name):
+            if name == "copy_profit_statements":
+                raise RuntimeError("relation does not exist")
+            return super().table(name)
+
+    svc = _BrokenStatementsSvc(owner_ids=["owner-a"])
+    scheduler = CreatorPayoutScheduler()
+    monkeypatch.setattr(scheduler, "_service_client", lambda: svc)
+
+    run(scheduler._run_sweep())
+
+    assert svc.rpc_calls == ["owner-a"]
