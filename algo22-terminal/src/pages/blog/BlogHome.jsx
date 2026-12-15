@@ -21,7 +21,7 @@ import { Link } from 'react-router-dom';
 
 import { activeCategories, publishedArticles } from '../../lib/blog/index.js';
 import { categoryBySlug } from '../../lib/blog/categories.js';
-import { ArticleCard, BlogFooter, BlogNav, CardMeta, SkipLink } from '../../components/blog/BlogChrome.jsx';
+import { ArticleCard, BlogFooter, BlogNav, SkipLink } from '../../components/blog/BlogChrome.jsx';
 import ArticleSearch from '../../components/blog/ArticleSearch.jsx';
 import '../../components/blog/blog.css';
 
