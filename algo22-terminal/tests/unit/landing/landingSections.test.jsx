@@ -143,7 +143,8 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       mountRouted(<Navbar />);
 
       expect(screen.getByRole('navigation', { name: 'Main Navigation' })).toBeTruthy();
-      expect(screen.getAllByText('VyomQuant').length).toBeGreaterThan(0);
+      // The wordmark is the logo image (alt=""); the brand link carries the name.
+      expect(screen.getByRole('link', { name: 'VyomQuant home' })).toBeTruthy();
 
       // `Marketplace` is the one that matters most here: the public strategy library was
       // reachable and unadvertised, and this is the header entry that fixed it.
