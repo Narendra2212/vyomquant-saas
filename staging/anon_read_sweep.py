@@ -147,6 +147,22 @@ CHECK_OVERRIDES = {
         "supported_pairs": ["BTC/USDT"],
         "supported_exchanges": ["binance"],
     },
+    # F4/088. `CHECK (token_hash ~ '^[0-9a-f]{64}$')` -- a SHA-256 hex digest, so the
+    # synthesised placeholder is rejected and `tradingview_alerts` is reported UNPROVEN,
+    # because the sweep reaches it through the foreign key to this parent. Sixty-four zeros
+    # satisfy the pattern and cannot collide with a real digest in any meaningful way; they
+    # are also obviously synthetic to anyone who finds the row, which a plausible-looking
+    # fake digest would not be.
+    #
+    # `uq_tvw_token_hash UNIQUE` makes a constant safe here only because the probe rolls its
+    # transaction back between roles -- see
+    # tests/test_production_security_probe_rolls_back_postgres.py. If that ever changes, this
+    # needs to become per-role rather than constant.
+    "tradingview_webhooks": {"token_hash": "0" * 64},
+    # Same migration, the child table: CHECK (outcome IN ('queued','duplicate','rejected')).
+    # Listed alongside the parent rather than waiting for it to surface, since fixing only
+    # the parent would move the same failure one table along.
+    "tradingview_alerts": {"outcome": "queued"},
     # CHECK (executed_bar_count >= 50), CHECK (total_trades >= 20) and
     # CHECK ((end_date - start_date) + 1 >= 90)
     "marketplace_backtest_evidence": {
