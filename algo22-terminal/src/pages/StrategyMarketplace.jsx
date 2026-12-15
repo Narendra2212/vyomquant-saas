@@ -208,6 +208,7 @@ import {
   Search, Users, ArrowRight, Cpu, ArrowLeft, Flame, Trophy, Info, Clock,
 } from 'lucide-react';
 import api from '../api';
+import CopyTradingPanel from '../components/CopyTradingPanel';
 import { CommandButton } from '../components/ds/CommandButton';
 import { Metric, formatFigure } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
@@ -1732,6 +1733,9 @@ const StrategyMarketplace = () => {
 
             {/* F3: the server-computed record from the author's own bot fills. */}
             {hasAuthToken() && strat.id ? <TrackRecordPanel libraryId={strat.id} /> : null}
+
+            {/* F5: copy trading (renders nothing while COPY_TRADING_ENABLED is off) */}
+            {hasAuthToken() && strat.id ? <CopyTradingPanel listingId={strat.id} /> : null}
 
             {/* Owner-supplied tags, rendered as text children */}
             {Array.isArray(strat.tags) && strat.tags.length > 0 && (

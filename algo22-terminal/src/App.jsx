@@ -100,6 +100,7 @@ const Backtester          = lazy(() => import('./pages/Backtester'));
 const StrategyMarketplace = lazy(() => import('./pages/StrategyMarketplace'));
 const Leaderboard = lazy(() => import('./pages/Leaderboard'));
 const TradingView = lazy(() => import('./pages/TradingView'));
+const CopyTrading = lazy(() => import('./pages/CopyTrading'));
 const ExchangeManager     = lazy(() => import('./pages/ExchangeManager'));
 const RiskSettings        = lazy(() => import('./pages/RiskSettings'));
 const Billing             = lazy(() => import('./pages/Billing'));
@@ -1039,6 +1040,7 @@ export default function AppWrapper() {
               <Route path="/app/backtester" element={<Suspense fallback={SHELL_FALLBACK}><Backtester /></Suspense>} />
               <Route path="/app/marketplace" element={<Suspense fallback={SHELL_FALLBACK}><StrategyMarketplace /></Suspense>} />
               <Route path="/app/leaderboard" element={<Suspense fallback={SHELL_FALLBACK}><Leaderboard /></Suspense>} />
+              <Route path="/app/copy-trading" element={<Suspense fallback={SHELL_FALLBACK}><CopyTrading /></Suspense>} />
               <Route path="/app/exchange" element={<Suspense fallback={SHELL_FALLBACK}><ExchangeManager /></Suspense>} />
               <Route path="/app/risk" element={<Suspense fallback={SHELL_FALLBACK}><RiskSettings /></Suspense>} />
               <Route path="/app/billing" element={<Suspense fallback={SHELL_FALLBACK}><Billing /></Suspense>} />

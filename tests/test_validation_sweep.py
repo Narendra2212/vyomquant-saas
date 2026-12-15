@@ -793,6 +793,35 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         body=None,
         no_schema=True,
     ),
+    # ══════════════════ copy_trading.py (prefix /api/copy-trading) - F5 ══════════════════
+    MutatingRoute(
+        key="copy_trading.put_listing_settings",
+        method="PUT",
+        path=f"/api/copy-trading/listings/{_ID}/settings",
+        handler="backend_app.routers.copy_trading:put_listing_settings",
+        body={"copy_enabled": "maybe", "profit_share_pct": 99},
+    ),
+    MutatingRoute(
+        key="copy_trading.create_follow",
+        method="POST",
+        path="/api/copy-trading/follows",
+        handler="backend_app.routers.copy_trading:create_follow",
+        body={"library_id": "not-a-uuid", "pricing_model": "free", "multiplier": 0},
+    ),
+    MutatingRoute(
+        key="copy_trading.change_follow",
+        method="POST",
+        path=f"/api/copy-trading/follows/{_ID}/pause",
+        handler="backend_app.routers.copy_trading:change_follow",
+        body=None,
+    ),
+    MutatingRoute(
+        key="copy_trading.admin_accrue",
+        method="POST",
+        path="/api/copy-trading/admin/accrue",
+        handler="backend_app.routers.copy_trading:admin_accrue",
+        body={"period_start": "yesterday"},
+    ),
     # ══════════════════ signal_trace.py (prefix /api/signal-trace) ══════════════════
     # AUD-01: `create_signal`/`update_risk_decision`/`update_order`/`update_execution`
     # were deleted as routes - any authenticated trader could call them to write
@@ -1712,6 +1741,7 @@ _SWEPT_MODULE_PREFIXES: Tuple[str, ...] = (
     # to walk.
     "backend_app.routers.auth",
     "backend_app.routers.tradingview",
+    "backend_app.routers.copy_trading",
 )
 
 #: Handlers this sweep deliberately does not exercise with a malformed body, and why.
