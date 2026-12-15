@@ -183,4 +183,26 @@ describe('the deployable artifact', () => {
     // headers and gain real logic without another prose-trimming exercise.
     expect(bytes).toBeLessThan(5 * 1024);
   });
+
+  /*
+   * These sources are uploaded byte for byte with `--function-code fileb://...`, so a CR on
+   * every line is 210 extra bytes on spa-rewrite-v2.js against 385 of headroom -- decided by
+   * nothing more than which OS ran `git clone`. .gitattributes pins `eol=lf`, but an
+   * attribute only applies at checkout, so without this test it could be dropped and the
+   * budget would quietly go back to being per-machine. Asserted for the whole directory
+   * rather than this one file: the next function added inherits the guarantee.
+   */
+  it('has no CR bytes in any CloudFront function source, so uploaded size is deterministic', () => {
+    const dir = path.resolve(__dirname, '../../../infra/cloudfront');
+    const sources = fs
+      .readdirSync(dir, { recursive: true })
+      .filter((name) => String(name).endsWith('.js'));
+
+    expect(sources.length).toBeGreaterThanOrEqual(3);
+
+    const offenders = sources.filter((name) =>
+      fs.readFileSync(path.join(dir, String(name))).includes(0x0d),
+    );
+    expect(offenders).toEqual([]);
+  });
 });
