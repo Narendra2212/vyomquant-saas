@@ -43,7 +43,7 @@ const api = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../src/api', () => ({ api }));
+vi.mock('../../src/api', () => ({ api, isAuthenticated: () => false }));
 
 import { TemplateQuickStart, backtestWindow } from '../../src/components/TemplateQuickStart';
 
