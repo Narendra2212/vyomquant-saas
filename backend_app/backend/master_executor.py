@@ -727,6 +727,17 @@ class BotRunner:
             else None
         )
 
+        # F4: a TradingView strategy's orders come from queued alerts, not its graph (which
+        # never signals by construction). Everything after evaluation is unchanged, so an
+        # alert meets every check a graph signal meets. See backend/tradingview.py.
+        from backend_app.backend.tradingview import TradingViewSignalEvaluator, is_tradingview_graph
+
+        self.tv_eval: Optional[TradingViewSignalEvaluator] = (
+            TradingViewSignalEvaluator(strategy_blueprint)
+            if self.graph_eval is not None and is_tradingview_graph(strategy_blueprint)
+            else None
+        )
+
         # ── Exposure tracking (coins held) ───────────────────────────────
         self.recovered_exposure_coins = Decimal("0")
 
@@ -1475,7 +1486,10 @@ class BotRunner:
                     self.symbol, timestamp_ms, price, volume
                 )
 
-                if not new_candles:
+                # F4: a queued TradingView alert is acted on at the next tick, not the next
+                # closed bar.
+                tv_eval = getattr(self, "tv_eval", None)
+                if not new_candles and not (tv_eval is not None and await tv_eval.has_pending()):
                     continue  # no closed candle yet — keep accumulating ticks
 
                 self._runtime_report(
@@ -1518,7 +1532,15 @@ class BotRunner:
                         bal_usdt = 0.0
 
                 # ── Evaluate strategy ─────────────────────────────────────
-                if self.graph_eval is not None:
+                if tv_eval is not None:
+                    order_payload = await tv_eval.next_order(
+                        price=price,
+                        equity=float(self.execution_engine.current_equity),
+                        position_base=float(self.recovered_exposure_coins),
+                    )
+                    if order_payload:
+                        order_payload["user_id"] = self.user_id
+                elif self.graph_eval is not None:
                     # RT-02/RT-05: the canonical DAG evaluator (DAGEngine.execute_plan).
                     order_payload = await asyncio.to_thread(
                         self.graph_eval.on_closed_bars,

@@ -41,6 +41,7 @@ export { legalApi } from './modules/legal';
 export { securityApi } from './modules/security';
 export { payoutsApi } from './modules/payouts';
 export { customIndicatorsApi } from './modules/customIndicators';
+export { tradingviewApi } from './modules/tradingview';
 export { strategyTemplatesApi } from './modules/strategyTemplates';
 
 // Import all modules for consolidated export
@@ -65,6 +66,7 @@ import { legalApi } from './modules/legal';
 import { securityApi } from './modules/security';
 import { payoutsApi } from './modules/payouts';
 import { customIndicatorsApi } from './modules/customIndicators';
+import { tradingviewApi } from './modules/tradingview';
 import { strategyTemplatesApi } from './modules/strategyTemplates';
 import { trackRecordsApi } from './modules/trackRecords';
 
@@ -100,6 +102,8 @@ export const api = {
   payouts: payoutsApi,
   // CI-01: saved groups of builder blocks (custom indicators).
   customIndicators: customIndicatorsApi,
+  // F4: TradingView alerts as a strategy's signal source.
+  tradingview: tradingviewApi,
   // F1: starter strategy templates (read-only; saved through `strategies.create`).
   strategyTemplates: strategyTemplatesApi,
   // F3: verified track records and the leaderboard.

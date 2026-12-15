@@ -113,7 +113,7 @@ from backend_app.routers import (admin, analytics, auth, billing, copilot, custo
                                  exchange, health, health_websocket, legal, library, market, metrics,
                                  notifications, orders, paper_trading, payouts, portfolio, referral, risk, security,
                                  signal_trace, signals, strategies, strategy_operations, strategy_templates,
-                                 support, track_records, user)
+                                 support, track_records, tradingview, user)
 # DAG task queue
 from backend_app.routers.dag_tasks import router as dag_tasks_router
 
@@ -1315,6 +1315,7 @@ app.include_router(
     custom_indicators.router, prefix="/api/custom-indicators", tags=["Custom Indicators"]
 )
 app.include_router(track_records.router, prefix="/api/track-records", tags=["Track Records"])
+app.include_router(tradingview.router, prefix="/api/tradingview", tags=["TradingView"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Admin / God Mode"])
 app.include_router(risk.router, prefix="/api/risk", tags=["Risk Management"])
