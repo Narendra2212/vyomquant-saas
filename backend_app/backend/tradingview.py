@@ -85,6 +85,29 @@ def token_hash(token: str) -> str:
 
 def build_strategy_payload(*, symbol: str, timeframe: str, name: Optional[str], entry_pct: float) -> Dict[str, Any]:
     """A body for ``POST /api/strategies``: a graph that only alerts can trade."""
+    return never_signalling_payload(
+        symbol=symbol, timeframe=timeframe, entry_pct=entry_pct,
+        entry_tag=ENTRY_TAG, exit_tag=EXIT_TAG,
+        name=name, default_name="TradingView",
+    )
+
+
+def never_signalling_payload(
+    *,
+    symbol: str,
+    timeframe: str,
+    entry_pct: float,
+    entry_tag: str,
+    exit_tag: str,
+    name: Optional[str],
+    default_name: str,
+) -> Dict[str, Any]:
+    """A builder strategy whose graph never signals by itself; its orders come from a queue.
+
+    Shared by F4 (TradingView alerts) and F5 (copy trading). The two action nodes carry
+    ``entry_tag`` / ``exit_tag`` as their ``client_tag``; the entry node's ``quantity`` is
+    the percent of equity an entry may use.
+    """
     from backend_app.backend.strategy_templates import _GraphBuilder, normalise_symbol
 
     sym = normalise_symbol(symbol, "BTC/USDT")
@@ -98,7 +121,7 @@ def build_strategy_payload(*, symbol: str, timeframe: str, name: Optional[str], 
     g = _GraphBuilder(sym, tf)
     feed = g.feed()
     # `close` crossing `close` is never true, so the graph itself never signals: every
-    # order this strategy makes comes from an alert.
+    # order this strategy makes comes from its queue.
     never_up = g.node("cross_above", "LOGIC")
     never_down = g.node("cross_below", "LOGIC")
     for gate in (never_up, never_down):
@@ -109,12 +132,12 @@ def build_strategy_payload(*, symbol: str, timeframe: str, name: Optional[str], 
     for node in g.nodes:
         params = node["params"]
         if node["block_id"] == "action_buy_market":
-            params["client_tag"] = ENTRY_TAG
+            params["client_tag"] = entry_tag
             params["quantity"] = pct
         elif node["block_id"] == "action_sell_market":
-            params["client_tag"] = EXIT_TAG
+            params["client_tag"] = exit_tag
     return {
-        "name": (name or "").strip()[:120] or f"TradingView · {sym} {tf}",
+        "name": (name or "").strip()[:120] or f"{default_name} · {sym} {tf}",
         "schema_version": 2,
         "nodes": g.nodes,
         "edges": g.edges,
@@ -137,9 +160,9 @@ def is_tradingview_graph(graph: Any) -> bool:
     return any(_tag(n) == ENTRY_TAG for n in _nodes(graph))
 
 
-def entry_percent(graph: Any) -> Optional[Decimal]:
+def entry_percent(graph: Any, tag: str = ENTRY_TAG) -> Optional[Decimal]:
     for node in _nodes(graph):
-        if _tag(node) == ENTRY_TAG:
+        if _tag(node) == tag:
             params = node.get("params") or node.get("config") or {}
             try:
                 pct = Decimal(str(params.get("quantity")))
@@ -254,28 +277,37 @@ class TradingViewSignalEvaluator:
     """Queued alerts in, at most one order payload per call out, for one deployment.
 
     The payload has exactly the shape ``GraphSignalEvaluator._to_order`` returns, so the
-    bot treats it the same way from there on.
+    bot treats it the same way from there on. F5's ``CopySignalEvaluator`` subclasses this
+    with its own queue, message type and sizing.
     """
+
+    QUEUE_PREFIX = QUEUE_KEY
+    ENTRY_TAG = ENTRY_TAG
+    MAX_AGE_SECONDS = MAX_ALERT_AGE_SECONDS
+    LOG_TAG = "[TV]"
 
     def __init__(self, blueprint: Mapping[str, Any], *, client_factory=None) -> None:
         self.deployment_id = str(blueprint.get("deployment_id") or "")
         self.strategy_id = blueprint.get("strategy_id")
         self.symbol = blueprint.get("symbol")
         self.market_type = str(blueprint.get("market_type") or "spot").lower()
-        self.entry_pct = entry_percent(blueprint) or Decimal(DEFAULT_ENTRY_PCT)
+        self.entry_pct = entry_percent(blueprint, self.ENTRY_TAG) or Decimal(DEFAULT_ENTRY_PCT)
         self._client_factory = client_factory or _redis
         self.last_refusal: Optional[str] = None
 
     @property
     def key(self) -> str:
-        return QUEUE_KEY + self.deployment_id
+        return self.QUEUE_PREFIX + self.deployment_id
+
+    def _decode(self, raw: Any) -> Any:
+        return Alert.from_json(raw)
 
     async def has_pending(self) -> bool:
         try:
             client = await self._client_factory()
             return bool(client is not None and await client.llen(self.key))
         except Exception as exc:  # noqa: BLE001 - no queue reachable means no alert to act on
-            logger.debug("[TV] queue unreadable for %s: %s", self.deployment_id, exc)
+            logger.debug("%s queue unreadable for %s: %s", self.LOG_TAG, self.deployment_id, exc)
             return False
 
     async def next_order(
@@ -289,12 +321,12 @@ class TradingViewSignalEvaluator:
             raw = await client.lpop(self.key)
             if raw is None:
                 return None
-            alert = Alert.from_json(raw)
+            alert = self._decode(raw)
             if alert is None:
                 continue
-            if now - alert.received_at > MAX_ALERT_AGE_SECONDS:
-                self.last_refusal = f"ALERT_STALE: received {int(now - alert.received_at)}s ago"
-                logger.warning("[TV] %s: dropped a stale alert (%s)", self.deployment_id, self.last_refusal)
+            if now - alert.received_at > self.MAX_AGE_SECONDS:
+                self.last_refusal = f"SIGNAL_STALE: received {int(now - alert.received_at)}s ago"
+                logger.warning("%s %s: dropped a stale signal (%s)", self.LOG_TAG, self.deployment_id, self.last_refusal)
                 continue
             order = self._to_order(alert, price=price, equity=equity, position_base=position_base)
             if order is not None:

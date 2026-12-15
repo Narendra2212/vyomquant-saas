@@ -820,6 +820,501 @@
       "NEVER"
     ],
     [
+      "copy_follows",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "follower_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "follower_strategy_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "high_water_mark",
+      "numeric",
+      "",
+      "NO",
+      "0",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "leader_strategy_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "leader_user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "library_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "multiplier",
+      "numeric",
+      "",
+      "NO",
+      "1",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "pricing_model",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "profit_share_pct",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "status",
+      "text",
+      "",
+      "NO",
+      "'active'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "stopped_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_follows",
+      "symbol",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "allow_subscription",
+      "boolean",
+      "",
+      "NO",
+      "true",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "copy_enabled",
+      "boolean",
+      "",
+      "NO",
+      "false",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "library_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "profit_share_pct",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "seller_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_listing_settings",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "chargeable_profit",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "currency",
+      "text",
+      "",
+      "NO",
+      "'USDT'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "fee_amount",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "follow_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "follower_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "hwm_after",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "hwm_before",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "period_end",
+      "date",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "period_start",
+      "date",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "realised_pnl",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "seller_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "share_pct",
+      "numeric",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "test_mode",
+      "boolean",
+      "",
+      "NO",
+      "true",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "decision",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "follow_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "follower_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "fraction",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "outcome",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "queued_for",
+      "integer",
+      "",
+      "NO",
+      "0",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "reason",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_signal_log",
+      "signal_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "creator_analytics",
       "active_subscribers",
       "integer",
@@ -16312,6 +16807,31 @@
       "FOREIGN KEY (session_id) REFERENCES copilot_sessions(id) ON DELETE CASCADE"
     ],
     [
+      "copy_follows",
+      "copy_follows_follower_id_fkey",
+      "FOREIGN KEY (follower_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
+      "copy_listing_settings",
+      "copy_listing_settings_seller_id_fkey",
+      "FOREIGN KEY (seller_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
+      "copy_profit_statements",
+      "copy_profit_statements_follow_id_fkey",
+      "FOREIGN KEY (follow_id) REFERENCES copy_follows(id) ON DELETE CASCADE"
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_follow_id_fkey",
+      "FOREIGN KEY (follow_id) REFERENCES copy_follows(id) ON DELETE CASCADE"
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_follower_id_fkey",
+      "FOREIGN KEY (follower_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
       "creator_analytics",
       "creator_analytics_creator_id_fkey",
       "FOREIGN KEY (creator_id) REFERENCES auth.users(id) ON DELETE CASCADE"
@@ -17649,6 +18169,71 @@
       "copilot_sessions",
       "idx_copilot_sessions_user_id",
       "CREATE INDEX idx_copilot_sessions_user_id ON public.copilot_sessions USING btree (user_id)"
+    ],
+    [
+      "copy_follows",
+      "copy_follows_pkey",
+      "CREATE UNIQUE INDEX copy_follows_pkey ON public.copy_follows USING btree (id)"
+    ],
+    [
+      "copy_follows",
+      "idx_cf_leader_strategy_active",
+      "CREATE INDEX idx_cf_leader_strategy_active ON public.copy_follows USING btree (leader_strategy_id) WHERE (status = 'active'::text)"
+    ],
+    [
+      "copy_follows",
+      "idx_cf_library",
+      "CREATE INDEX idx_cf_library ON public.copy_follows USING btree (library_id)"
+    ],
+    [
+      "copy_follows",
+      "uq_cf_follower_listing_symbol",
+      "CREATE UNIQUE INDEX uq_cf_follower_listing_symbol ON public.copy_follows USING btree (follower_id, library_id, symbol) WHERE (status <> 'stopped'::text)"
+    ],
+    [
+      "copy_follows",
+      "uq_cf_follower_strategy",
+      "CREATE UNIQUE INDEX uq_cf_follower_strategy ON public.copy_follows USING btree (follower_strategy_id) WHERE (status <> 'stopped'::text)"
+    ],
+    [
+      "copy_listing_settings",
+      "copy_listing_settings_pkey",
+      "CREATE UNIQUE INDEX copy_listing_settings_pkey ON public.copy_listing_settings USING btree (library_id)"
+    ],
+    [
+      "copy_profit_statements",
+      "copy_profit_statements_pkey",
+      "CREATE UNIQUE INDEX copy_profit_statements_pkey ON public.copy_profit_statements USING btree (id)"
+    ],
+    [
+      "copy_profit_statements",
+      "idx_cps_follower",
+      "CREATE INDEX idx_cps_follower ON public.copy_profit_statements USING btree (follower_id)"
+    ],
+    [
+      "copy_profit_statements",
+      "idx_cps_seller",
+      "CREATE INDEX idx_cps_seller ON public.copy_profit_statements USING btree (seller_id)"
+    ],
+    [
+      "copy_profit_statements",
+      "uq_cps_follow_period",
+      "CREATE UNIQUE INDEX uq_cps_follow_period ON public.copy_profit_statements USING btree (follow_id, period_start)"
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_pkey",
+      "CREATE UNIQUE INDEX copy_signal_log_pkey ON public.copy_signal_log USING btree (id)"
+    ],
+    [
+      "copy_signal_log",
+      "idx_csl_follow_created",
+      "CREATE INDEX idx_csl_follow_created ON public.copy_signal_log USING btree (follow_id, created_at DESC)"
+    ],
+    [
+      "copy_signal_log",
+      "idx_csl_follower",
+      "CREATE INDEX idx_csl_follower ON public.copy_signal_log USING btree (follower_id)"
     ],
     [
       "creator_analytics",
@@ -20262,6 +20847,69 @@
       "(user_id = ( SELECT auth.uid() AS uid))"
     ],
     [
+      "copy_follows",
+      "copy_follows_follower_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(follower_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "copy_follows",
+      "copy_follows_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
+      "copy_listing_settings",
+      "copy_listing_settings_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
+      "copy_profit_statements",
+      "copy_profit_statements_party_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "((follower_id = ( SELECT auth.uid() AS uid)) OR (seller_id = ( SELECT auth.uid() AS uid)))",
+      ""
+    ],
+    [
+      "copy_profit_statements",
+      "copy_profit_statements_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_follower_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(follower_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "creator_analytics",
       "creator_analytics_owner_access",
       "PERMISSIVE",
@@ -22176,6 +22824,26 @@
       "id"
     ],
     [
+      "copy_follows",
+      "copy_follows_pkey",
+      "id"
+    ],
+    [
+      "copy_listing_settings",
+      "copy_listing_settings_pkey",
+      "library_id"
+    ],
+    [
+      "copy_profit_statements",
+      "copy_profit_statements_pkey",
+      "id"
+    ],
+    [
+      "copy_signal_log",
+      "copy_signal_log_pkey",
+      "id"
+    ],
+    [
       "creator_analytics",
       "creator_analytics_pkey",
       "id"
@@ -23004,6 +23672,161 @@
     ],
     [
       "copilot_sessions",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "copy_follows",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "copy_follows",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "copy_listing_settings",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "copy_profit_statements",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "copy_profit_statements",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "copy_signal_log",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "copy_signal_log",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "copy_signal_log",
       "service_role",
       "UPDATE"
     ],
@@ -28850,6 +29673,11 @@
       "step1"
     ],
     [
+      "migrations/089_f5_copy_trading.sql",
+      "cb8695e299085bdfc3df3843b2542247b44b3bf4db09d2a09abd125d9c21af50",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -28968,6 +29796,26 @@
     ],
     [
       "copilot_sessions",
+      true,
+      false
+    ],
+    [
+      "copy_follows",
+      true,
+      false
+    ],
+    [
+      "copy_listing_settings",
+      true,
+      false
+    ],
+    [
+      "copy_profit_statements",
+      true,
+      false
+    ],
+    [
+      "copy_signal_log",
       true,
       false
     ],
@@ -29536,6 +30384,22 @@
     ],
     [
       "copilot_sessions",
+      "postgres"
+    ],
+    [
+      "copy_follows",
+      "postgres"
+    ],
+    [
+      "copy_listing_settings",
+      "postgres"
+    ],
+    [
+      "copy_profit_statements",
+      "postgres"
+    ],
+    [
+      "copy_signal_log",
       "postgres"
     ],
     [
@@ -30490,6 +31354,78 @@
       "chk_copilot_message_role",
       "c",
       "CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text, 'system'::text])))"
+    ],
+    [
+      "copy_follows",
+      "chk_cf_multiplier",
+      "c",
+      "CHECK (((multiplier > (0)::numeric) AND (multiplier <= (5)::numeric)))"
+    ],
+    [
+      "copy_follows",
+      "chk_cf_not_self",
+      "c",
+      "CHECK ((follower_id <> leader_user_id))"
+    ],
+    [
+      "copy_follows",
+      "chk_cf_pricing",
+      "c",
+      "CHECK ((pricing_model = ANY (ARRAY['subscription'::text, 'profit_share'::text])))"
+    ],
+    [
+      "copy_follows",
+      "chk_cf_share",
+      "c",
+      "CHECK ((((pricing_model = 'profit_share'::text) AND (profit_share_pct > (0)::numeric) AND (profit_share_pct <= (50)::numeric)) OR ((pricing_model = 'subscription'::text) AND (profit_share_pct IS NULL))))"
+    ],
+    [
+      "copy_follows",
+      "chk_cf_status",
+      "c",
+      "CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'stopped'::text])))"
+    ],
+    [
+      "copy_listing_settings",
+      "chk_cls_profit_share",
+      "c",
+      "CHECK (((profit_share_pct IS NULL) OR ((profit_share_pct > (0)::numeric) AND (profit_share_pct <= (50)::numeric))))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_fee",
+      "c",
+      "CHECK (((fee_amount >= (0)::numeric) AND (chargeable_profit >= (0)::numeric)))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_period",
+      "c",
+      "CHECK ((period_end >= period_start))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_test_mode",
+      "c",
+      "CHECK (test_mode)"
+    ],
+    [
+      "copy_profit_statements",
+      "uq_cps_follow_period",
+      "u",
+      "UNIQUE (follow_id, period_start)"
+    ],
+    [
+      "copy_signal_log",
+      "chk_csl_decision",
+      "c",
+      "CHECK ((decision = ANY (ARRAY['BUY'::text, 'SELL'::text])))"
+    ],
+    [
+      "copy_signal_log",
+      "chk_csl_outcome",
+      "c",
+      "CHECK ((outcome = ANY (ARRAY['queued'::text, 'skipped'::text])))"
     ],
     [
       "creator_analytics",

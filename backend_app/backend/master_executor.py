@@ -730,13 +730,16 @@ class BotRunner:
         # F4: a TradingView strategy's orders come from queued alerts, not its graph (which
         # never signals by construction). Everything after evaluation is unchanged, so an
         # alert meets every check a graph signal meets. See backend/tradingview.py.
+        # F5: a copy strategy's orders come from the seller's queued fills the same way; see
+        # backend/copy_trading.py. Both are queue evaluators with the same contract.
+        from backend_app.backend.copy_trading import CopySignalEvaluator, is_copy_graph
         from backend_app.backend.tradingview import TradingViewSignalEvaluator, is_tradingview_graph
 
-        self.tv_eval: Optional[TradingViewSignalEvaluator] = (
-            TradingViewSignalEvaluator(strategy_blueprint)
-            if self.graph_eval is not None and is_tradingview_graph(strategy_blueprint)
-            else None
-        )
+        self.tv_eval: Optional[TradingViewSignalEvaluator] = None
+        if self.graph_eval is not None and is_tradingview_graph(strategy_blueprint):
+            self.tv_eval = TradingViewSignalEvaluator(strategy_blueprint)
+        elif self.graph_eval is not None and is_copy_graph(strategy_blueprint):
+            self.tv_eval = CopySignalEvaluator(strategy_blueprint)
 
         # ── Exposure tracking (coins held) ───────────────────────────────
         self.recovered_exposure_coins = Decimal("0")
@@ -2160,6 +2163,12 @@ class BotRunner:
                     )
                     if filled_qty > 0:
                         logger.info(f"✅ Executed {side} {filled_qty} {self.symbol} @ {price} (exposure: {self.recovered_exposure_coins})")
+                        # F5: hand the settled fill to copy trading (fire-and-forget, total;
+                        # a no-op unless COPY_TRADING_ENABLED and this strategy has followers).
+                        self._publish_copy_fill(
+                            side=side, filled_qty=filled_qty, price=price,
+                            previous_position=previous_exposure,
+                        )
                         # OBS-01: the self-report's position follows fills, not just boot.
                         self._runtime_report(
                             position_base=float(self.recovered_exposure_coins),
@@ -2249,6 +2258,37 @@ class BotRunner:
         raise RuntimeError(
             f"market data stream for {self.symbol} on {self.exchange_id} ended unexpectedly"
         )
+
+    def _copy_environment(self) -> str:
+        if self.paper_trading:
+            return "paper"
+        return "testnet" if getattr(self, "_key_sandbox", None) else "live"
+
+    def _publish_copy_fill(self, *, side: str, filled_qty: Any, price: Any, previous_position: Any) -> None:
+        """F5: queue this fill for copy followers. Never raises and never awaits on the
+        order path; ``publish_leader_fill`` is itself total."""
+        try:
+            from backend_app.backend import copy_trading
+
+            if not copy_trading.enabled():
+                return
+            environment = self._copy_environment()
+            if environment not in copy_trading.COPIED_ENVIRONMENTS:
+                return
+            asyncio.create_task(copy_trading.publish_leader_fill(
+                leader_user_id=str(self.user_id),
+                strategy_id=self.blueprint.get("strategy_id"),
+                deployment_id=self.blueprint.get("deployment_id"),
+                environment=environment,
+                symbol=self.symbol,
+                side=side,
+                filled_qty=filled_qty,
+                price=price,
+                equity=float(self.execution_engine.current_equity),
+                previous_position=previous_position,
+            ))
+        except Exception as exc:  # noqa: BLE001 - copy trading can never touch the seller's trade
+            logger.warning(f"[COPY] fill not published: {type(exc).__name__}")
 
     async def _legacy_live_state(self, price: float):
         """The legacy engine's per-tick indicator state, or ``None`` to skip the tick."""

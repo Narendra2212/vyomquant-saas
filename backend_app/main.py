@@ -109,7 +109,7 @@ from backend_app.core.supabase_connection import SupabaseConnection
 from backend_app.core.state import app_state
 from backend_app.core.dependencies import get_admin_user
 #  Router imports 
-from backend_app.routers import (admin, analytics, auth, billing, copilot, custom_indicators, dashboard,
+from backend_app.routers import (admin, analytics, auth, billing, copilot, copy_trading, custom_indicators, dashboard,
                                  exchange, health, health_websocket, legal, library, market, metrics,
                                  notifications, orders, paper_trading, payouts, portfolio, referral, risk, security,
                                  signal_trace, signals, strategies, strategy_operations, strategy_templates,
@@ -1316,6 +1316,7 @@ app.include_router(
 )
 app.include_router(track_records.router, prefix="/api/track-records", tags=["Track Records"])
 app.include_router(tradingview.router, prefix="/api/tradingview", tags=["TradingView"])
+app.include_router(copy_trading.router, prefix="/api/copy-trading", tags=["Copy trading"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Admin / God Mode"])
 app.include_router(risk.router, prefix="/api/risk", tags=["Risk Management"])

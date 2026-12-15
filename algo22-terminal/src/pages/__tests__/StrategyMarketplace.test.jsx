@@ -456,11 +456,15 @@ describe('StrategyMarketplace transport (Requirements 20.2, 20.10)', () => {
     //     `api.billing.getEntitlements`, made inside `hooks/useEntitlements` through `../api` —
     //     the same single client Requirement 20.2 exists to protect. There is still no second
     //     client for this app's API anywhere in this page's graph.
+    //
+    // F5 ADDED `../components/CopyTradingPanel`: a panel on the listing detail that renders
+    // nothing while copy trading is off. It too talks to the server only through `../api`.
     const specifiers = [...stripComments(source).matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)]
       .map((m) => m[1])
       .filter((s) => s.startsWith('.'));
     expect(specifiers).toEqual([
       '../api',
+      '../components/CopyTradingPanel',
       '../components/ds/CommandButton',
       '../components/ds/Metric',
       '../components/ds/PageHeader',

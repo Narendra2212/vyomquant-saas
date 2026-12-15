@@ -42,6 +42,7 @@ export { securityApi } from './modules/security';
 export { payoutsApi } from './modules/payouts';
 export { customIndicatorsApi } from './modules/customIndicators';
 export { tradingviewApi } from './modules/tradingview';
+export { copyTradingApi } from './modules/copyTrading';
 export { strategyTemplatesApi } from './modules/strategyTemplates';
 
 // Import all modules for consolidated export
@@ -67,6 +68,7 @@ import { securityApi } from './modules/security';
 import { payoutsApi } from './modules/payouts';
 import { customIndicatorsApi } from './modules/customIndicators';
 import { tradingviewApi } from './modules/tradingview';
+import { copyTradingApi } from './modules/copyTrading';
 import { strategyTemplatesApi } from './modules/strategyTemplates';
 import { trackRecordsApi } from './modules/trackRecords';
 
@@ -104,6 +106,8 @@ export const api = {
   customIndicators: customIndicatorsApi,
   // F4: TradingView alerts as a strategy's signal source.
   tradingview: tradingviewApi,
+  // F5: copy trading from marketplace strategies (behind COPY_TRADING_ENABLED).
+  copyTrading: copyTradingApi,
   // F1: starter strategy templates (read-only; saved through `strategies.create`).
   strategyTemplates: strategyTemplatesApi,
   // F3: verified track records and the leaderboard.
