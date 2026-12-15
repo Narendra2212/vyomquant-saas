@@ -568,8 +568,34 @@ export default function Pricing() {
 
             {/* Monthly / Annual toggle. `aria-pressed` rather than two links, because this changes
                 what the page shows rather than where it goes. */}
+            {/*
+              LAYOUT-OVF-03 — `flex-wrap` AND `max-w-full`. THIS ROW, NOT THE CAPACITY TABLE,
+              IS THE 320px DOCUMENT OVERFLOW.
+
+              `landingResponsive.spec.ts:244` reported scrollWidth 356 against a 320 viewport
+              and reads as a complaint about the table below, because that is the assertion it
+              sits in. It is not. Removal-based attribution in every post-render state put the
+              36px on THIS control group: the "Monthly" button, the "Annual" button with its
+              "2 months free" badge, and the currency `<select>`, each accounting for 9px.
+
+              An earlier measurement reported 0px and made this look flaky. It was taken at
+              `domcontentloaded`, before React had rendered the section. From `networkidle`
+              onward the figure is 356 in EVERY state measured -- fonts settled, scrolled to
+              pricing, scrolled to bottom, consent dismissed, table scrolled, resized and
+              restored. It was never intermittent; it was measured too early once.
+
+              `inline-flex` with no wrap means two `px-5` buttons, an inline badge and a native
+              select have to share one line whatever the viewport. `flex-wrap` lets them take a
+              second line below ~360px; `max-w-full` stops the shrink-to-fit inline-flex box
+              itself from exceeding the container. Above that width the row is unchanged,
+              because there is enough space and nothing wraps.
+
+              Nothing is removed: both buttons, the badge, the native `<select>`, `role="group"`
+              and the accessible name all stay, and so does the capacity table's own contained
+              scroll region, which was already correct.
+            */}
             <div
-              className="inline-flex items-center gap-3 rounded-2xl border border-line-default/80 bg-surface-panel p-1.5 shadow-panel"
+              className="inline-flex max-w-full flex-wrap items-center justify-center gap-3 rounded-2xl border border-line-default/80 bg-surface-panel p-1.5 shadow-panel"
               role="group"
               aria-label="Billing period"
             >
