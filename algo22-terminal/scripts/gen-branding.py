@@ -68,6 +68,11 @@ TERMINAL_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = TERMINAL_ROOT / "public" / "assets" / "branding"
 SOURCE_DIR = TERMINAL_ROOT / "brand-source"
 
+# The document root as served. Only `favicon.ico` goes here, and only because the
+# root path is requested by convention rather than by declaration — see the block
+# next to where it is written.
+ROOT_PUBLIC_DIR = TERMINAL_ROOT / "public"
+
 # The official logo, as delivered. Kept outside the repo tree on purpose: it is an input,
 # and `vyomquant-logo-original.png` below is the checked-in copy of it.
 SOURCE = Path.home() / "Downloads" / "VyomQuant logo with data chart (2) (1).png"
@@ -270,15 +275,46 @@ def main() -> int:
         scaled_to_width(mark, 384).save(webp, "WEBP", quality=92, method=6)
         print(f"  {'vyomquant-logo.webp':36s} {'384x271':>11} {webp.stat().st_size:>8,} B")
 
-    ico = OUT_DIR / "favicon.ico"
-    if args.check:
-        if not ico.exists():
-            missing.append("favicon.ico")
-    else:
-        # 48/32/16 in one file. Legacy `/favicon.ico` requests and pinned-tab contexts ask
-        # for this path by convention whatever the <link> tags say.
+    # ──────────────────────────────────────────────────────────────────────────
+    # TWO ICO FILES AT TWO PATHS, FROM ONE IMAGE, AND WHY BOTH ARE NEEDED.
+    #
+    # `/assets/branding/favicon.ico` is what `index.html` declares in a <link> tag.
+    # `/favicon.ico` is what browsers, crawlers and link unfurlers request at the
+    # ROOT BY CONVENTION, whatever the <link> tags say — and that is not a legacy
+    # curiosity: a bare `GET /favicon.ico` is still issued by Chrome for a tab that
+    # has not finished parsing <head>, by feed readers, and by anything that wants an
+    # icon for a bare origin.
+    #
+    # `BRANDING.md` already claimed this compatibility ("Legacy `/favicon.ico`
+    # requests ask for this path whatever the <link> tags say") while nothing served
+    # it. The frontend is static files on S3 behind CloudFront with no origin server,
+    # so there is no rewrite to lean on: if the key is absent, S3 under OAC answers
+    # 403 — not even a 404 — which is what `https://app.vyomquant.in/favicon.ico`
+    # returns today.
+    #
+    # WRITTEN BY THIS SCRIPT RATHER THAN MAINTAINED BY HAND. Two icon files that
+    # must stay identical and are copied manually are two icon files that will
+    # eventually differ. Both are saved from the same in-memory `icon`, in one pass,
+    # so they cannot drift — and `--check` verifies both, so a missing root alias
+    # fails the branding gate rather than being discovered by a 403 in production.
+    #
+    # NOT A VITE `publicDir` TRICK AND NOT A SYMLINK: `public/` is copied verbatim
+    # into `dist/`, so a real file at `public/favicon.ico` is the whole mechanism,
+    # and a symlink would not survive the S3 sync.
+    # ──────────────────────────────────────────────────────────────────────────
+    ico_targets = (
+        ("favicon.ico", OUT_DIR / "favicon.ico"),
+        ("favicon.ico (root alias)", ROOT_PUBLIC_DIR / "favicon.ico"),
+    )
+    for label, ico in ico_targets:
+        if args.check:
+            if not ico.exists():
+                missing.append(label)
+            continue
+        ico.parent.mkdir(parents=True, exist_ok=True)
+        # 48/32/16 in one file, for the request contexts described above.
         icon.save(ico, format="ICO", sizes=[(48, 48), (32, 32), (16, 16)])
-        print(f"  {'favicon.ico':36s} {'48/32/16':>11} {ico.stat().st_size:>8,} B")
+        print(f"  {label:36s} {'48/32/16':>11} {ico.stat().st_size:>8,} B")
 
     if missing:
         print(f"gen-branding --check: missing {', '.join(missing)}", file=sys.stderr)

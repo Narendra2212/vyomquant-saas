@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Exercise a STAGED CloudFront function through the real AWS test-function API.
+
+Local vitest proves the logic. This proves the artifact AWS actually holds, in the runtime
+AWS actually runs it in -- the gap between "the code is right" and "the deployed thing is
+right". Run it against DEVELOPMENT before publishing, and against LIVE after.
+
+    python scripts/test_cloudfront_function.py [DEVELOPMENT|LIVE]
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+NAME = "spa-rewrite"
+
+#: uri -> expected resolution. A bare path means "request.uri ends up here"; `REDIRECT:<url>`
+#: means a 301 to that absolute location.
+CASES = [
+    ("/", "/home/index.html"),
+    ("/index.html", "/home/index.html"),
+    ("/download", "/download/index.html"),
+    ("/marketplace", "/marketplace/index.html"),
+    ("/legal/terms", "/legal/terms/index.html"),
+    ("/legal/privacy", "/legal/privacy/index.html"),
+    # Application routes keep rendering client-side from the untouched shell.
+    ("/app", "/index.html"),
+    ("/app/dashboard", "/index.html"),
+    ("/app/builder", "/index.html"),
+    ("/signin", "/index.html"),
+    # Blog stays on the shell while BLOG_PRERENDERED is false. blog/index.html is NOT in S3,
+    # so any of these resolving to a document would be the 404 the guard exists to prevent.
+    ("/blog", "/index.html"),
+    ("/blog/", "/index.html"),
+    ("/blog/nonexistent-slug", "/index.html"),
+    ("/blog/category/nonexistent", "/index.html"),
+    # Segment boundary: /bloggy is not the blog.
+    ("/bloggy", "/404.html"),
+    # Unknown navigation -> branded 404 (soft: status stays 200).
+    ("/nonexistent-xyz", "/404.html"),
+    ("/pricing", "/404.html"),
+    # The error document itself, and real assets, pass through untouched.
+    ("/404.html", "/404.html"),
+    ("/robots.txt", "/robots.txt"),
+    ("/sitemap.xml", "/sitemap.xml"),
+    ("/release.json", "/release.json"),
+    # A MISSING asset must NOT become HTML -- the browser would parse a document as a script.
+    ("/assets/missing-chunk.js", "/assets/missing-chunk.js"),
+    ("/assets/missing.css", "/assets/missing.css"),
+    ("/missing-image.png", "/missing-image.png"),
+    # Canonical redirects retire the reachable .html duplicates.
+    ("/home/index.html", "REDIRECT:https://www.vyomquant.in/"),
+    ("/download/index.html", "REDIRECT:https://www.vyomquant.in/download"),
+]
+
+
+def aws(*args: str, attempts: int = 5) -> str:
+    """Run an AWS CLI command, retrying CloudFront's transient internal errors.
+
+    `TestFunction` returns `ServiceUnavailable: CloudFront encountered an internal error` often
+    enough that a single attempt makes this harness flaky and the flakiness look like a routing
+    failure. Retried with backoff so a red result means the function is wrong, not that the API
+    had a moment.
+    """
+    import time
+
+    last = ""
+    for attempt in range(attempts):
+        p = subprocess.run(["aws", *args], capture_output=True, text=True, shell=True)
+        if p.returncode == 0:
+            return p.stdout.strip()
+        last = p.stderr[:600]
+        if "ServiceUnavailable" not in last and "internal error" not in last:
+            break
+        time.sleep(2 * (attempt + 1))
+    raise SystemExit(f"aws {' '.join(args)} failed after {attempts} attempt(s):\n{last}")
+
+
+def main() -> int:
+    stage = (sys.argv[1] if len(sys.argv) > 1 else "DEVELOPMENT").upper()
+    etag = aws("cloudfront", "describe-function", "--name", NAME,
+               "--stage", stage, "--query", "ETag", "--output", "text")
+    print(f"stage={stage}  ETag={etag}\n")
+
+    passed, failures = 0, []
+    fd, path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    try:
+        for uri, expected in CASES:
+            # THE FULL EVENT SHAPE IS REQUIRED. A minimal {version, request} payload makes
+            # TestFunction answer `ServiceUnavailable: CloudFront encountered an internal
+            # error` -- not a validation error naming the missing field, and it survives
+            # retries, so it reads like an outage rather than a malformed request. `context`,
+            # `viewer`, `querystring` and `cookies` are all needed.
+            event = {
+                "version": "1.0",
+                "context": {
+                    "distributionDomainName": "d7d88qs4jmch.cloudfront.net",
+                    "distributionId": "EEOXECPHQ8SR0",
+                    "eventType": "viewer-request",
+                    "requestId": "test-request-id",
+                },
+                "viewer": {"ip": "198.51.100.11"},
+                "request": {
+                    "method": "GET",
+                    "uri": uri,
+                    "querystring": {},
+                    "headers": {"host": {"value": "www.vyomquant.in"}},
+                    "cookies": {},
+                },
+            }
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(event, fh)
+
+            raw = aws("cloudfront", "test-function", "--name", NAME, "--if-match", etag,
+                      "--stage", stage, "--event-object", f"fileb://{path}", "--output", "json")
+            result = json.loads(raw)["TestResult"]
+
+            if result.get("FunctionErrorMessage"):
+                failures.append(f"{uri}: function error {result['FunctionErrorMessage']}")
+                continue
+
+            out = json.loads(result["FunctionOutput"])
+
+            if expected.startswith("REDIRECT:"):
+                want = expected.split(":", 1)[1]
+                resp = out.get("response") or {}
+                code = resp.get("statusCode")
+                got = (resp.get("headers", {}).get("location", {}) or {}).get("value")
+                if code == 301 and got == want:
+                    passed += 1
+                    print(f"  PASS  {uri:<30} 301 -> {got}")
+                else:
+                    failures.append(f"{uri}: expected 301 {want}, got {code} {got}")
+            else:
+                got = (out.get("request") or {}).get("uri")
+                if got == expected:
+                    passed += 1
+                    print(f"  PASS  {uri:<30} -> {got}")
+                else:
+                    failures.append(f"{uri}: expected {expected}, got {got}")
+    finally:
+        os.unlink(path)
+
+    print(f"\nstage {stage}: {passed} passed, {len(failures)} failed")
+    if failures:
+        print("FAILURES:")
+        for f in failures:
+            print("  -", f)
+        return 1
+    print(f"All {passed} CloudFront API cases passed against {stage}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

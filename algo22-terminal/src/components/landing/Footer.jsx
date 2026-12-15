@@ -1,18 +1,18 @@
 /**
- * Footer — sitemap, social, legal and the risk disclaimer.
+ * Footer â€” sitemap, social, legal and the risk disclaimer.
  *
  * THE BROKEN ANCHOR IS FIXED
  * --------------------------
  * `platformLinks` carried `{ label: 'Platform Capabilities', href: '#features' }`. No element on
  * the page has had the id `features` at any point, so `document.querySelector('#features')`
- * returned null and the button did nothing at all — a control that looks live and is inert. It now
+ * returned null and the button did nothing at all â€” a control that looks live and is inert. It now
  * points at `#platform`, which exists. Every href and `to` in this file resolves to a real target;
  * that is asserted in `tests/unit/landing/landingSections.test.jsx`.
  *
  * THE INSTALLER LINKS ARE REFRAMED, NOT DELETED
  * ---------------------------------------------
  * "Windows (.exe)" and "macOS (.dmg)" pointed at `/download#windows` and `/download#macos`. A
- * file extension in a link label is a promise of a file, and no such file is served — CI's `dist/`
+ * file extension in a link label is a promise of a file, and no such file is served â€” CI's `dist/`
  * carries no `releases/` directory. Desktop IS coming, so the entry stays; it now reads as one
  * destination describing platform status rather than two named artifacts, and `/download` reports
  * the true state of each build when you get there.
@@ -27,7 +27,7 @@
  * The file this replaces carried four, under a comment reading `Social Media Placeholders`, and
  * none had been verified. They were fetched:
  *
- *   x.com/vyomquant                  200 — the account exists ("Vyomquant (@Vyomquant) on X").
+ *   x.com/vyomquant                  200 â€” the account exists ("Vyomquant (@Vyomquant) on X").
  *                                    KEPT, and the href moved to `x.com`, since `twitter.com`
  *                                    has redirected there since the rename.
  *   github.com/VyomQuant             404. REMOVED.
@@ -38,7 +38,7 @@
  *                                    path also requires a boosted server. REMOVED on the same
  *                                    principle as the two 404s: unverifiable is not verified.
  *
- * WHY REMOVING BEAT KEEPING. This whole redesign removed claims the product could not support —
+ * WHY REMOVING BEAT KEEPING. This whole redesign removed claims the product could not support â€”
  * a fabricated Sharpe ratio, "50+ exchanges" against one certified venue, an "Enterprise
  * Security" badge with no audit behind it. A footer icon that 404s is the same defect in
  * miniature, and it is the cheapest one for a visitor to catch: one click. An absent link costs
@@ -56,47 +56,24 @@ import { Globe, MonitorDown } from 'lucide-react'
 // LEGAL-01: the risk paragraph is single-sourced rather than literal JSX here,
 // and the cookie control makes the Privacy Policy's withdrawal promise real.
 import { SUMMARY_DISCLAIMER } from '../../legal/documents'
+// BRAND-01 — the footer lockup and the five verified profiles, on every public page.
+import SocialMediaLinks from '../brand/SocialMediaLinks'
+import VyomQuantLogo from '../brand/VyomQuantLogo'
 import { CookieSettingsLink } from '../legal/CookieConsent'
 
-/**
- * The only social glyph this file still needs.
+/*
+ * BRAND-01 - the hand-rolled `TwitterIcon` and the local `SOCIALS` array are gone.
  *
- * The hand-rolled `GithubIcon` and `LinkedinIcon` that stood here went with their links, and
- * the `MessageSquare` import that stood in for Discord went with that one — an icon component
- * with no call site is dead code, and `no-unused-vars` is right to say so.
+ * They were a one-entry list (X) plus a hand-drawn SVG, with the other candidates commented
+ * out in place and annotated "404". `src/lib/socialLinks.js` now owns that table for the
+ * whole app, with the per-platform fetch evidence recorded beside each entry, and
+ * `brand/SocialMediaIcon` owns the glyphs. One annotation had also gone stale:
+ * `linkedin.com/company/vyomquant` answers 200 now, and the shared table carries it.
  *
- * Restoring any of the three needs no SVG work: `lucide-react` ships `Github`, `Linkedin` and
- * `MessageSquare`, so it is an import and an uncommented line in `SOCIALS`.
+ * The file header above still describes the removals that produced the one-entry list. It
+ * is kept because the reasoning - an absent link costs nothing, a 404 costs a click - is
+ * exactly why the shared table admits five profiles and not seven.
  */
-function TwitterIcon({ className }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M22 4s-.7 2.1-2 3.4c1.6 10-9.4 17.3-18 11.6 2.2.1 4.4-.6 6-2C3 15.5.5 9.6 3 5c2.2 2.6 5.6 4.1 9 4-.9-4.2 4-6.6 7-3.8 1.1 0 3-1.2 3-1.2z" />
-    </svg>
-  )
-}
-
-/**
- * Only accounts confirmed to resolve. See the file header for what was removed and why; the
- * three commented entries are the removals, kept in place so restoring one is a single line
- * once the account exists.
- */
-const SOCIALS = [
-  { label: 'VyomQuant on X', href: 'https://x.com/vyomquant', Icon: TwitterIcon },
-  // Removed, not lost. Each needs a `lucide-react` import and this line uncommented:
-  //   GitHub    https://github.com/VyomQuant             404 — icon: Github
-  //   LinkedIn  https://linkedin.com/company/vyomquant   404 — icon: Linkedin
-  //   Discord   https://discord.gg/vyomquant             unverifiable — icon: MessageSquare
-]
 
 /** `href` scrolls to a section on this page; `to` is a route. Never both. */
 const COLUMNS = [
@@ -146,34 +123,36 @@ export default function Footer() {
           <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-5">
             {/* Brand */}
             <div className="lg:col-span-2">
-              <Link to="/" className="mb-4 flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand">
-                  <span className="font-mono text-body font-extrabold text-content-inverse">VQ</span>
-                </span>
-                <span className="text-xl font-extrabold tracking-tight text-content-primary">
-                  VyomQuant
-                </span>
+              {/* BRAND-01 â€” the real mark replaces the `VQ`-in-a-rounded-square placeholder.
+                  The letters VQ set in `font-mono` were a stand-in from before the official
+                  logo existed, and this lockup is the brand statement at the foot of every
+                  public page. `tests/e2e/brandingSmoke.spec.ts` asserts the mark decodes on
+                  each public route, which is what caught that the landing surfaces were still
+                  rendering the placeholder after the rest of the app had moved on. */}
+              <Link to="/" className="mb-4 flex items-center" aria-label="VyomQuant home">
+                <VyomQuantLogo height={32} />
               </Link>
               <p className="mb-6 max-w-xs text-body leading-relaxed text-content-secondary">
                 Visual, no-code infrastructure for systematic crypto trading. Build it, prove it,
                 then run it.
               </p>
 
-              <ul className="flex items-center gap-2.5">
-                {SOCIALS.map(({ label, href, Icon }) => (
-                  <li key={label}>
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={label}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-line-default text-content-secondary transition-colors duration-150 hover:border-brand/40 hover:text-brand"
-                    >
-                      <Icon className="h-4 w-4" />
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              {/* BRAND-01 â€” the five verified profiles, from `src/lib/socialLinks.js`.
+
+                  This was a hand-rolled `<ul>` over a local `SOCIALS` array holding ONE entry,
+                  X, with a comment recording that GitHub, LinkedIn and Discord had been
+                  removed as unreachable. One of those facts has since changed:
+                  `linkedin.com/company/vyomquant` answers 200, and the shared table carries
+                  five profiles, each fetched before it was written down.
+
+                  Keeping a second list here is how the footer and `index.html`'s
+                  `Organization.sameAs` drift apart â€” `tests/unit/lib/socialLinks.test.js`
+                  asserts they stay equal, and it can only do that against one table.
+
+                  `SocialMediaLinks` also supplies the `data-brand="social-links"` hook that
+                  `tests/e2e/brandingSmoke.spec.ts` uses to assert these are keyboard
+                  reachable rather than pointer-only. */}
+              <SocialMediaLinks variant="icons" />
             </div>
 
             {COLUMNS.map(({ heading, links }) => (
@@ -214,14 +193,14 @@ export default function Footer() {
               className="inline-flex items-center gap-2 text-body font-semibold text-content-primary transition-colors duration-150 hover:text-brand"
             >
               <Globe className="h-4 w-4 text-brand" aria-hidden="true" />
-              Web platform — available now
+              Web platform â€” available now
             </Link>
             <Link
               to="/download"
               className="inline-flex items-center gap-2 text-body text-content-secondary transition-colors duration-150 hover:text-content-primary"
             >
               <MonitorDown className="h-4 w-4" aria-hidden="true" />
-              Windows, macOS &amp; Linux — beta downloads
+              Windows, macOS &amp; Linux â€” beta downloads
             </Link>
           </div>
 
@@ -243,7 +222,7 @@ export default function Footer() {
               {SUMMARY_DISCLAIMER}
             </p>
             {/*
-              LAYOUT-OVF-04 — THIS ROW OWNED THE LAST 27px OF THE 320px DOCUMENT OVERFLOW.
+              LAYOUT-OVF-04 â€” THIS ROW OWNED THE LAST 27px OF THE 320px DOCUMENT OVERFLOW.
 
               Removal-based attribution assigned 27px to this subtree in every post-render
               state at a 320px viewport. The combination is what does it: `shrink-0` forbids
@@ -265,7 +244,7 @@ export default function Footer() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <CookieSettingsLink className="whitespace-nowrap text-xs text-content-secondary underline hover:text-content-primary transition-colors" />
               <p className="text-xs text-content-secondary">
-                © {new Date().getFullYear()} VyomQuant. All rights reserved.
+                Â© {new Date().getFullYear()} VyomQuant. All rights reserved.
               </p>
             </div>
           </div>

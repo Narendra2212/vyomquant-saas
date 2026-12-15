@@ -1,0 +1,4 @@
+{
+  "Comment": "SPA routing: prerendered public routes, shell routes, branded 404 (v2)",
+  "Runtime": "cloudfront-js-2.0"
+}

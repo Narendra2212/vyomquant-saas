@@ -53,11 +53,34 @@ jobs:
       # gate, while the backend (03 Deploy) was gated and could sit red for days -- so users
       # ran a newer UI against an older API. The newest `01 PR Check` run for this exact SHA
       # must now have concluded `success` (same gate as 03 Deploy; a missing run refuses).
-      - name: Require the test workflow to have passed for this commit
+      # ────────────────────────────────────────────────────────────────────────
+      # CI-04 — EVERY CRITICAL GATE, NOT JUST `01 PR Check`.
+      #
+      # This step used to require one workflow. That was a hole with a date on it:
+      # when PR #525 merged on 2026-12-15, `main` carried a red `11 Layout` — seven
+      # workflow stages overflowing a 1024px viewport and a call to action hanging
+      # 21px off the right edge at 768px — while this job sat waiting on
+      # `01 PR Check` alone. Fixing the single lint error in `01 PR Check` would
+      # have turned this gate green and published a release whose browser-measured
+      # responsive gate was still failing. The evidence was being collected and
+      # then ignored at the one point where it could stop a deploy.
+      #
+      # The five below are the ones that can refuse a release. `09 Deploy
+      # Freshness` is deliberately NOT in the list: it compares what is DEPLOYED
+      # against `main`, so it is red precisely while a legitimate deploy is pending
+      # and requiring it here would deadlock every release. It keeps its own job.
+      #
+      # Each name is evaluated against THIS EXACT SHA with the same rerun-race
+      # handling, ambiguity rule and fail-closed cases the single-workflow gate
+      # already had; a missing run refuses, an in-flight re-run waits, and nothing
+      # from an older commit can satisfy it.
+      # ────────────────────────────────────────────────────────────────────────
+      - name: Require every critical quality gate to have passed for this commit
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_SHA: ${{ github.sha }}
           ALLOW_UNTESTED: ${{ inputs.allow_untested }}
+          GATE_WORKFLOW_NAMES: '01 PR Check,02 Build,05 Security,11 Layout,14 Accessibility'
         run: python3 scripts/require_tests_passed.py
 
       - name: Set up Node.js

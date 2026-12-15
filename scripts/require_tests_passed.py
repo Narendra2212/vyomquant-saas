@@ -48,6 +48,61 @@ import urllib.error
 import urllib.request
 
 WORKFLOW_NAME = os.environ.get("GATE_WORKFLOW_NAME", "01 PR Check")
+
+#: ─────────────────────────────────────────────────────────────────────────────
+#: CI-04 — THE GATE REQUIRES A SET OF WORKFLOWS, NOT ONE.
+#:
+#: This gate used to ask only about ``01 PR Check``, and that was a real hole rather
+#: than a theoretical one. On 2026-12-15 the merge of PR #525 left ``main`` with
+#: ``11 Layout`` red (seven workflow stages overflowing a 1024px viewport) while
+#: ``06 Frontend Deploy`` sat waiting on ``01 PR Check`` alone. Fixing the one lint
+#: error in ``01 PR Check`` would have turned this gate green and shipped a release
+#: whose responsive layout gate was still failing — the browser-measured evidence
+#: was being collected and then ignored at the only point where it could stop a
+#: deploy.
+#:
+#: WHY A SET AND NOT A DEPENDENT CHAIN. ``workflow_run`` chaining was the obvious
+#: alternative and it does not work here: ``11 Layout`` and ``14 Accessibility``
+#: are ``pull_request``-triggered, so on a push to ``main`` there is no chain to
+#: hang off. Asking the API for every required workflow's verdict against the exact
+#: deploy SHA is the only form that answers the question actually being asked —
+#: "did everything that gates a release pass for THIS commit".
+#:
+#: Each name is evaluated with the same :func:`decide` logic, so the rerun-race
+#: handling, the ambiguity rule and the fail-closed cases documented above apply
+#: to all five identically.
+#:
+#: ``GATE_WORKFLOW_NAME`` still works and still means one workflow: setting it
+#: narrows the gate to that single name, which is what other callers of this script
+#: and its unit tests rely on.
+#: ─────────────────────────────────────────────────────────────────────────────
+DEFAULT_REQUIRED_WORKFLOWS = (
+    "01 PR Check",       # backend + frontend unit lanes, Docker, provisioning
+    "02 Build",          # the image the backend release is cut from
+    "05 Security",       # Bandit, Trivy, pip-audit / npm audit, secret sweep
+    "11 Layout",         # browser-measured responsive sweep, 9 widths
+    "14 Accessibility",  # browser-measured axe sweep, 15 shell routes + landing
+)
+
+
+def required_workflows() -> list:
+    """The workflow names this gate insists on, in report order.
+
+    ``GATE_WORKFLOW_NAMES`` takes a comma-separated list and is how a caller widens
+    or narrows the set. ``GATE_WORKFLOW_NAME`` (singular) pins it to exactly one and
+    wins, because that is the existing contract for callers that gate a single
+    workflow.
+
+    Blank entries are dropped rather than treated as a workflow named "", which
+    would otherwise make a trailing comma refuse every deploy.
+    """
+    if os.environ.get("GATE_WORKFLOW_NAME"):
+        return [os.environ["GATE_WORKFLOW_NAME"]]
+    raw = os.environ.get("GATE_WORKFLOW_NAMES")
+    if raw is None:
+        return list(DEFAULT_REQUIRED_WORKFLOWS)
+    names = [part.strip() for part in raw.split(",")]
+    return [name for name in names if name]
 WAIT_SECONDS = int(os.environ.get("TEST_GATE_WAIT_SECONDS", "5400"))
 #: How long to wait before trusting a verdict. Covers the window in which a human clicks
 #: "Re-run failed jobs" after seeing a red check.
@@ -184,11 +239,56 @@ def main() -> int:
         print("required. Refusing rather than assuming the tests passed.")
         return 1
 
-    print("TEST GATE: %s must have passed for %s" % (WORKFLOW_NAME, sha[:8]))
+    workflows = required_workflows()
+    print("TEST GATE: %d workflow(s) must have passed for %s" % (len(workflows), sha[:8]))
+    for name in workflows:
+        print("  required: %s" % name)
+
+    # ONE SHARED DEADLINE across all of them, not one each. The workflows run
+    # concurrently, so the wall-clock budget is the time until the slowest finishes,
+    # not the sum of five independent waits. Five sequential 90-minute budgets would
+    # be a 7.5-hour deploy job.
     deadline = time.time() + WAIT_SECONDS
 
+    results = {}
+    for name in workflows:
+        code = _gate_one(name, repo, sha, token, allow_untested, deadline)
+        results[name] = code
+        # Keep going after a refusal rather than returning immediately: a release
+        # engineer needs to know everything that is red, not just the first one. The
+        # exit code below still refuses.
+    print("")
+    print("TEST GATE SUMMARY for %s" % sha[:8])
+    for name in workflows:
+        print("  %-20s %s" % (name, "PASS" if results[name] == 0 else "REFUSE"))
+
+    failed = [name for name in workflows if results[name] != 0]
+    if failed:
+        print("")
+        print("  REFUSING THE DEPLOY: %d of %d required workflow(s) did not pass: %s"
+              % (len(failed), len(workflows), ", ".join(failed)))
+        return 1
+    print("")
+    print("  All %d required workflows passed for this commit." % len(workflows))
+    return 0
+
+
+def _gate_one(workflow_name, repo, sha, token, allow_untested, deadline) -> int:
+    """Evaluate ONE required workflow against the exact deploy SHA.
+
+    Factored out of :func:`main` unchanged in behaviour — this is the body the gate
+    has always run, now called once per required workflow. Returns 0 to allow and 1
+    to refuse.
+    """
+    print("")
+    print("TEST GATE: %s must have passed for %s" % (workflow_name, sha[:8]))
+
     def look():
-        return decide(_runs_for(repo, sha, token))
+        # POSITIONAL, not `workflow_name=`. The unit tests substitute `_runs_for` with a
+        # stub that takes `*_`, which accepts any number of positional arguments and no
+        # keywords — so a keyword call here would raise `TypeError` inside the gate and
+        # turn every one of those tests into an error rather than a verdict.
+        return decide(_runs_for(repo, sha, token, workflow_name))
 
     while True:
         try:
