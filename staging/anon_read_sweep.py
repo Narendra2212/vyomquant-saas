@@ -163,6 +163,44 @@ CHECK_OVERRIDES = {
     # Listed alongside the parent rather than waiting for it to surface, since fixing only
     # the parent would move the same failure one table along.
     "tradingview_alerts": {"outcome": "queued"},
+    # F5/089, the copy-trading tables. `copy_follows` is the parent of `copy_signal_log` and
+    # `copy_profit_statements`, so an unseedable parent reported all three as UNPROVEN -- the
+    # children only failed through the foreign-key walk. All four tables from the migration
+    # are entered together rather than discovered one failing run at a time.
+    #
+    # copy_follows carries five CHECKs and two of them are COUPLED:
+    #   chk_cf_pricing    pricing_model IN ('subscription','profit_share')
+    #   chk_cf_share      'profit_share' needs 0 < pct <= 50; 'subscription' needs pct NULL
+    #   chk_cf_multiplier 0 < multiplier <= 5
+    #   chk_cf_status     status IN ('active','paused','stopped')
+    #   chk_cf_not_self   follower_id <> leader_user_id
+    # 'subscription' with a NULL share is the simpler side of the coupling -- it needs one
+    # fewer value to be right and cannot drift out of the 0-50 band. `leader_user_id` is set
+    # explicitly because it is NOT in OWNER_COLUMNS: the probe identity goes into
+    # `follower_id`, and leaving the leader to be synthesised risks the two matching and
+    # tripping chk_cf_not_self. A leader who is not the follower is the domain fact here.
+    "copy_follows": {
+        "pricing_model": "subscription",
+        "profit_share_pct": None,
+        "status": "active",
+        "multiplier": 1,
+        "leader_user_id": "00000000-0000-0000-0000-000000000001",
+    },
+    # chk_csl_decision CHECK (decision IN ('BUY','SELL'))
+    # chk_csl_outcome  CHECK (outcome IN ('queued','skipped'))
+    "copy_signal_log": {"decision": "BUY", "outcome": "queued"},
+    # chk_cps_period    CHECK (period_end >= period_start)
+    # chk_cps_fee       CHECK (fee_amount >= 0 AND chargeable_profit >= 0)
+    # chk_cps_test_mode CHECK (test_mode) -- a bare column check, so it must be TRUE. That is
+    # not a seeding convenience: the table only accepts test-mode rows today, so a seeded row
+    # asserting otherwise would misrepresent what the schema permits.
+    "copy_profit_statements": {
+        "period_start": "2026-01-01", "period_end": "2026-01-31",
+        "fee_amount": 0, "chargeable_profit": 0, "test_mode": True,
+    },
+    # chk_cls_profit_share CHECK (pct IS NULL OR (pct > 0 AND pct <= 50)). NULL satisfies it
+    # outright, and is set explicitly so a synthesised number cannot land outside the band.
+    "copy_listing_settings": {"profit_share_pct": None},
     # CHECK (executed_bar_count >= 50), CHECK (total_trades >= 20) and
     # CHECK ((end_date - start_date) + 1 >= 90)
     "marketplace_backtest_evidence": {
