@@ -18,6 +18,10 @@
 import { Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 
+// BRAND-01 — this route has no Navbar and no Footer, so the header lockup below is the only
+// brand statement on it.
+import VyomQuantLogo from '../brand/VyomQuantLogo'
+
 import {
   DOCUMENTS,
   DOCUMENT_ORDER,
@@ -48,10 +52,15 @@ export default function LegalPage({ type = 'terms' }) {
 
         {/* Header */}
         <div className="mb-10">
+          {/* BRAND-01 — the real mark replaces the `VQ`-in-a-rounded-square placeholder.
+              This route renders OUTSIDE the landing shell: it has no `Navbar` and no
+              `Footer`, so this lockup was the only brand statement on the terms, privacy,
+              risk and refund pages — and it was two letters in `font-mono`.
+
+              `alt=""` because the words "VyomQuant Legal" sit immediately beside it and an
+              announced mark would read the brand name twice in a row. */}
           <div className="flex items-center gap-2 mb-2">
-            <div className="w-8 h-8 rounded-lg bg-brand flex items-center justify-center shadow-[0_0_15px_rgba(0,212,255,0.2)]">
-              <span className="text-content-inverse font-bold text-xs font-mono">VQ</span>
-            </div>
+            <VyomQuantLogo height={32} alt="" />
             <span className="text-sm font-mono text-content-secondary">VyomQuant Legal</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-content-primary mt-4 mb-2">

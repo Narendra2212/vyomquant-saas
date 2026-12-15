@@ -48,11 +48,28 @@ outside it.
 | `vyomquant-logo.webp` | 384×271 | `brand/VyomQuantLogo` | **What the app serves.** 45 KB. |
 | `vyomquant-logo.png` | 384×271 | `brand/VyomQuantLogo` | Fallback for the same, 103 KB. See below. |
 | `vyomquant-icon.png` | 512×512 | `index.html` JSON-LD `Organization.logo` | Square, transparent. |
-| `favicon.ico` | 48/32/16 | `index.html` | Legacy `/favicon.ico` requests ask for this path whatever the `<link>` tags say. |
+| `favicon.ico` | 48/32/16 | `index.html` | What the `<link rel="icon">` tag declares. |
+| `../../favicon.ico` (root alias) | 48/32/16 | nothing declares it | **Byte-identical copy at `public/favicon.ico`.** See below. |
 | `favicon-32x32.png` | 32×32 | `index.html` | |
 | `favicon-16x16.png` | 16×16 | `index.html` | |
 | `apple-touch-icon.png` | 180×180 | `index.html` | The one plated variant — iOS composites onto its own mask and ignores alpha. |
 | `vyomquant-og-image.png` | 1200×630 | `index.html` `og:image` / `twitter:image` | The share card. |
+
+### Why there are two `favicon.ico` files
+
+`/assets/branding/favicon.ico` is what `index.html` declares. `/favicon.ico` is what
+browsers, crawlers and link unfurlers request at the **root by convention**, whatever the
+`<link>` tags say — a bare `GET /favicon.ico` is still issued by Chrome for a tab that has
+not finished parsing `<head>`, by feed readers, and by anything that wants an icon for a
+bare origin.
+
+This document previously claimed that compatibility while nothing served it. The frontend
+is static files on S3 behind CloudFront with no origin server, so there is no rewrite to
+lean on: when the key is absent, S3 under OAC answers **403** — not even a 404.
+
+Both files are written by `scripts/gen-branding.py` in one pass from the same in-memory
+image, so they cannot drift, and `--check` verifies both. Two icon files that must stay
+identical and are copied by hand are two icon files that will eventually differ.
 
 ### Not deployed — `brand-source/` (2.93 MB over 4 files)
 
