@@ -141,6 +141,74 @@ currently has for edge compute.
 Option B remains the right answer if the S3 behaviour ever needs to present genuine origin
 failures differently from missing keys.
 
+## Option C — S3 error document
+
+Rejected on inspection. An S3 **website** endpoint supports an error document with a 404
+status, but website endpoints cannot be used with Origin Access Control: they require a
+public bucket and serve over HTTP only. This distribution uses the **REST** endpoint
+(`vyomquant-frontend.s3.ap-southeast-1.amazonaws.com`) with OAC `E2GHLQKNHIZPNX`, which is
+why a missing key returns `403 AccessDenied` rather than 404 in the first place.
+
+Switching would mean making the bucket public to win a status code. Not a trade worth making,
+and it would also invalidate the OAC-based reasoning the rest of this document rests on.
+
+## Implemented: Option A, built to fail safe
+
+`infra/cloudfront/spa-404-status.js`, a **viewer-response** function on the same behaviour.
+
+```
+viewer-request  (spa-rewrite)     unknown navigation -> uri = /404.html
+                                  and request.headers['x-vq-notfound'] = '1'
+origin          (S3)              /404.html exists -> 200
+viewer-response (spa-404-status)  mark present AND status 200 -> statusCode = 404
+```
+
+### The one thing that could not be settled before deploying
+
+Whether a request header set in viewer-request reaches the viewer-response event is not
+documented precisely enough to bet a release on, and `test-function` cannot answer it: it
+replays an event the caller invents, so it proves the function's logic and nothing about what
+CloudFront actually populates.
+
+**So the function was built to make that uncertainty harmless.** If the mark does not arrive,
+every branch is skipped and the response is returned untouched — HTTP 200 with the branded
+page, which is exactly what production already served. The worst outcome of publishing is *no
+change*, never a regression. That is what makes production the right place to prove it, rather
+than a scratch distribution nobody will maintain.
+
+It also emits three diagnostic headers — `x-vq-saw-uri`, `x-vq-saw-mark`,
+`x-vq-origin-status` — so a single `curl -I` after publication says whether the mechanism
+works and, if not, exactly which half failed.
+
+### Why the mark, and not the URI
+
+By the time viewer-response runs, `request.uri` reads `/404.html` for a rewritten unknown
+route **and** for a direct request to the error page. Keying on the URI would therefore make
+`/404.html` itself return 404, which the brief requires it not to. The mark is the only
+discriminator that separates the two.
+
+### Guards
+
+- **Only a 200 is ever promoted.** A 301 is left alone, so the canonical redirects keep
+  working; a 503 is left alone, so an origin outage is not presented as a missing page.
+- **Strict equality on the mark** (`=== '1'`), so a stray or spoofed header cannot turn a
+  working page into a 404.
+- **Tolerates a malformed event** — no request object, or no headers — by returning the
+  response unchanged.
+- **API isolation is structural**: associated with `DefaultCacheBehavior` only, exactly like
+  `spa-rewrite`. Every ALB behaviour reports `FunctionAssociations` Quantity 0.
+
+### Cache behaviour
+
+Both functions run on every viewer request, cache hit or miss, so the mark is evaluated
+per-request while the body is served from cache. `/nonexistent-a`, `/nonexistent-b` and
+`/404.html` share one cached object — the rewrite happens before the cache key is computed —
+and the status is decided per request. A direct `/404.html` therefore still gets 200 even
+when the cached body was last populated by a 404'd request.
+
+The mark is a request header and `CachePolicyId` is `None`, so it does not enter the cache key
+unless someone adds it to the legacy `ForwardedValues` whitelist.
+
 ## What must not happen in the meantime
 
 - Do not describe the current behaviour as a 404. It is a 200 serving a branded document.

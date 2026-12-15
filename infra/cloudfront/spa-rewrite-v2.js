@@ -66,6 +66,8 @@ var SHELL_PREFIXES = [
 
 // Branded 404 from the app's own NotFound route, via prerender.mjs. See branch 9.
 var NOT_FOUND_DOCUMENT = '/404.html';
+// Read by spa-404-status (viewer-response) to promote the 200 to a real 404. Inert alone.
+var MARK_HEADER = 'x-vq-notfound';
 
 var CANONICAL_HOST = 'www.vyomquant.in';
 var APEX_HOST = 'vyomquant.in';
@@ -195,10 +197,14 @@ function handler(event) {
     return request;
   }
 
-  // 9. Unknown NAVIGATION -> branded 404. SOFT 404: THE STATUS STAYS 200, because a real one
-  //    needs distribution-wide CustomErrorResponses that would rewrite the ALB's 403s.
-  //    ASSETS CANNOT REACH HERE: branch 3 already returned for any dotted URI, so a missing
-  //    .js is left alone rather than handed HTML it cannot parse.
+  // 9. Unknown NAVIGATION -> branded 404, MARKED so spa-404-status (viewer-response) can
+  //    promote the 200 to a real 404. The mark is the only discriminator available: by the
+  //    time that function runs, request.uri reads /404.html for a rewritten unknown route AND
+  //    for a direct request to the error page, so keying on the URI would 404 the error page
+  //    itself. Without the viewer-response function this stays a SOFT 404 at status 200 - the
+  //    mark is inert on its own. ASSETS CANNOT REACH HERE: branch 3 already returned for any
+  //    dotted URI, so a missing .js is left alone rather than handed HTML it cannot parse.
+  request.headers[MARK_HEADER] = { value: '1' };
   request.uri = NOT_FOUND_DOCUMENT;
   return request;
 }
