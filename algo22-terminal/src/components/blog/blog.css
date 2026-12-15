@@ -1,0 +1,434 @@
+/*
+ * src/components/blog/blog.css — the editorial layer.
+ *
+ * SCOPED TO `.vq-blog`, DELIBERATELY. Nothing here leaks into the trading application: every
+ * selector is a descendant of the wrapper, and the file is imported only by the lazily
+ * loaded blog pages, so the dashboard never downloads it.
+ *
+ * COLOUR COMES ENTIRELY FROM EXISTING TOKENS. No hex values are written here. The editorial
+ * section is LIGHT-FIRST by setting `data-theme="light"` on the wrapper, which re-resolves
+ * the product's own `[data-theme="light"]` block -- so the restrained `#0369A1` brand
+ * replaces the terminal's glowing cyan by construction rather than by a rule. A reader who
+ * prefers dark gets it through the product's existing ThemeToggle, because every rule below
+ * reads the same semantic token names in either theme.
+ *
+ * THE TYPE SCALE IS AN EXTENSION, NOT A FORK. The product scale is a terminal scale --
+ * `--text-body` is 13px and the largest heading token is 24px, neither of which can set
+ * long-form prose. These `--blog-*` custom properties live alongside it; no product
+ * component is touched. See docs/blog/blog-design-system.md §4.
+ */
+
+.vq-blog {
+  /* Type. 1.25 major third from a 19px base; see the design system for the derivation. */
+  --blog-display: 2.75rem;
+  --blog-h1: 2.5rem;
+  --blog-h2: 1.75rem;
+  --blog-h3: 1.3125rem;
+  --blog-lead: 1.3125rem;
+  --blog-body: 1.1875rem;   /* 19px -- the floor, never scaled down */
+  --blog-small: 1rem;
+  --blog-meta: 0.875rem;
+
+  --blog-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+
+  /* Layout. `ch` so the measure tracks the font rather than a pixel guess. */
+  --blog-measure: 68ch;
+  --blog-max: 1200px;
+  --blog-toc: 220px;
+  --blog-nav-h: 56px;
+
+  background: var(--color-surface-canvas);
+  color: var(--color-content-primary);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+}
+
+/* ---------- containers ---------- */
+
+.vq-blog__wrap { max-width: var(--blog-max); margin: 0 auto; padding: 0 1.25rem; }
+.vq-blog__measure { max-width: var(--blog-measure); }
+
+/* ---------- skip link ---------- */
+
+.vq-blog__skip {
+  position: absolute; left: -9999px; top: 0; z-index: 100;
+  background: var(--color-surface-panel); color: var(--color-brand);
+  padding: .75rem 1rem; border: 2px solid var(--color-brand); border-radius: 4px;
+}
+.vq-blog__skip:focus { left: 1rem; top: 1rem; }
+
+/* ---------- navigation ---------- */
+
+.vq-blog__nav {
+  height: var(--blog-nav-h);            /* fixed, so nothing shifts on load */
+  border-bottom: 1px solid var(--color-line-default);
+  background: var(--color-surface-panel);
+  display: flex; align-items: center;
+}
+.vq-blog__nav-inner {
+  max-width: var(--blog-max); margin: 0 auto; padding: 0 1.25rem;
+  width: 100%; display: flex; align-items: center; gap: 1.5rem;
+}
+.vq-blog__brand {
+  font-family: var(--blog-serif); font-size: 1.125rem; font-weight: 600;
+  color: var(--color-content-primary); text-decoration: none; white-space: nowrap;
+}
+.vq-blog__brand span { color: var(--color-content-secondary); font-weight: 400; }
+.vq-blog__nav-links { display: flex; gap: 1.25rem; margin-left: auto; align-items: center; }
+.vq-blog__nav-link {
+  font-size: var(--blog-meta); color: var(--color-content-secondary);
+  text-decoration: none; padding: .25rem 0;
+  border-bottom: 2px solid transparent;
+}
+.vq-blog__nav-link:hover { color: var(--color-content-primary); }
+.vq-blog__nav-link[aria-current='page'] {
+  color: var(--color-content-primary); border-bottom-color: var(--color-brand);
+}
+.vq-blog__nav-cta {
+  font-size: var(--blog-meta); color: var(--color-brand);
+  text-decoration: none; border: 1px solid var(--color-line-strong);
+  padding: .375rem .75rem; border-radius: 3px;
+}
+.vq-blog__nav-cta:hover { border-color: var(--color-brand); }
+.vq-blog__burger {
+  display: none; margin-left: auto; background: none;
+  border: 1px solid var(--color-line-default); border-radius: 3px;
+  color: var(--color-content-primary); padding: .375rem .625rem; font-size: var(--blog-meta);
+}
+.vq-blog__drawer {
+  border-bottom: 1px solid var(--color-line-default);
+  background: var(--color-surface-panel); padding: .5rem 1.25rem 1rem;
+}
+.vq-blog__drawer a {
+  display: block; padding: .625rem 0; font-size: var(--blog-small);
+  color: var(--color-content-secondary); text-decoration: none;
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+.vq-blog__drawer a:hover { color: var(--color-content-primary); }
+
+/* ---------- hero: the featured article's abstract IS the hero ---------- */
+
+.vq-blog__hero { padding: 3.5rem 0 2.5rem; border-bottom: 1px solid var(--color-line-default); }
+.vq-blog__kicker {
+  font-size: var(--blog-meta); color: var(--color-content-secondary);
+  max-width: 54ch; margin: 0 0 2rem;
+}
+.vq-blog__featured { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 2.5rem; }
+.vq-blog__featured-title {
+  font-family: var(--blog-serif); font-size: var(--blog-display);
+  line-height: 1.1; font-weight: 600; margin: 0 0 1.25rem;
+  color: var(--color-content-primary); letter-spacing: -0.01em;
+}
+.vq-blog__featured-title a { color: inherit; text-decoration: none; }
+.vq-blog__featured-title a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The one bold element. Boxed because it IS an abstract, not for decoration. */
+.vq-blog__abstract {
+  background: var(--color-surface-panel);
+  border-left: 3px solid var(--color-brand);
+  border-top: 1px solid var(--color-line-subtle);
+  border-right: 1px solid var(--color-line-subtle);
+  border-bottom: 1px solid var(--color-line-subtle);
+  padding: 1.25rem 1.5rem;
+  font-family: var(--blog-serif);
+  font-size: var(--blog-lead); line-height: 1.6;
+  color: var(--color-content-primary);
+}
+.vq-blog__dl { margin: 0; font-size: var(--blog-meta); }
+.vq-blog__dl dt {
+  color: var(--color-content-muted); margin-top: .875rem;
+}
+.vq-blog__dl dd { margin: .125rem 0 0; color: var(--color-content-primary); }
+
+/* ---------- sections ---------- */
+
+.vq-blog__section { padding: 2rem 0; border-bottom: 1px solid var(--color-line-subtle); }
+.vq-blog__section-head {
+  display: flex; align-items: baseline; gap: 1rem; margin: 0 0 1.5rem;
+}
+.vq-blog__section-head h2 {
+  font-family: var(--blog-serif); font-size: var(--blog-h2); font-weight: 600;
+  margin: 0; color: var(--color-content-primary);
+}
+.vq-blog__section-head p { margin: 0; font-size: var(--blog-meta); color: var(--color-content-muted); }
+
+/* ---------- article list: asymmetric, first item spans ---------- */
+
+.vq-blog__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; }
+.vq-blog__list > li { list-style: none; }
+.vq-blog__list > li:first-child { grid-column: 1 / -1; }
+.vq-blog__list--flat > li:first-child { grid-column: auto; }
+.vq-blog__list { margin: 0; padding: 0; }
+
+.vq-blog__card {
+  border-top: 1px solid var(--color-line-default);
+  padding-top: 1rem; display: flex; flex-direction: column; gap: .5rem;
+}
+.vq-blog__card--lead { border-top-width: 2px; }
+.vq-blog__card h3 {
+  font-family: var(--blog-serif); font-weight: 600; margin: 0;
+  font-size: var(--blog-h3); line-height: 1.3;
+}
+.vq-blog__card--lead h3 { font-size: var(--blog-h2); }
+.vq-blog__card h3 a { color: var(--color-content-primary); text-decoration: none; }
+.vq-blog__card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.vq-blog__card p {
+  margin: 0; font-size: var(--blog-small); line-height: 1.55;
+  color: var(--color-content-secondary);
+}
+/* Metadata: category then reading time, separated by space and colour. No middle dots. */
+.vq-blog__card-meta { font-size: var(--blog-meta); display: flex; gap: .75rem; }
+.vq-blog__cat { color: var(--color-brand); text-decoration: none; display: inline-flex; align-items: center; min-height: 24px; }
+.vq-blog__cat:hover { text-decoration: underline; }
+.vq-blog__time { color: var(--color-content-muted); display: inline-flex; align-items: center; min-height: 24px; }
+
+/* ---------- categories ---------- */
+
+.vq-blog__cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin: 0; padding: 0; }
+.vq-blog__cats > li { list-style: none; border-top: 1px solid var(--color-line-default); padding-top: .875rem; }
+.vq-blog__cats h3 { margin: 0 0 .375rem; font-size: var(--blog-small); font-weight: 600; }
+.vq-blog__cats h3 a { color: var(--color-content-primary); text-decoration: none; display: inline-flex; min-height: 24px; align-items: center; }
+.vq-blog__cats h3 a:hover { color: var(--color-brand); }
+.vq-blog__cats p { margin: 0; font-size: var(--blog-meta); color: var(--color-content-secondary); line-height: 1.5; }
+.vq-blog__count { color: var(--color-content-muted); font-size: var(--blog-meta); }
+
+/* ---------- search ---------- */
+
+.vq-blog__search { display: flex; gap: .625rem; align-items: center; flex-wrap: wrap; }
+.vq-blog__search input {
+  flex: 1 1 18rem; min-width: 0;
+  font-family: var(--font-sans); font-size: var(--blog-small);
+  padding: .625rem .75rem;
+  background: var(--color-surface-panel);
+  border: 1px solid var(--color-line-default); border-radius: 3px;
+  color: var(--color-content-primary);
+}
+.vq-blog__search input::placeholder { color: var(--color-content-muted); }
+.vq-blog__btn {
+  font-size: var(--blog-meta); padding: .5rem .875rem;
+  background: var(--color-surface-panel); color: var(--color-content-primary);
+  border: 1px solid var(--color-line-default); border-radius: 3px; cursor: pointer;
+}
+.vq-blog__btn:hover { border-color: var(--color-brand); }
+.vq-blog__btn[aria-pressed='true'] {
+  border-color: var(--color-brand); color: var(--color-brand);
+  background: var(--color-brand-wash);
+}
+.vq-blog__filters { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .875rem; }
+.vq-blog__status { font-size: var(--blog-meta); color: var(--color-content-muted); margin: .875rem 0 0; }\n.vq-blog__section:has(> .vq-blog__product) { padding-top: 1rem; }
+.vq-blog__empty {
+  border: 1px dashed var(--color-line-strong); border-radius: 4px;
+  padding: 1.5rem; margin-top: 1.25rem;
+}
+.vq-blog__empty h3 { margin: 0 0 .5rem; font-family: var(--blog-serif); font-size: var(--blog-h3); }
+.vq-blog__empty p { margin: 0; font-size: var(--blog-small); color: var(--color-content-secondary); }
+
+/* ---------- product note ---------- */
+
+.vq-blog__product {
+  background: var(--color-surface-panel);
+  border: 1px solid var(--color-line-default); border-radius: 4px;
+  padding: 1.75rem; display: grid; gap: 1rem;
+}
+.vq-blog__product h2 { font-family: var(--blog-serif); font-size: var(--blog-h3); margin: 0; }
+.vq-blog__product p { margin: 0; font-size: var(--blog-small); color: var(--color-content-secondary); max-width: 60ch; }
+
+/* ---------- footer ---------- */
+
+/*
+ * padding-bottom clears the application-wide consent banner, which is position:fixed at the
+ * bottom of the viewport. Without it the last rows of the footer sit permanently underneath
+ * the banner for any visitor who has not yet answered it -- visible as overlapping content in
+ * the 1440x900 screenshot before this was added.
+ */
+.vq-blog__footer {
+  border-top: 1px solid var(--color-line-default);
+  background: var(--color-surface-panel); padding: 2.5rem 0 7rem; margin-top: 1rem;
+}
+.vq-blog__footer-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.75rem; }
+.vq-blog__footer h2 { font-size: var(--blog-meta); color: var(--color-content-muted); margin: 0 0 .625rem; font-weight: 500; }
+.vq-blog__footer ul { margin: 0; padding: 0; list-style: none; }
+.vq-blog__footer li { margin-bottom: .125rem; }
+/*
+ * 24px minimum target height (WCAG 2.5.8 Target Size Minimum, AA). A 14px link in a vertical
+ * list is ~18px tall, which fails; the inline-in-a-sentence exception does NOT cover a list
+ * of navigation links. Padding rather than font-size, so the type scale is unaffected.
+ */
+.vq-blog__footer a {
+  font-size: var(--blog-meta); color: var(--color-content-secondary); text-decoration: none;
+  display: inline-flex; align-items: center; min-height: 24px;
+}
+.vq-blog__footer a:hover { color: var(--color-brand); }
+.vq-blog__colophon {
+  margin-top: 1.75rem; padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line-subtle);
+  font-size: var(--blog-meta); color: var(--color-content-muted);
+}
+
+/* ---------- breadcrumbs ---------- */
+
+.vq-blog__crumbs { font-size: var(--blog-meta); padding: 1.25rem 0 0; }
+.vq-blog__crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.vq-blog__crumbs a { color: var(--color-content-secondary); text-decoration: none; }
+.vq-blog__crumbs a:hover { color: var(--color-brand); }
+.vq-blog__crumbs [aria-current='page'] { color: var(--color-content-muted); }
+
+/* ---------- reading progress ---------- */
+
+.vq-blog__progress {
+  position: fixed; top: 0; left: 0; height: 2px; z-index: 50;
+  background: var(--color-brand); width: 0;
+}
+
+/* ---------- article ---------- */
+
+.vq-blog__article { padding: 1.5rem 0 3rem; }
+.vq-blog__article-head { padding: 1.5rem 0 2rem; }
+.vq-blog__article-head h1 {
+  font-family: var(--blog-serif); font-size: var(--blog-h1); line-height: 1.15;
+  font-weight: 600; margin: .5rem 0 1rem; letter-spacing: -0.01em;
+  color: var(--color-content-primary);
+}
+.vq-blog__excerpt {
+  font-family: var(--blog-serif); font-size: var(--blog-lead); line-height: 1.6;
+  color: var(--color-content-secondary); margin: 0; max-width: 60ch;
+}
+.vq-blog__article-body { display: grid; grid-template-columns: var(--blog-toc) minmax(0, 1fr); gap: 3rem; }
+
+.vq-blog__toc { position: sticky; top: 1.5rem; align-self: start; max-height: calc(100vh - 3rem); overflow-y: auto; }
+.vq-blog__toc h2 { font-size: var(--blog-meta); color: var(--color-content-muted); margin: 0 0 .75rem; font-weight: 500; }
+.vq-blog__toc ol { list-style: none; margin: 0; padding: 0; }
+.vq-blog__toc li { margin-bottom: .5rem; }
+.vq-blog__toc li[data-depth='3'] { padding-left: .875rem; }
+.vq-blog__toc a {
+  font-size: var(--blog-meta); color: var(--color-content-secondary);
+  text-decoration: none; display: block; line-height: 1.4;
+  border-left: 2px solid transparent; padding: .25rem 0 .25rem .625rem;
+  min-height: 24px;   /* WCAG 2.5.8, same reasoning as the footer links */
+}
+.vq-blog__toc a:hover { color: var(--color-content-primary); }
+.vq-blog__toc a[aria-current='true'] { color: var(--color-brand); border-left-color: var(--color-brand); }
+.vq-blog__toc-mobile { display: none; }
+
+/* ---------- prose ---------- */
+
+.vq-blog__prose {
+  font-family: var(--blog-serif);
+  font-size: var(--blog-body);
+  line-height: 1.7;
+  color: var(--color-content-primary);
+  max-width: var(--blog-measure);
+}
+.vq-blog__prose > * { margin: 0 0 1.5em; }
+.vq-blog__prose h2 {
+  font-size: var(--blog-h2); line-height: 1.25; font-weight: 600;
+  margin: 2.25em 0 .6em; scroll-margin-top: 1.5rem;
+}
+.vq-blog__prose h3 {
+  font-size: var(--blog-h3); line-height: 1.35; font-weight: 600;
+  margin: 1.75em 0 .5em; scroll-margin-top: 1.5rem;
+}
+.vq-blog__prose a { color: var(--color-brand); text-underline-offset: 2px; }
+.vq-blog__prose ul, .vq-blog__prose ol { padding-left: 1.5em; }
+.vq-blog__prose li { margin-bottom: .5em; }
+.vq-blog__prose blockquote {
+  border-left: 3px solid var(--color-line-strong);
+  padding-left: 1.25rem; margin-left: 0; color: var(--color-content-secondary);
+}
+.vq-blog__prose strong { font-weight: 600; }
+.vq-blog__prose :not(pre) > code {
+  font-family: var(--font-mono); font-size: .875em;
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-line-subtle); border-radius: 3px;
+  padding: .1em .35em;
+}
+.vq-blog__prose figure { margin: 2em 0; }
+.vq-blog__prose figure img { max-width: 100%; height: auto; display: block; }
+.vq-blog__prose figcaption {
+  font-family: var(--font-sans); font-size: var(--blog-meta);
+  color: var(--color-content-muted); margin-top: .625rem;
+}
+
+/* Code: scrolls inside its own container so prose never does. */
+.vq-blog__code {
+  background: var(--color-surface-inset);
+  border: 1px solid var(--color-line-default); border-radius: 4px;
+  overflow-x: auto; padding: 1rem 1.125rem;
+  font-family: var(--font-mono); font-size: var(--blog-small); line-height: 1.65;
+}
+.vq-blog__code:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.vq-blog__code pre { margin: 0; }
+.vq-blog__code code { font-family: inherit; }
+
+/* Tables: same treatment, same reason. */
+.vq-blog__table-wrap { overflow-x: auto; border: 1px solid var(--color-line-default); border-radius: 4px; }
+.vq-blog__table-wrap:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.vq-blog__prose table { border-collapse: collapse; width: 100%; font-family: var(--font-sans); font-size: var(--blog-small); margin: 0; }
+.vq-blog__prose caption { text-align: left; font-size: var(--blog-meta); color: var(--color-content-muted); padding: .625rem .875rem; }
+.vq-blog__prose th, .vq-blog__prose td {
+  text-align: left; padding: .625rem .875rem;
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+.vq-blog__prose th { font-weight: 600; color: var(--color-content-primary); background: var(--color-surface-raised); }
+
+/* Callouts. Yellow means "this can lose you money" and is spent on nothing else. */
+.vq-blog__callout { border-radius: 4px; padding: 1rem 1.25rem; font-size: var(--blog-small); line-height: 1.6; }
+.vq-blog__callout > :last-child { margin-bottom: 0; }
+.vq-blog__callout--note { background: var(--color-brand-wash); border: 1px solid var(--color-brand); }
+.vq-blog__callout--risk { background: var(--color-status-warning-wash); border: 1px solid var(--color-status-warning); }
+.vq-blog__callout-label { font-family: var(--font-sans); font-size: var(--blog-meta); font-weight: 600; display: block; margin-bottom: .375rem; }
+
+/* Formulas scroll rather than overflow the page. */
+.vq-blog__prose .katex-display { overflow-x: auto; overflow-y: hidden; padding: .25rem 0; }
+
+/* ---------- focus, for everything ---------- */
+
+.vq-blog a:focus-visible,
+.vq-blog button:focus-visible,
+.vq-blog input:focus-visible {
+  outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 2px;
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1023px) {
+  .vq-blog__article-body { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .vq-blog__toc { display: none; }
+  .vq-blog__toc-mobile {
+    display: block; border: 1px solid var(--color-line-default);
+    border-radius: 4px; padding: .875rem 1rem; margin-bottom: 1.5rem;
+  }
+  .vq-blog__toc-mobile summary { font-size: var(--blog-meta); cursor: pointer; color: var(--color-content-secondary); }
+  .vq-blog__toc-mobile ol { list-style: none; margin: .875rem 0 0; padding: 0; }
+  .vq-blog__toc-mobile li { margin-bottom: .5rem; }
+  .vq-blog__toc-mobile li[data-depth='3'] { padding-left: .875rem; }
+  /* 24px floor here too -- this is the contents panel a phone reader actually uses. */
+  .vq-blog__toc-mobile a {
+    font-size: var(--blog-meta); color: var(--color-content-secondary); text-decoration: none;
+    display: flex; align-items: center; min-height: 24px; padding: .125rem 0;
+  }
+  .vq-blog__toc-mobile summary { min-height: 24px; display: flex; align-items: center; }
+  .vq-blog__featured { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .vq-blog__cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vq-blog__footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767px) {
+  .vq-blog { --blog-display: 2rem; --blog-h1: 1.75rem; --blog-h2: 1.375rem; --blog-h3: 1.1875rem; --blog-lead: 1.125rem; }
+  /* --blog-body is NOT reduced. Mobile reading is the priority, not a scaled-down desktop. */
+  .vq-blog__nav-links { display: none; }
+  .vq-blog__burger { display: inline-block; }
+  .vq-blog__list, .vq-blog__cats { grid-template-columns: minmax(0, 1fr); }
+  .vq-blog__list > li:first-child { grid-column: auto; }
+  .vq-blog__hero { padding: 2rem 0 1.5rem; }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .vq-blog *, .vq-blog *::before, .vq-blog *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

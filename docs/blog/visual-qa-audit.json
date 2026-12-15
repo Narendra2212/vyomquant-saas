@@ -1,0 +1,293 @@
+{
+  "rows": [
+    {
+      "page": "home",
+      "viewport": "360x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "360x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "360x800",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 31.837331136225846,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "360x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "390x844",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "390x844",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "390x844",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 34.82208093024702,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "390x844",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "430x932",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "430x932",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "430x932",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 38.801747322275254,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "430x932",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "768x1024",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "768x1024",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "768x1024",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 67.99788580222923,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "768x1024",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "1024x768",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "1024x768",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "1024x768",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 67.99788580222923,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "1024x768",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 67.99788580222923,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "1280x800",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "1440x900",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "1440x900",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "1440x900",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 67.99788580222923,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "1440x900",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "home",
+      "viewport": "1920x1080",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-empty",
+      "viewport": "1920x1080",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "article",
+      "viewport": "1920x1080",
+      "overflow": 0,
+      "bodyPx": 19,
+      "measureCh": 67.99788580222923,
+      "smallTargets": [],
+      "h1s": 1
+    },
+    {
+      "page": "category-unknown",
+      "viewport": "1920x1080",
+      "overflow": 0,
+      "bodyPx": null,
+      "measureCh": null,
+      "smallTargets": [],
+      "h1s": 1
+    }
+  ],
+  "problems": []
+}
