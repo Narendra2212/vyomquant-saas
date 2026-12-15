@@ -753,6 +753,14 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         handler="backend_app.routers.risk:delete_strategy_limit",
         body=None,
     ),
+    MutatingRoute(
+        key="risk.update_portfolio_limits",
+        method="PUT",
+        path="/api/risk/portfolio-limits",
+        handler="backend_app.routers.risk:update_portfolio_limits",
+        # F2: `max_asset_concentration_pct` is `gt=0, le=100`.
+        body={"max_asset_concentration_pct": 500},
+    ),
     # ══════════════════ signal_trace.py (prefix /api/signal-trace) ══════════════════
     # AUD-01: `create_signal`/`update_risk_decision`/`update_order`/`update_execution`
     # were deleted as routes - any authenticated trader could call them to write

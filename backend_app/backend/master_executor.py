@@ -1493,6 +1493,11 @@ class BotRunner:
                     # feeds the signal-trace audit record below.
                     live_state = {"Close": price, "ML_Prediction": 1.0}
 
+                # F2: this bot's latest price, for the portfolio check other bots run.
+                from backend_app.backend.portfolio_risk import publish_mark
+
+                asyncio.create_task(publish_mark(self.symbol, float(price)))
+
                 # ── Fetch live USDT balance for position sizing ───────────
                 # Cache this every N seconds instead of every tick in production
                 if self.paper_trading:
@@ -1773,7 +1778,33 @@ class BotRunner:
                 # showed post-trade exposure and a refused one pre-trade, so "approved at
                 # $4,993" sat beside "refused at $4,990" under a $5,000 cap.
                 checked_exposure = float(self.recovered_exposure_coins) * price  # Decimal * float is a TypeError
-                verdict, reason = await self.risk_manager.validate_trade_request(
+                # F2: the user's PORTFOLIO limits first - total exposure, daily loss and
+                # single-asset concentration across every running bot in this environment.
+                # Reduce-only orders always pass; see backend/portfolio_risk.py.
+                from backend_app.backend.portfolio_risk import check_order as check_portfolio_order
+
+                portfolio = await check_portfolio_order(
+                    self.user_id,
+                    paper=bool(self.paper_trading),
+                    symbol=self.symbol,
+                    quantity=float(order_payload["qty"]),
+                    price=float(price),
+                    # A SPOT sell can only shrink a position (spot has no short), so it is
+                    # never what these limits stop. Not every sell (ME-3): on a derivatives
+                    # market a sell can open a short.
+                    reduce_only=bool(is_reduce)
+                    or (
+                        str(order_payload.get("side", "")).lower() == "sell"
+                        and str((self.blueprint or {}).get("market_type") or "spot").lower() == "spot"
+                    ),
+                )
+                if not portfolio.allowed:
+                    verdict, reason = (
+                        RiskVerdict.REJECT_PORTFOLIO_LIMIT,
+                        f"{portfolio.code}: {portfolio.message}",
+                    )
+                else:
+                    verdict, reason = await self.risk_manager.validate_trade_request(
                     TradeRequest(
                         user_id=self.user_id,
                         user_tier=self.blueprint.get("user_tier", "free"),
@@ -1787,7 +1818,7 @@ class BotRunner:
                         is_reduce_only=is_reduce,
                         recent_prices=recent_prices,
                     )
-                )
+                    )
 
                 # ── Signal Trace Audit Trail Logging (Non-blocking) ───────
                 decision = str(order_payload.get("side", "BUY")).upper()

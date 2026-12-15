@@ -286,6 +286,9 @@ class RiskVerdict(Enum):
     REJECT_LEVERAGE_SCALING = "REJECT_LEVERAGE_SCALING"
     REJECT_FLASH_CRASH = "REJECT_FLASH_CRASH"
     REJECT_MAX_OPEN_TRADES = "REJECT_MAX_OPEN_TRADES"
+    # F2: refused by the user's portfolio limits (backend/portfolio_risk.py), which run
+    # before every per-strategy check above.
+    REJECT_PORTFOLIO_LIMIT = "REJECT_PORTFOLIO_LIMIT"
 
 
 class InstitutionalRiskManager:

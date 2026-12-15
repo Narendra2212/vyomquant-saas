@@ -1649,3 +1649,104 @@ async def delete_strategy_limit(
         "deleted": str(strategy_id),
         "affected": 1 if deleted else 0
     }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# F2: portfolio-level limits across every running bot (backend/portfolio_risk.py)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class PortfolioLimitsUpdateRequest(BaseModel):
+    """The whole set, every time: ``null`` clears a limit. Not a patch, so what the
+    trader sees after saving is exactly what was stored."""
+
+    max_total_exposure_usd: Optional[float] = Field(None, gt=0, le=1_000_000_000)
+    max_daily_loss_usd: Optional[float] = Field(None, gt=0, le=1_000_000_000)
+    max_asset_concentration_pct: Optional[float] = Field(None, gt=0, le=100)
+
+
+async def _portfolio_service_client():
+    res = get_service_supabase_async()
+    return await res if inspect.isawaitable(res) else res
+
+
+def _portfolio_table_missing(exc: Exception) -> bool:
+    text = str(exc)
+    return "portfolio_risk_limits" in text and ("42P01" in text or "does not exist" in text or "PGRST205" in text)
+
+
+@router.get("/portfolio-limits")
+async def get_portfolio_limits(user: dict = Depends(get_current_user)):
+    """The caller's portfolio limits. ``available: false`` until migration 087 is applied."""
+    from backend_app.backend.portfolio_risk import load_limits
+
+    uid = str(user.get("id") or user.get("sub"))
+    try:
+        limits = await load_limits(await _portfolio_service_client(), uid)
+    except Exception as exc:  # noqa: BLE001
+        if _portfolio_table_missing(exc):
+            return {"available": False, "limits": None}
+        logger.error("[F2] portfolio limits unreadable for %s: %s", uid, exc)
+        raise HTTPException(503, {"error": "PORTFOLIO_LIMITS_UNREADABLE",
+                                  "message": "Your portfolio limits could not be read. Try again."})
+    return {"available": True, "limits": limits.as_dict()}
+
+
+@router.put("/portfolio-limits")
+async def update_portfolio_limits(
+    body: PortfolioLimitsUpdateRequest, user: dict = Depends(get_current_user)
+):
+    """Save the caller's portfolio limits (service-role write; the table has no client DML)."""
+    from backend_app.backend.portfolio_risk import PortfolioLimits
+
+    if body.max_asset_concentration_pct is not None and body.max_total_exposure_usd is None:
+        raise HTTPException(422, {
+            "error": "CONCENTRATION_NEEDS_EXPOSURE",
+            "message": "A single-asset limit is a share of the total exposure limit; set that too.",
+        })
+    uid = str(user.get("id") or user.get("sub"))
+    try:
+        sb = await _portfolio_service_client()
+        q = sb.table("portfolio_risk_limits").upsert(
+            {
+                "user_id": uid,
+                "max_total_exposure_usd": body.max_total_exposure_usd,
+                "max_daily_loss_usd": body.max_daily_loss_usd,
+                "max_asset_concentration_pct": body.max_asset_concentration_pct,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="user_id",
+        )
+        res = q.execute()
+        if inspect.isawaitable(res):
+            await res
+    except Exception as exc:  # noqa: BLE001
+        if _portfolio_table_missing(exc):
+            raise HTTPException(503, {"error": "PORTFOLIO_LIMITS_NOT_PROVISIONED",
+                                      "message": "Portfolio limits are not available yet."})
+        logger.error("[F2] portfolio limits save failed for %s: %s", uid, exc)
+        raise HTTPException(503, {"error": "PORTFOLIO_LIMITS_NOT_SAVED",
+                                  "message": "Your portfolio limits were not saved. Try again."})
+    return {"available": True, "limits": PortfolioLimits.from_row(body.model_dump()).as_dict()}
+
+
+@router.get("/portfolio")
+async def get_portfolio_risk(user: dict = Depends(get_current_user)):
+    """The book the limits are judged on, per environment: exposure, per-asset exposure,
+    open loss and today's realised loss, with each position's mark and where it came from."""
+    from backend_app.backend.portfolio_risk import load_limits, snapshot_for
+
+    uid = str(user.get("id") or user.get("sub"))
+    sb = await _portfolio_service_client()
+    try:
+        limits = (await load_limits(sb, uid)).as_dict()
+    except Exception:  # noqa: BLE001 - shown as "no limits"; the book is still useful
+        limits = None
+    out: Dict[str, Any] = {"limits": limits}
+    for name, paper in (("paper", True), ("live", False)):
+        try:
+            out[name] = (await snapshot_for(sb, uid, paper=paper)).as_dict()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[F2] %s book unreadable for %s: %s", name, uid, exc)
+            out[name] = None
+    return out
