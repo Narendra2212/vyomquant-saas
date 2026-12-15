@@ -26,7 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
-const BUILT = path.join(ROOT, 'dist', 'index.html');
+const DIST = path.join(ROOT, 'dist');
+const BUILT = path.join(DIST, 'index.html');
 const SOURCE = path.join(ROOT, 'index.html');
 
 const built = fs.existsSync(BUILT);
@@ -86,6 +87,28 @@ whenBuilt('html payload: the built document', () => {
       .filter(([, needle]) => !doc.includes(needle))
       .map(([label]) => label);
     expect(missing, `stripped tags: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('every icon the document references is actually shipped', () => {
+    /*
+     * THE ASSERTION THE OLD ONE WAS STANDING IN FOR. Matching the string `vq-favicon.svg`
+     * only ever proved that a `<link>` existed; it could not tell a working icon from a
+     * reference to a file nobody built. That is the failure mode worth catching, because a
+     * broken favicon is invisible in review and shows up as a blank tab in production.
+     *
+     * Every `href` under `/assets/` in the built document is resolved against `dist/` and
+     * required to be a non-empty file. Derived from the HTML rather than from a hardcoded
+     * list, so a fifth icon added tomorrow is covered without touching this test.
+     */
+    const hrefs = [...html().matchAll(/href="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs.length, 'the document should reference at least the icon set').toBeGreaterThan(3);
+
+    const missing = [];
+    for (const href of new Set(hrefs)) {
+      const onDisk = path.join(DIST, href.replace(/^\//, ''));
+      if (!fs.existsSync(onDisk) || fs.statSync(onDisk).size === 0) missing.push(href);
+    }
+    expect(missing, `referenced but not present in dist/: ${missing.join(', ')}`).toEqual([]);
   });
 
   it('keeps the CSP intact, directive for directive', () => {
