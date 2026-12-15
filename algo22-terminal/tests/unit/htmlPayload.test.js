@@ -51,7 +51,8 @@ const REQUIRED_TAGS = {
   'meta theme-color': 'name="theme-color"',
   'title element': '<title>',
   'JSON-LD block': 'application/ld+json',
-  favicon: 'vq-favicon.svg',
+  // PR 525 replaced the hand-drawn vq-favicon.svg with the official icon set.
+  favicon: '/assets/branding/favicon.ico',
   'fonts preconnect': 'fonts.gstatic.com',
   'fonts stylesheet': 'fonts.googleapis.com/css2',
   'theme-boot script': '/theme-boot.js',
