@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react'
+// MOBILE-OVF-01 adds `useId`: the capacity table's scroll region is named by the `<h3>` already
+// above it rather than by a second copy of that heading's words in an `aria-label`.
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Globe, Minus } from 'lucide-react'
 
@@ -321,6 +323,14 @@ function ComparisonCell({ value }) {
 
 export default function Pricing() {
   const [isAnnual, setIsAnnual] = useState(false)
+
+  /**
+   * MOBILE-OVF-01. The capacity table's scroll region is a `role="region"` and therefore needs
+   * an accessible name; `useId` lets it borrow the `<h3>` already above it through
+   * `aria-labelledby`, rather than repeating "Capacity by plan" in an `aria-label` where the two
+   * could drift apart.
+   */
+  const capacityHeadingId = useId()
 
   /**
    * The server's localized catalogue, or `null` until it answers / if it never does.
@@ -812,14 +822,110 @@ export default function Pricing() {
 
           {/* ── The capacity table ──────────────────────────────────────── */}
           <div className="mx-auto mt-20 max-w-7xl">
-            <h3 className="mb-2 text-center text-section font-bold text-content-primary">
+            <h3
+              id={capacityHeadingId}
+              className="mb-2 text-center text-section font-bold text-content-primary"
+            >
               Capacity by plan
             </h3>
-            <p className="mb-8 text-center text-sm text-content-secondary">
+            {/* `mb-3 sm:mb-8`: the gap below this paragraph shrinks on phones to make room for
+                the scroll hint, and is the original 32px from `sm` up, where the hint is gone. */}
+            <p className="mb-3 text-center text-sm text-content-secondary sm:mb-8">
               Every figure below is enforced by the platform, not just advertised.
             </p>
 
-            <div className="overflow-x-auto rounded-2xl border border-line-default/80 bg-surface-panel/60">
+            {/* The pointer affordance, phones only. A 736px table inside a 288px window with no
+                hint reads as a table with five columns and nothing to suggest there are nine.
+                `sm:hidden` rather than `aria-hidden`: from 640px up the whole table fits and the
+                sentence is false for everyone, so it leaves the accessibility tree along with
+                the pixels. */}
+            <p className="mb-5 text-center text-xs text-content-secondary sm:hidden">
+              Scroll the table sideways to see every plan.
+            </p>
+
+            {/*
+              ═══════════════════════════════════════════════════════════════════════════
+              MOBILE-OVF-01 — `relative` IS THE ENTIRE MOBILE OVERFLOW FIX
+              ═══════════════════════════════════════════════════════════════════════════
+              At 320px and 390px the landing page's `documentElement.scrollWidth` measured 701px
+              against a 320px viewport — a 381px sideways scroll on the whole document. Every one
+              of those 381 pixels was attributed to this subtree by hiding it and re-measuring.
+
+              THE CAUSE IS NOT THE TABLE'S `min-w-[46rem]`, AND IT IS NOT THE SCROLL CONTAINER
+              FAILING TO CONTAIN IT. `overflow-x-auto` was already here and was already clipping
+              the table. What escaped was `ComparisonCell`'s `<span className="sr-only">` — the
+              "Included" / "Not applicable" labels that keep a tick-mark column from reading as
+              empty to a screen reader.
+
+              `sr-only` is `position: absolute`. An absolutely positioned box is laid out in,
+              and clipped by, its CONTAINING BLOCK — the nearest positioned ancestor. This
+              element had no `position`, and neither does `<table>`, `<tbody>`, `<tr>` or `<td>`,
+              so the containing block for those spans was the INITIAL containing block: the root.
+              A scroll container only clips descendants whose containing block is inside it, so
+              `overflow-x-auto` had no authority over them at all. Each span was then placed at
+              its static position — about 700px across, inside the 736px table — measured against
+              the document, and the document grew to 701px to contain a 1px screen-reader label.
+
+              That is why the figure was 701px at EVERY mobile width rather than scaling with the
+              viewport, and why it survived hiding the hero, the navbar and the footer.
+
+              `relative` makes this element the containing block for its own absolutely
+              positioned descendants. The spans move from x≈700 to x=16, inside the scroll
+              container, where they are clipped and scroll with it.
+
+              WHAT WAS NOT DONE, AND WHY
+              --------------------------
+                * No `overflow-x: hidden` on `html` or `body`. It would hide this symptom on
+                  every page while leaving the cause in place, and it breaks `position: sticky`
+                  on any ancestor chain that needs it.
+                * `min-w-[46rem]` STAYS. Nine columns of figures compressed into 288px is not a
+                  readable table, and a contained horizontal-scroll region is the preference.
+                * The `sr-only` labels STAY. They are what stop the tick columns from being
+                  silently empty, and deleting them to fix a layout bug would trade an
+                  accessibility feature for a CSS property.
+                * `Hero.jsx` IS NOT TOUCHED. Its 1152px ambient glow was named as an offender by
+                  an earlier bounding-box walk, which reports an element's LAYOUT box and cannot
+                  see that `overflow-hidden` on the hero section already clips it. The
+                  removal-based attribution assigned it zero pixels.
+
+              A SCROLLABLE REGION MUST BE KEYBOARD OPERABLE (WCAG 2.1.1)
+              ---------------------------------------------------------
+              Now that the container genuinely scrolls rather than leaking, a keyboard user has
+              to be able to reach and move it: `tabIndex={0}` makes it focusable, `role="region"`
+              gives it a landmark a screen reader can navigate to, and `aria-labelledby` names it
+              from the `<h3>` above. This is axe's `scrollable-region-focusable` rule.
+            */}
+            <div
+              role="region"
+              aria-labelledby={capacityHeadingId}
+              /*
+               * TWO ACCESSIBILITY TOOLS DISAGREE HERE, AND axe IS THE ONE TO FOLLOW.
+               *
+               * `jsx-a11y-x/no-noninteractive-tabindex` forbids `tabIndex` on a non-interactive
+               * element, and its `roles` allowlist contains only `tabpanel`. axe-core's
+               * `scrollable-region-focusable` rule requires the opposite: a container that
+               * scrolls MUST be reachable and movable from a keyboard, or its content is
+               * unreachable without a pointer (WCAG 2.1.1). Both rules are correct about their
+               * own concern; they simply do not know about each other, and a scrollable
+               * `role="region"` with an accessible name is the arrangement axe documents as the
+               * fix.
+               *
+               * axe wins because it is measuring the real failure. Dropping `tabIndex` would
+               * leave a 736px table in a 286px window that a keyboard user cannot pan — the
+               * defect, traded for a clean lint line. `tests/e2e/landingResponsive.spec.ts`
+               * asserts the behaviour rather than the attribute: it focuses this region, presses
+               * ArrowRight and checks that the REGION moved and the document did not.
+               *
+               * DISABLED HERE AND NOT IN `eslint.config.js`. Adding `region` to the rule's
+               * `roles` option would license this pattern across ~200 files for one call site
+               * that needs it. This is the one place in `src/` with a horizontally scrolling
+               * region, so the exception belongs where it can be read next to the thing it
+               * excuses.
+               */
+              // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
+              tabIndex={0}
+              className="relative overflow-x-auto rounded-2xl border border-line-default/80 bg-surface-panel/60"
+            >
               <table className="w-full min-w-[46rem] border-collapse text-left">
                 <caption className="sr-only">
                   Plan capacity comparison across Free, Trader, Pro Quant, Business and Enterprise

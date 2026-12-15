@@ -76,6 +76,8 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+// BRAND-01 — see the mark's call site below for why this screen in particular needed one.
+import VyomQuantLogo from "../components/brand/VyomQuantLogo";
 import { Alert } from "../components/ds/Alert";
 import { CommandButton } from "../components/ds/CommandButton";
 import { Field } from "../components/ds/Field";
@@ -121,6 +123,14 @@ export default function UpdatePasswordPage() {
         className="w-full max-w-md rounded-lg border border-line-default p-9"
         style={{ background: token.surface.raised }}
       >
+        {/* BRAND-01. This screen is reached from a link in an email and had NO brand mark of
+            any kind — a bare "Reset Password" card on a near-black canvas, which is exactly
+            what a credential-harvesting page looks like. The mark is the one cheap signal that
+            the form belongs to the product the email came from, so it carries `alt="VyomQuant"`
+            rather than being decorative: the `<h1>` below names the task, not the company. */}
+        <div className="mb-5 text-center">
+          <VyomQuantLogo height={36} className="inline-flex" />
+        </div>
         {/* fontSize: 22 → --text-page (heading — Q8, the page's own <h1>). */}
         <h1 className="mb-5 text-center text-page font-semibold text-content-primary">
           Reset Password

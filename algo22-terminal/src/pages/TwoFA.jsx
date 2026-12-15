@@ -137,6 +137,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ShieldCheck, Copy, Check, RefreshCw, ArrowLeft, Key, LifeBuoy } from 'lucide-react';
 
+// BRAND-01. Above the shield rather than instead of it: the `ShieldCheck` medallion reports
+// what this SCREEN is (a second factor), the mark reports whose product it belongs to, and
+// collapsing the two into one glyph is what left the brand unstated here.
+import VyomQuantLogo from '../components/brand/VyomQuantLogo';
 import { Alert } from '../components/ds/Alert';
 import { CommandButton } from '../components/ds/CommandButton';
 import { ConfirmDialog } from '../components/ds/ConfirmDialog';
@@ -500,6 +504,17 @@ export default function TwoFA() {
 
         {/* Header */}
         <div style={{ textAlign: "center", marginBottom: 28 }}>
+          {/* BRAND-01. `alt=""` — the mark sits directly above a `ShieldCheck` medallion and
+              an `<h1>`, and an announced "VyomQuant" between a decorative shield and the
+              heading reads as a stray word. This screen is reached from inside an
+              authenticated session or from `/signin`, both of which have already named the
+              product, so the mark is reassurance rather than identification here. */}
+          {/* A BLOCK wrapper, not `inline-flex` on the mark itself: the medallion below is
+              `display: inline-flex`, so two inline-level boxes in this centred column would
+              lay out side by side rather than stacked. */}
+          <div className="mb-3">
+            <VyomQuantLogo height={26} className="inline-flex" alt="" />
+          </div>
           <div
             style={{
               // The declared 10% brand wash, and `line.strong` where a 20% brand border used

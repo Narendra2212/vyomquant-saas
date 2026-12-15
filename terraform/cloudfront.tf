@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # terraform/cloudfront.tf - CloudFront CDN & S3 Static Frontend Infrastructure
 # ==============================================================================
 #
@@ -152,6 +152,95 @@ resource "aws_s3_bucket_policy" "frontend_static" {
 resource "aws_cloudfront_response_headers_policy" "security_headers" {
   name = "vyomquant-frontend-security-headers-${var.environment}"
 
+  # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  # CSP-RO-01 â€” Content-Security-Policy-Report-Only, AND WHY IT IS A CUSTOM HEADER
+  #
+  # CloudFront's `security_headers_config.content_security_policy` block emits the
+  # ENFORCING `Content-Security-Policy` header and has no report-only form, so a
+  # report-only policy has to go through `custom_headers_config`. That is not a
+  # workaround: CloudFront will carry any header name here verbatim, and
+  # `Content-Security-Policy-Report-Only` is an ordinary response header.
+  #
+  # THE ENFORCED POLICY IS NOT TOUCHED BY THIS. The frontend enforces a CSP from a
+  # <meta> tag in `algo22-terminal/index.html`, and this file does NOT declare
+  # `content_security_policy` under `security_headers_config` â€” deliberately.
+  # Two enforced policies INTERSECT rather than merge, so adding an enforcing
+  # header here would silently tighten the meta policy to whichever of the two is
+  # narrower per directive, which is how a CDN change breaks an application. A
+  # report-only header is additive and blocks nothing, so the two coexist: the
+  # meta tag keeps enforcing exactly what it enforces today, and this header
+  # reports what the same policy plus the header-only directives WOULD do.
+  #
+  # WINDOW 1 IS THE ENFORCED POLICY VERBATIM, PLUS WHAT A META TAG CANNOT EXPRESS.
+  # Every origin below is copied from the live enforced policy without subtraction
+  # â€” including the analytics origins, `*.supabase.co` and `*.vyomquant.com`. The
+  # point of the first observation window is to validate header delivery, the
+  # report collector, and `frame-ancestors`, so any difference between the two
+  # streams is attributable to the MECHANISM and not to an origin change. Removal
+  # candidates are evidence-backed and scheduled for window 2 in
+  # `docs/security/CSP_REPORT_ONLY.md`; none of them is applied here, because
+  # tightening and instrumenting at the same time makes the resulting report
+  # stream uninterpretable.
+  #
+  # THE THREE DIRECTIVES THAT ONLY EXIST BECAUSE THIS IS A HEADER:
+  #   * `frame-ancestors 'none'` â€” the actual clickjacking control, and the one the
+  #     HTML spec has browsers IGNORE on a meta tag. This is the single largest
+  #     security gain available here and the reason INF-02 asked for a header.
+  #   * `upgrade-insecure-requests` â€” also header-only in practice for this estate.
+  #   * `report-to csp-endpoint` â€” meta policies cannot report at all, which is why
+  #     the enforced policy has never produced a single violation report.
+  #
+  # `tests/unit/guards/csp-report-only.test.js` asserts this header's origin set is
+  # a SUPERSET of the enforced meta policy's, so window 1 cannot become stricter
+  # than production by accident.
+  #
+  # NOT DEPLOYED BY THIS FILE. `terraform/DO-NOT-APPLY.md` records that this
+  # configuration does not describe the running estate â€” a plan is 101 to add, 1 to
+  # destroy, including a second CloudFront distribution and the live ALB's security
+  # group. This block is the reviewed, declarative source of the header; attaching
+  # it to the live distribution is a separate, separately-authorised operator step
+  # documented in `docs/security/CSP_REPORT_ONLY.md`.
+  # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  custom_headers_config {
+    items {
+      header   = "Content-Security-Policy-Report-Only"
+      override = true
+      value = join("; ", [
+        "default-src 'self'",
+        "script-src 'self' https://js.sentry-cdn.com https://www.googletagmanager.com https://www.clarity.ms https://checkout.razorpay.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https://www.googletagmanager.com https://*.google-analytics.com https://*.clarity.ms",
+        "connect-src 'self' https://*.vyomquant.com wss://*.vyomquant.com https://vyomquant.in https://*.vyomquant.in wss://vyomquant.in wss://*.vyomquant.in https://*.supabase.co wss://*.supabase.co https://*.sentry.io https://*.clarity.ms https://www.googletagmanager.com https://*.google-analytics.com https://api.razorpay.com https://lumberjack.razorpay.com",
+        "frame-src https://checkout.razorpay.com https://api.razorpay.com",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+        "upgrade-insecure-requests",
+        "report-to csp-endpoint",
+      ])
+    }
+
+    # The Reporting API destination `report-to` above names. SAME ORIGIN, through
+    # the `/api/*` cache behaviour this distribution already has, so no CORS
+    # preflight is needed from inside the very policy being measured and no new
+    # DNS or distribution is involved. The collector is
+    # `backend_app/routers/security.py::collect_csp_report`, which accepts both the
+    # Reporting API envelope shape and the legacy `report-uri` shape because
+    # browser support is split.
+    #
+    # `report-to` is paired with `Reporting-Endpoints` (the current spelling) and
+    # NOT with a `Report-To` JSON header (the obsolete one). Safari supports
+    # neither and reports to `report-uri`; that is a known, documented gap in
+    # window 1 rather than a reason to add a deprecated header.
+    items {
+      header   = "Reporting-Endpoints"
+      override = true
+      value    = "csp-endpoint=\"https://app.vyomquant.in/api/security/csp-report\""
+    }
+  }
+
   cors_config {
     access_control_allow_credentials = false
 
@@ -185,11 +274,54 @@ resource "aws_cloudfront_response_headers_policy" "security_headers" {
       override        = true
     }
 
+    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # HSTS-01 â€” `include_subdomains` AND `preload` ARE BOTH OFF, ON EVIDENCE.
+    #
+    # They were both `true`. They are not harmless defaults: they are enforcement
+    # choices about every name under `vyomquant.in`, and `preload` is effectively
+    # one-way (removal from the browser-baked list takes months of release trains).
+    # `docs/HSTS-SUBDOMAIN-READINESS.md` carries the full audit; the two findings
+    # that decide it:
+    #
+    #   1. THE APEX HAS NO WORKING HTTPS. Measured against live DNS:
+    #      `vyomquant.in` resolves to 15.197.225.128 / 3.33.251.168 â€” NOT this
+    #      distribution â€” and `https://vyomquant.in/` fails the TLS handshake
+    #      outright ("could not create SSL/TLS secure channel"), while
+    #      `http://vyomquant.in/` answers 403. `src/seo/canonical.js` records the
+    #      same thing from the SEO side, which is why the canonical host is `www`.
+    #      Preload REQUIRES the apex itself to serve HSTS over HTTPS and to
+    #      redirect HTTP to HTTPS on the same host. This estate fails that
+    #      precondition, so a submission would be rejected â€” and if it were ever
+    #      accepted, `https://vyomquant.in` would become the only scheme browsers
+    #      would try against a host that cannot complete TLS, making the apex
+    #      permanently unreachable rather than merely redirect-dependent.
+    #
+    #   2. `includeSubDomains` WOULD BIND NAMES THAT DO NOT EXIST YET.
+    #      `api.vyomquant.in` and `supabase.vyomquant.in` are both referenced in
+    #      this repository and both currently NXDOMAIN. Asserting HTTPS-only over
+    #      the whole subtree in advance means the first time either is created as
+    #      an HTTP-only internal endpoint, it is unreachable from any browser that
+    #      has seen this header, with no way to opt that one name out.
+    #
+    # PRODUCTION SERVES NO HSTS HEADER TODAY â€” verified by fetching both
+    # `https://www.vyomquant.in/` and `https://app.vyomquant.in/`, where
+    # `Strict-Transport-Security` is absent along with every other security
+    # header. So this block does not preserve an existing behaviour; whatever it
+    # says is what HSTS would become on first apply. A one-year max-age scoped to
+    # the exact host that serves it is the defensible starting point.
+    #
+    # TO TURN EITHER ON: give the apex a real HTTPS listener on this distribution
+    # (it is already an alias, and the ACM certificate at
+    # arn:aws:acm:us-east-1:273709947018:certificate/0ccf9401-â€¦ already covers the
+    # apex as a SAN), re-run the audit in `docs/HSTS-SUBDOMAIN-READINESS.md`, and
+    # flip `include_subdomains` first â€” on its own, for at least one max-age
+    # window â€” before `preload` is even considered.
+    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     strict_transport_security {
       access_control_max_age_sec = 31536000
-      include_subdomains         = true
+      include_subdomains         = false
       override                   = true
-      preload                    = true
+      preload                    = false
     }
 
     xss_protection {
@@ -248,8 +380,8 @@ resource "aws_cloudfront_distribution" "frontend" {
   # path cannot be added to one place and forgotten in the other. All five are identical
   # apart from the pattern, which is exactly how they are in the live distribution.
   #
-  # cache_policy_id 4135ea2d-… is the AWS managed CachingDisabled policy, and
-  # origin_request_policy_id b689b0a8-… is AllViewerExceptHostHeader. Both are REQUIRED
+  # cache_policy_id 4135ea2d-â€¦ is the AWS managed CachingDisabled policy, and
+  # origin_request_policy_id b689b0a8-â€¦ is AllViewerExceptHostHeader. Both are REQUIRED
   # rather than incidental:
   #   * CachingDisabled, because caching an authenticated API response at the edge serves
   #     one tenant's data to another. There is no safe TTL for /api/*.

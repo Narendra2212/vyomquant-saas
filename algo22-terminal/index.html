@@ -3,7 +3,28 @@
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="/vq-favicon.svg" />
+
+  <!-- BRAND-01 — THE REAL ICON SET REPLACES THE PLACEHOLDER.
+
+       What stood here was `/vq-favicon.svg`: a hand-written SVG of the letters `VQ` set in
+       `monospace` at 13px. It was a stand-in for an asset that did not exist, and it was the
+       brand everywhere a browser shows one — the tab, the history list, the bookmark bar. The
+       file is deleted; nothing else referenced it.
+
+       Four declarations, each for a context that asks differently:
+         * `/favicon.ico` carries 48/32/16 in one file, for the legacy root request browsers
+           and crawlers make whatever these tags say.
+         * the two PNGs are what a current browser picks per device pixel ratio.
+         * `apple-touch-icon` is the home-screen icon. It is the one PLATED variant — iOS
+           composites onto its own mask and does not honour alpha, so a transparent mark would
+           come out on whatever colour iOS chose.
+
+       All of them are generated from the single official logo by `scripts/gen-branding.py`;
+       see that file for why none of them is a trace or a redraw. -->
+  <link rel="icon" href="/assets/branding/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/branding/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/branding/favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/branding/apple-touch-icon.png" />
 
   <!-- CANONICAL HOST: `www`, NOT THE APEX, and this is a statement about what is deployed.
        Measured 2026-12-12 against production:
@@ -146,33 +167,59 @@
   
   <!-- Open Graph / Facebook
 
-       NO `og:image`. It pointed at `https://vyomquant.in/og-image.png`, and that file does
-       not exist: `public/` holds robots.txt, sitemap.xml, tauri.svg, vite.svg and
-       vq-favicon.svg, so Vite copies no `og-image.png` into `dist/` and the deploy has
-       nothing to upload. Every share of this page rendered an empty image frame.
+       BRAND-01 — `og:image` IS RESTORED, AND THE CONDITION THE OLD NOTE SET IS WHY.
 
-       Removed rather than repointed, because the honest alternatives are both worse: an
-       `og:image` naming the 32x32 favicon gives crawlers a 32px square to scale into a
-       1200x630 card, and inventing a share image is a design asset, not a metadata fix.
-       With no image declared, Facebook and LinkedIn fall back to a text card that renders
-       correctly. Restore this pair the moment a real 1200x630 asset lands in `public/`. -->
+       What stood here said: no `og:image`, because the file it named did not exist, because
+       `public/` held only robots.txt, sitemap.xml, tauri.svg, vite.svg and vq-favicon.svg —
+       and because the two honest alternatives were both worse (a 32x32 favicon stretched into
+       a 1200x630 card, or a fabricated share image). It closed with the precondition for
+       undoing itself: "Restore this pair the moment a real 1200x630 asset lands in `public/`."
+
+       That asset has landed. `public/assets/branding/vyomquant-og-image.png` is a real
+       1200x630 card built by `scripts/gen-branding.py` from the official logo on
+       `--color-surface-canvas` — not a stretched favicon, not a redraw, and not an invention:
+       the artwork on it is the delivered file, uniformly scaled.
+
+       ABSOLUTE URLs ON THE `www` HOST, NOT THE APEX. Facebook, LinkedIn and X all resolve
+       `og:image` against nothing — a relative value is simply dropped by several of them — so
+       the origin is spelled out. It is `www.vyomquant.in` and NOT `vyomquant.in` for the
+       reason the canonical note at the top of this file and `src/seo/canonical.js` both
+       record: `https://` on the apex never completes, so an apex asset URL would send a
+       crawler to an unreachable host. The dimensions are declared so a crawler can lay the
+       card out before it has fetched the image, and `og:image:alt` is the text a reader gets
+       instead of the picture. -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="VyomQuant" />
   <!-- Tracks the canonical host above. RouteMetadata.jsx rewrites this per route. -->
   <meta property="og:url" content="https://www.vyomquant.in/" />
   <meta property="og:title" content="VyomQuant — Build, Backtest & Automate Crypto Trading Strategies" />
   <meta property="og:description" content="Design systematic crypto trading strategies on a visual canvas, backtest them on vectorbt, rehearse in paper trading, then automate them on your own exchange account." />
+  <meta property="og:image" content="https://www.vyomquant.in/assets/branding/vyomquant-og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="VyomQuant — Build it. Trade it. Earn from it." />
 
   <!-- Twitter
 
-       `summary`, NOT `summary_large_image`. The large-image card REQUIRES an image, and with
-       the broken `twitter:image` above removed, declaring the large variant asks Twitter for
-       a card it cannot build and gets no card at all. `summary` renders from title and
-       description alone. This goes back to `summary_large_image` together with the og:image. -->
-  <meta property="twitter:card" content="summary" />
+       `summary_large_image` NOW, for the reason the note this replaces gave on its own last
+       line: "This goes back to `summary_large_image` together with the og:image." The
+       large-image card REQUIRES an image; declaring the large variant without one is what
+       gets no card at all, and that is why it said `summary` while there was no asset. There
+       is one now, so the variant follows it.
+
+       `twitter:site` / `twitter:creator` attribute the card to the account instead of leaving
+       it unattributed. `@Vyomquant` is the account's own spelling of itself — confirmed by
+       fetching x.com/vyomquant, whose document title is `Vyomquant (@Vyomquant) on X`. Both
+       fields name the same handle because this is a company account publishing its own
+       product; they are not two different entities here. -->
+  <meta property="twitter:card" content="summary_large_image" />
   <meta property="twitter:url" content="https://www.vyomquant.in/" />
   <meta property="twitter:title" content="VyomQuant — Build, Backtest & Automate Crypto Trading Strategies" />
   <meta property="twitter:description" content="Design systematic crypto trading strategies on a visual canvas, backtest them on vectorbt, rehearse in paper trading, then automate them on your own exchange account." />
+  <meta property="twitter:image" content="https://www.vyomquant.in/assets/branding/vyomquant-og-image.png" />
+  <meta property="twitter:image:alt" content="VyomQuant — Build it. Trade it. Earn from it." />
+  <meta name="twitter:site" content="@Vyomquant" />
+  <meta name="twitter:creator" content="@Vyomquant" />
 
   <!-- JSON-LD Structured Metadata
 
@@ -209,6 +256,50 @@
         "description": "Free plan — visual strategy builder, vectorbt backtesting, paper trading and one active strategy."
       },
       "description": "Algorithmic crypto trading platform: visual strategy graph design, vectorbt backtesting, paper trading and automated execution on your own exchange account."
+    }
+  </script>
+  <!-- BRAND-01 — Organization, with `sameAs` carrying the five official profiles.
+
+       A SECOND `ld+json` BLOCK RATHER THAN A `publisher` KEY INSIDE THE FIRST. The block
+       above describes the SoftwareApplication; this one describes the company that publishes
+       it, and `sameAs` is a statement about the company's identity across the web, not about
+       the application. Merging them would put a social profile list under a product node,
+       which is not what either type means.
+
+       `sameAs` IS THE FIELD SEARCH ENGINES READ TO DECIDE THAT AN ACCOUNT AND A SITE ARE THE
+       SAME ENTITY. Which is exactly why every URL here was FETCHED before it was written
+       down, and why there are five rather than seven: `github.com/VyomQuant` 404s and
+       `discord.gg/vyomquant` cannot be verified by fetch at all. `src/lib/socialLinks.js`
+       holds the same five with the per-platform evidence recorded beside each one — this list
+       and that table are the same set, and `tests/unit/lib/socialLinks.test.js` asserts they
+       stay equal so a profile added in one place cannot be missing from the other.
+
+       `logo` points at the 512px square icon rather than the landscape mark: Google's own
+       guidance for Organization.logo asks for an image it can crop to a square, and handing
+       it a 1.42:1 mark gets the chart tip or the V's arm cut off.
+
+       `legalName` is the registering entity, which is already stated in
+       `<meta name="author">`; `name` is the brand. They differ, and conflating them in
+       structured data is how a company ends up with two entities in a knowledge graph.
+
+       The `www` host, for the reason the Open Graph note above records. -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "VyomQuant",
+      "legalName": "Aerora Dynamics Private Limited",
+      "url": "https://www.vyomquant.in/",
+      "logo": "https://www.vyomquant.in/assets/branding/vyomquant-icon.png",
+      "image": "https://www.vyomquant.in/assets/branding/vyomquant-og-image.png",
+      "description": "Algorithmic crypto trading platform: visual strategy graph design, vectorbt backtesting, paper trading and automated execution on your own exchange account.",
+      "sameAs": [
+        "https://www.instagram.com/vyomquant/",
+        "https://x.com/vyomquant",
+        "https://www.youtube.com/@vyomquant",
+        "https://www.reddit.com/user/vyomquant/",
+        "https://www.linkedin.com/company/vyomquant/"
+      ]
     }
   </script>
 

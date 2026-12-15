@@ -123,10 +123,45 @@ export function PlatformArtifact({ platform, actions, level = 2, className = '' 
 
           {/* The operating system's own refusal, stated before the user meets it. Driven by
               `DESKTOP_RELEASE.signed` rather than by this file deciding the build is
-              unsigned. */}
+              unsigned.
+
+              ── A11Y-03 — THE HUE IS THE MARK, THE TEXT IS `content-primary` ──────────────
+              This line used to be `text-status-warning` on `bg-status-warning-wash`, and axe
+              measured it at 4.39:1 against a 4.5:1 minimum in the LIGHT theme: `#b45309` on
+              `#f8eee6` at 13px. Three nodes, one per platform card, all `serious`. The dark
+              theme passes; the light theme is where a 10% wash of the same hue the text is
+              drawn in leaves too little separation.
+
+              WHY NOT DARKEN `--color-status-warning`. It is one token, used by `ds/Alert`,
+              `ds/StatusBadge`, `design/semantic.js`'s nine warning states and every quota
+              meter in the product. Re-picking it to fix two landing-page call sites is a
+              palette decision with app-wide blast radius, made from the wrong end.
+
+              WHY NOT DROP THE WASH. The wash, the border and the icon are what make this read
+              as a caveat rather than as body copy — and `#b45309` on the bare panel measures
+              5.02:1, so dropping the wash would pass by removing the thing that carries the
+              meaning.
+
+              So the hue stays on the BORDER and the ICON, which are graphical objects held to
+              3:1 and comfortably over it, and the sentence takes `content-primary`. That is
+              the division `tokens.css` already makes for `--color-content-muted`, which it
+              marks NON-TEXT ONLY for this exact reason. Nothing about the warning's visual
+              weight changes; the words become readable.
+
+              The comment lives HERE and not beside the `<p>`, for a mechanical reason worth
+              recording because both halves of it were hit while writing this: the ternary's
+              alternative is a single parenthesised expression, so a JSX comment placed next to
+              the element inside those parentheses is a second child with no wrapper and the
+              file stops parsing. Moving it up here fixed that — and then the replacement text
+              quoted a JSX comment's own closing delimiter in prose, which ended this comment
+              early and left a stray brace. Hence the delimiters are described rather than
+              written out. */}
           {DESKTOP_RELEASE.signed ? null : (
-            <p className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-wash px-3 py-2 text-body leading-relaxed text-status-warning">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-wash px-3 py-2 text-body leading-relaxed text-content-primary">
+              <ShieldAlert
+                className="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
+                aria-hidden="true"
+              />
               <span>{published.firstRun}</span>
             </p>
           )}

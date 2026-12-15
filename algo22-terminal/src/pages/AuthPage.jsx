@@ -323,7 +323,19 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { ArrowLeft, Check, Eye, EyeOff, Globe, ShieldCheck, X, Zap } from "lucide-react";
+// BRAND-01: `Zap` is gone from this file — the credential stages now show the real mark, so
+// the only glyph left in the medallion is `ShieldCheck` on the second-factor stage. Leaving the
+// import would trip `no-unused-vars`.
+import { ArrowLeft, Check, Eye, EyeOff, Globe, ShieldCheck, X } from "lucide-react";
+
+// BRAND-01. Direct module imports, matching the `ds` imports below rather than a barrel.
+//
+// Written `ds` and not `ds/` + star, deliberately. `tests/unit/guards/source-scan.js`'s
+// `stripComments` blanks BLOCK comments before line comments, so a `/` + `*` inside a `//`
+// line opens a block comment as far as every guard in that directory is concerned and blanks
+// the file from here to the next close — which, from this line, is most of the imports.
+import SocialMediaLinks from "../components/brand/SocialMediaLinks";
+import VyomQuantLogo from "../components/brand/VyomQuantLogo";
 
 import { Alert } from "../components/ds/Alert";
 import { CommandButton } from "../components/ds/CommandButton";
@@ -1167,23 +1179,38 @@ export default function AuthPage({ mode = "signin" }) {
           maxWidth: "100%",
         }}
       >
-        {/* Header Branding */}
+        {/* Header Branding.
+
+            BRAND-01 — THE CREDENTIAL STAGES SHOW THE LOGO; THE SECOND-FACTOR STAGE DOES NOT.
+            The medallion used to hold a `Zap` on the credential stages and a `ShieldCheck` on
+            the OTP stage, which made a brand gesture and a security state the same gesture. The
+            logo is now the brand statement on sign-in and sign-up — the two screens where a
+            visitor arriving from an email link needs to know whose form this is — and the
+            medallion is kept, unchanged, for the second factor, where `ShieldCheck` reports the
+            STAGE rather than the company.
+
+            40px is the medallion's exact outer height (22px glyph + `py-2` + 1px border each
+            side), so switching stages moves the `<h1>` below by zero pixels. That matters here
+            because the stage transition happens under the trader's eyes mid-task.
+
+            The `alt` is the brand name and not `""`: the `<h1>` beside it reads "Sign In to
+            Terminal", so nothing else on this screen says which product it belongs to. */}
         <div className="mb-6 text-center">
-          <div
-            className="mb-3 inline-flex rounded-lg border border-line-strong px-2.5 py-2"
-            style={{
-              // The declared 10% brand wash where a two-stop gradient used to be, and
-              // `line.strong` where a semi-transparent brand ring used to be — task 7.3's
-              // resolution for the same medallion on the two-factor screen.
-              background: token.brand.wash,
-            }}
-          >
-            {!isOtpStage ? (
-              <Zap size={22} strokeWidth={2.5} aria-hidden="true" style={{ color: token.brand.base }} />
-            ) : (
+          {!isOtpStage ? (
+            <VyomQuantLogo height={40} className="mb-3 inline-flex" />
+          ) : (
+            <div
+              className="mb-3 inline-flex rounded-lg border border-line-strong px-2.5 py-2"
+              style={{
+                // The declared 10% brand wash where a two-stop gradient used to be, and
+                // `line.strong` where a semi-transparent brand ring used to be — task 7.3's
+                // resolution for the same medallion on the two-factor screen.
+                background: token.brand.wash,
+              }}
+            >
               <ShieldCheck size={22} strokeWidth={2.5} aria-hidden="true" style={{ color: token.brand.base }} />
-            )}
-          </div>
+            </div>
+          )}
 
           {/* fontSize: 22 → --text-page (heading — Q8, the page's own <h1>). */}
           <h1 className="m-0 text-page font-semibold text-content-primary">
@@ -1656,9 +1683,33 @@ export default function AuthPage({ mode = "signin" }) {
           </p>
         )}
 
+        {/* BRAND-01 — Connect with VyomQuant.
+
+            BELOW THE FORM AND ABOVE THE LEGAL LINKS, which is the quietest band on the card.
+            The constraint is that these must not distract from registering or signing in, and
+            the measurable version of that is: nothing here is in the tab order before the
+            submit button, nothing here is styled as a command, and the block carries no action
+            verb. It reads as a footer, because it is one.
+
+            `compact`, not the footer's bordered row: five 32px bordered tiles on a 520px card
+            would carry the same visual weight as `Continue with Google` directly above them,
+            and one of those is a way into the product while the other five lead out of it.
+
+            THESE ARE PROFILE LINKS, NOT IDENTITY PROVIDERS. Worth stating on this screen
+            specifically: it is the one surface in the app where a row of platform glyphs would
+            normally mean "sign in with". They are `target="_blank"` links to public profiles,
+            there is no OAuth behind any of them, and the only social sign-in on this page is
+            the Google command above, which says so in words. */}
+        <div className="mt-6 flex flex-col items-center gap-2 border-t border-line-default pt-4">
+          <p className="text-micro font-semibold uppercase tracking-widest text-content-secondary">
+            Connect with VyomQuant
+          </p>
+          <SocialMediaLinks variant="compact" label="Connect with VyomQuant" />
+        </div>
+
         {/* Legal Links Footer. fontSize: 9 ×4 → --text-micro (Q9: the role set has no row
             for a standing navigation link either; taken at the label step and recorded). */}
-        <div className="mt-6 flex justify-center gap-4 border-t border-line-default pt-4">
+        <div className="mt-4 flex justify-center gap-4 border-t border-line-default pt-4">
           <Link to="/legal/terms" className="text-micro text-content-muted underline">
             Terms
           </Link>

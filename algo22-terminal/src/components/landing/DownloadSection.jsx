@@ -134,7 +134,14 @@ export default function DownloadSection() {
                     than typed, so it cannot contradict the cards beneath it. "Beta" is the
                     honest qualifier: CI builds and bundles these, but it does not install or
                     launch them — there is no desktop smoke test on any platform. */}
-                <span className="rounded-md border border-status-warning/30 bg-status-warning-wash px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-wider text-status-warning">
+                {/* A11Y-03: `text-content-primary`, not `text-status-warning`. axe measured
+                    this badge at 4.18:1 against a 4.5:1 minimum in the light theme — `#b45309`
+                    on `#f1e9e3` at 10px, the worst of the five findings on `/`, because
+                    `--text-micro` is the smallest step in the scale and the wash is the same
+                    hue as the text drawn on it. The border and wash keep the warning reading;
+                    `components/download/PlatformArtifact.jsx` carries the full reasoning for
+                    the same change on the three caveat lines below. */}
+                <span className="rounded-md border border-status-warning/30 bg-status-warning-wash px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-wider text-content-primary">
                   v{DESKTOP_RELEASE.version} beta · unsigned
                 </span>
               </div>
