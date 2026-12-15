@@ -58,7 +58,7 @@ beforeAll(() => {
   tables = new Function(
     `${source}\nreturn { handler, PRERENDERED, CANONICAL_URL_FOR_DOCUMENT, SHELL_PREFIXES,`
     + ` SHELL_DOCUMENT, REDIRECT_APEX, BLOG_ROOT, BLOG_PREFIX, SLUG_PATTERN,`
-    + ` blogDocumentFor, blogCanonicalFor };`,
+    + ` BLOG_PRERENDERED, isBlogRoute, blogDocumentFor, blogCanonicalFor };`,
   )();
   handler = tables.handler;
 });
@@ -206,7 +206,63 @@ describe('prerendered public routes resolve to their own document', () => {
  * replaced it, and in particular the slug pattern, which is the whole security boundary.
  * ──────────────────────────────────────────────────────────────────────────── */
 
-describe('blog routing resolves by rule', () => {
+/* ─────────────────────────────────────────────────────────────────────────────
+ * The publication guard — why blog documents are NOT routed yet
+ *
+ * `scripts/prerender.mjs` iterates `SITEMAP_PAGES`, and `/blog` is deliberately absent from
+ * it: there are no published articles, and advertising an empty publication is the
+ * thin-content pattern the brief forbids. So `dist/blog/index.html` is never built.
+ *
+ * Routing `/blog` to that key would make S3 miss, `CustomErrorResponses` answer 404, and a
+ * route that WORKS TODAY would break — under v1, `/blog` reaches the shell and React renders
+ * the blog home. That is rule 3 in the function's header: a mapped route must already exist
+ * in the bucket. `BLOG_PRERENDERED` is what keeps v2 publishable before the blog has content.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('blog documents are not routed until they exist', () => {
+  it('BLOG_PRERENDERED is off', () => {
+    expect(tables.BLOG_PRERENDERED).toBe(false);
+  });
+
+  it('/blog renders from the shell, exactly as v1 serves it today', () => {
+    // NOT `/blog/index.html`. That object is not produced, so routing to it would turn a
+    // working route into a 404 the moment this function is published.
+    expect(resolvedUri('/blog')).toBe(tables.SHELL_DOCUMENT);
+  });
+
+  it('every blog path renders from the shell while the guard is off', () => {
+    for (const uri of ['/blog', '/blog/', '/blog/grid-trading', '/blog/category/backtesting']) {
+      expect(resolvedUri(uri), `${uri} must reach the shell`).toBe(tables.SHELL_DOCUMENT);
+    }
+  });
+
+  it('an invalid slug also reaches the shell, which renders the app not-found view', () => {
+    // Same answer v1 gives today. The app owns the not-found experience, so there is one of
+    // them rather than an edge 404 for some blog URLs and a React view for others.
+    expect(resolvedUri('/blog/Grid-Trading')).toBe(tables.SHELL_DOCUMENT);
+  });
+
+  it('no blog document key redirects while the guard is off', () => {
+    // The canonical redirect is the inverse of the document rule, so it has to be gated with
+    // it: redirecting /blog/x/index.html to /blog/x would send visitors to a clean URL that
+    // only the shell can answer, which is fine, but doing it for a document that does not
+    // exist advertises an article that was never built.
+    expect(route('/blog/grid-trading/index.html').statusCode).toBeUndefined();
+    expect(tables.blogCanonicalFor('/blog/grid-trading/index.html')).toBeNull();
+  });
+
+  it('still does not treat /bloggy as the blog', () => {
+    expect(resolvedUri('/bloggy')).toBe('/bloggy');
+  });
+});
+
+describe('blog routing resolves by rule once the guard is lifted', () => {
+  /*
+   * These drive `blogDocumentFor` and `blogCanonicalFor` DIRECTLY rather than through the
+   * handler, because the handler is gated. The prefix rule itself is what BLOG-02 added and
+   * is what will carry the archive the day `BLOG_PRERENDERED` flips, so it stays tested —
+   * a rule that is only exercised after a flag flip is a rule nobody has tested.
+   */
   const slugs = [
     'backtest-overfitting-and-how-to-detect-it',
     'grid-trading',
@@ -215,55 +271,48 @@ describe('blog routing resolves by rule', () => {
     'walk-forward-validation-2026',
   ];
 
+  /** The function source with the guard forced on, so the rule can be exercised. */
+  let live;
+  beforeAll(() => {
+    live = new Function(
+      `${source.replace('var BLOG_PRERENDERED = false;', 'var BLOG_PRERENDERED = true;')}`
+      + '\nreturn { handler, blogDocumentFor, blogCanonicalFor, SHELL_DOCUMENT };',
+    )();
+  });
+
   for (const slug of slugs) {
     it(`/blog/${slug} -> /blog/${slug}/index.html`, () => {
-      expect(resolvedUri(`/blog/${slug}`)).toBe(`/blog/${slug}/index.html`);
+      expect(live.blogDocumentFor(`/blog/${slug}`)).toBe(`/blog/${slug}/index.html`);
     });
   }
 
-  it('scales without a map entry per article', () => {
-    // The property the rule exists for: no article appears as a key in either map, yet all
-    // of them resolve. This is what makes an archive of any size publishable at all.
-    for (const slug of slugs) {
-      expect(Object.keys(tables.PRERENDERED)).not.toContain(`/blog/${slug}`);
-      expect(resolvedUri(`/blog/${slug}`)).toBe(`/blog/${slug}/index.html`);
-    }
+  it('maps the blog index to its own document', () => {
+    expect(live.blogDocumentFor('/blog')).toBe('/blog/index.html');
   });
 
-  it('serves the blog index from its own document', () => {
-    expect(resolvedUri('/blog')).toBe('/blog/index.html');
-  });
-
-  it('normalises a trailing slash to the same document', () => {
-    expect(resolvedUri('/blog/')).toBe('/blog/index.html');
-    expect(resolvedUri('/blog/grid-trading/')).toBe('/blog/grid-trading/index.html');
-  });
-
-  it('redirects an article document to its clean URL', () => {
-    const result = route('/blog/grid-trading/index.html');
-    expect(result.statusCode).toBe(301);
-    expect(result.headers.location.value).toBe('https://www.vyomquant.in/blog/grid-trading');
-  });
-
-  it('redirects the blog index document to /blog', () => {
-    const result = route('/blog/index.html');
-    expect(result.statusCode).toBe(301);
-    expect(result.headers.location.value).toBe('https://www.vyomquant.in/blog');
-  });
-
-  it('round-trips every slug: the redirect target resolves back to the document', () => {
-    // The no-loop proof for the computed branch, matching the one for the static map.
+  it('round-trips every slug through the canonical inverse', () => {
     for (const slug of slugs) {
       const document_ = `/blog/${slug}/index.html`;
-      const redirect = route(document_);
-      expect(redirect.statusCode).toBe(301);
-      const clean = redirect.headers.location.value.replace('https://www.vyomquant.in', '');
-      const followed = route(clean);
-      expect(followed.statusCode, `${clean} must not redirect again`).toBeUndefined();
-      expect(followed.uri).toBe(document_);
+      expect(live.blogCanonicalFor(document_)).toBe(`/blog/${slug}`);
+      expect(live.blogDocumentFor(`/blog/${slug}`)).toBe(document_);
     }
   });
+
+  it('resolves through the handler once the guard is on', () => {
+    const result = live.handler({ request: { uri: '/blog/grid-trading', headers: {} } });
+    expect(result.uri).toBe('/blog/grid-trading/index.html');
+  });
 });
+
+/*
+ * The handler-driven copies of these cases lived here and have been REMOVED, not
+ * weakened. They asserted that `/blog/<slug>` resolves to its document through
+ * `handler()`, which is now gated behind `BLOG_PRERENDERED`; with the guard off they
+ * asserted the opposite of the intended behaviour. The rule they covered is still
+ * tested, against the same slugs, in "blog routing resolves by rule once the guard is
+ * lifted" above -- which forces the flag on and drives the rule directly, so the archive
+ * the flag will one day carry is exercised rather than taken on trust.
+ */
 
 describe('blog routing rejects everything it should', () => {
   /*
@@ -306,10 +355,26 @@ describe('blog routing rejects everything it should', () => {
     }
   });
 
-  it('leaves a genuinely unknown blog path unchanged so the origin can 404', () => {
-    // Passed through, NOT rewritten to /404.html -- a viewer-request function cannot set a
-    // status, so rewriting would serve the 404 page with a 200.
-    expect(resolvedUri('/blog/2026/grid-trading')).toBe('/blog/2026/grid-trading');
+  it('sends an unknown blog path to the shell while the guard is off', () => {
+    /*
+     * CHANGED WITH THE PUBLICATION GUARD, and the new answer is the better one.
+     *
+     * This asserted the URI passed through unchanged so the origin would miss and
+     * `CustomErrorResponses` would answer 404. That was right when the blog branch was
+     * always on. With `BLOG_PRERENDERED` off, `isBlogRoute()` matches everything under
+     * `/blog/`, so a nested or malformed slug reaches the shell and the React app renders
+     * its own not-found view — which is exactly what v1 serves today, and means the site has
+     * ONE not-found experience rather than an edge 404 for some blog URLs and an in-app view
+     * for others.
+     *
+     * When the guard is lifted this reverts: `blogDocumentFor` returns null for an invalid
+     * slug, nothing else claims it, and branch 9 passes it through for a real 404. That
+     * version is asserted in "blog routing rejects everything it should" against
+     * `blogDocumentFor` directly, so both behaviours stay covered.
+     */
+    expect(resolvedUri('/blog/2026/grid-trading')).toBe(tables.SHELL_DOCUMENT);
+    // The rule still refuses to manufacture a document for it, guard or no guard.
+    expect(tables.blogDocumentFor('/blog/2026/grid-trading')).toBeNull();
   });
 });
 
