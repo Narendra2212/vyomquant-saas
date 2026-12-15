@@ -71,6 +71,12 @@ const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
 const AdminMarketplaceReview = lazy(() => import('./pages/AdminMarketplaceReview'));
 const AdminPayouts = lazy(() => import('./pages/AdminPayouts'));
 const LegalPageRoute = lazy(() => import('./components/legal/LegalPage'));
+// BLOG-03: VyomQuant Research. Lazily loaded like every other public route, which is what
+// keeps the editorial CSS, the MDX article bundle and KaTeX's stylesheet out of the
+// authenticated trading application entirely -- the dashboard never requests any of it.
+const BlogHome     = lazy(() => import('./pages/blog/BlogHome'));
+const BlogCategory = lazy(() => import('./pages/blog/BlogCategory'));
+const BlogArticle  = lazy(() => import('./pages/blog/BlogArticle'));
 
 // Auth / onboarding pages (lazy)
 const AuthPage  = lazy(() => import('./pages/AuthPage'));
@@ -962,6 +968,16 @@ export default function AppWrapper() {
 
           {/* Marketplace accessible publicly */}
           <Route path="/marketplace" element={<Suspense fallback={PUBLIC_FALLBACK}><StrategyMarketplace /></Suspense>} />
+
+          {/*
+            BLOG-03. `/blog/category/:category` is declared BEFORE `/blog/:slug` so the
+            literal segment wins -- react-router ranks static segments above dynamic ones, but
+            declaring them in this order means the intent survives a future refactor that
+            flattens the table. An article can therefore never be named "category".
+          */}
+          <Route path="/blog" element={<Suspense fallback={PUBLIC_FALLBACK}><BlogHome /></Suspense>} />
+          <Route path="/blog/category/:category" element={<Suspense fallback={PUBLIC_FALLBACK}><BlogCategory /></Suspense>} />
+          <Route path="/blog/:slug" element={<Suspense fallback={PUBLIC_FALLBACK}><BlogArticle /></Suspense>} />
 
           {/* Admin-only: AdminGuard verifies Supabase session + app_metadata.role === 'admin' */}
           <Route element={<AdminGuard />}>
