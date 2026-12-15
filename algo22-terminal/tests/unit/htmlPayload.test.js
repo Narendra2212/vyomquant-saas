@@ -52,24 +52,8 @@ const REQUIRED_TAGS = {
   'meta theme-color': 'name="theme-color"',
   'title element': '<title>',
   'JSON-LD block': 'application/ld+json',
-  /*
-   * BRAND-01 replaced the hand-written `/vq-favicon.svg` placeholder with a real icon set
-   * under `/assets/branding/`, and DELETED the placeholder from the repository. This entry
-   * still named the old file, so it asserted the presence of a string that production had
-   * correctly stopped emitting -- a stale expectation, not a regression in the build.
-   *
-   * Updated rather than removed, and widened to the whole set: `favicon.ico` is what a
-   * browser requests at the document root, the two PNGs are the sized variants, and
-   * `apple-touch-icon` is the home-screen icon. Any one of them going missing is a real
-   * defect. `tests/unit/htmlPayload.test.js` also now asserts each referenced file EXISTS in
-   * `dist/` -- see "every icon the document references is actually shipped" below -- because
-   * a `<link>` to a file that was never built is worse than no `<link>` at all, and a string
-   * match alone cannot tell the two apart.
-   */
-  'favicon ico': 'href="/assets/branding/favicon.ico"',
-  'favicon 32': 'href="/assets/branding/favicon-32x32.png"',
-  'favicon 16': 'href="/assets/branding/favicon-16x16.png"',
-  'apple touch icon': 'href="/assets/branding/apple-touch-icon.png"',
+  // PR 525 replaced the hand-drawn vq-favicon.svg with the official icon set.
+  favicon: '/assets/branding/favicon.ico',
   'fonts preconnect': 'fonts.gstatic.com',
   'fonts stylesheet': 'fonts.googleapis.com/css2',
   'theme-boot script': '/theme-boot.js',

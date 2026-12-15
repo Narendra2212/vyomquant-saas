@@ -40,6 +40,7 @@ export { legalApi } from './modules/legal';
 export { securityApi } from './modules/security';
 export { payoutsApi } from './modules/payouts';
 export { customIndicatorsApi } from './modules/customIndicators';
+export { strategyTemplatesApi } from './modules/strategyTemplates';
 
 // Import all modules for consolidated export
 import { assetsApi } from './modules/assets';
@@ -63,6 +64,7 @@ import { legalApi } from './modules/legal';
 import { securityApi } from './modules/security';
 import { payoutsApi } from './modules/payouts';
 import { customIndicatorsApi } from './modules/customIndicators';
+import { strategyTemplatesApi } from './modules/strategyTemplates';
 
 /**
  * Consolidated API object - single entry point for all API calls
@@ -96,6 +98,8 @@ export const api = {
   payouts: payoutsApi,
   // CI-01: saved groups of builder blocks (custom indicators).
   customIndicators: customIndicatorsApi,
+  // F1: starter strategy templates (read-only; saved through `strategies.create`).
+  strategyTemplates: strategyTemplatesApi,
 };
 
 /**

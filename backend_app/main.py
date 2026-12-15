@@ -112,7 +112,8 @@ from backend_app.core.dependencies import get_admin_user
 from backend_app.routers import (admin, analytics, auth, billing, copilot, custom_indicators, dashboard,
                                  exchange, health, health_websocket, legal, library, market, metrics,
                                  notifications, orders, paper_trading, payouts, portfolio, referral, risk, security,
-                                 signal_trace, signals, strategies, strategy_operations, support, user)
+                                 signal_trace, signals, strategies, strategy_operations, strategy_templates,
+                                 support, user)
 # DAG task queue
 from backend_app.routers.dag_tasks import router as dag_tasks_router
 
@@ -1301,6 +1302,9 @@ app.include_router(market.router, prefix="/api/market", tags=["Market Data"])
 app.include_router(orders.router, prefix="/api/orders", tags=["Order Execution"])
 app.include_router(paper_trading.router, prefix="/api/paper", tags=["Paper Trading"])
 app.include_router(strategies.router, prefix="/api/strategies", tags=["Strategies"])
+app.include_router(
+    strategy_templates.router, prefix="/api/strategy-templates", tags=["Strategy Templates"]
+)
 app.include_router(portfolio.router, prefix="/api/portfolio", tags=["Portfolio"])
 app.include_router(dashboard.router, prefix="/api", tags=["Dashboard Aggregation"])
 app.include_router(strategy_operations.router, prefix="/api", tags=["Strategy Operations"])

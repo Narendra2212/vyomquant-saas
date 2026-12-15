@@ -757,6 +757,18 @@ export default function Wizard() {
             >
               Next: Connect Exchange →
             </CommandButton>
+
+            {/* F1: the guided first run on the trader's OWN strategy. The demo above is
+                unchanged; this is the next step after it, on the Strategies page, where a
+                template is saved through `POST /api/strategies`, backtested on the version
+                pipeline and handed to the paper-deploy preflight. */}
+            <CommandButton
+              intent="ghost"
+              onClick={() => navigate("/app/strategies?templates=1")}
+              className="mt-2 w-full justify-center"
+            >
+              Or build your own strategy from a template
+            </CommandButton>
           </div>
         )}
 

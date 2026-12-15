@@ -4,7 +4,7 @@ import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   Plus, Layers, TrendingUp, Edit2,
   BarChart2, Pause, Play, Trash2, Copy, Settings, Square,
-  Activity, Zap, Globe, Shield, RefreshCw
+  Activity, Zap, Globe, Shield, RefreshCw, LayoutTemplate
 } from "lucide-react";
 import { endpoints, api, publicGet } from "../api";
 import { devLog } from "../utils/devLog";
@@ -66,6 +66,7 @@ import {
 } from "../lib/rowActions";
 import { useDeployPreflight } from "../hooks/useDeployPreflight";
 import DeployPreflightPanel from "../components/DeployPreflightPanel";
+import { TemplateQuickStart } from "../components/TemplateQuickStart";
 
 // ── Normaliser helpers — module scope so action handlers can reference them ──
 
@@ -980,6 +981,8 @@ export default function Strategies() {
 
   /** Re-read the owner list. The retry action on the error state, and nothing else. */
   const reloadStrategies = useCallback(() => setListReloadKey((k) => k + 1), []);
+  // F1: the template quick start. Open on arrival from `?templates=1` (the Wizard links here).
+  const [showTemplates, setShowTemplates] = useState(() => searchParams.get("templates") === "1");
 
   // Auto-refresh: a background reload keeps the cards on screen (no full-page loader) and
   // runs every REFRESH.ACCOUNT ms while the tab is visible, and again on returning to it.
@@ -2297,12 +2300,27 @@ export default function Strategies() {
             >
               Refresh
             </CommandButton>
+            <CommandButton
+              intent="secondary"
+              icon={LayoutTemplate}
+              onClick={() => setShowTemplates((open) => !open)}
+              aria-expanded={showTemplates}
+              aria-label={showTemplates ? "Hide strategy templates" : "Start from a template"}
+              title="Start from a template"
+            />
             <CommandButton intent="primary" icon={Plus} onClick={() => setView("builder")}>
               New strategy
             </CommandButton>
           </>
         )}
       />
+
+      {showTemplates ? (
+        <TemplateQuickStart
+          onCreated={reloadStrategies}
+          onOpenStrategy={(id) => navigate(`/app/strategies/${encodeURIComponent(id)}`)}
+        />
+      ) : null}
 
       {/* Archive refusal (task 16.3). Requirement 3.1 makes the server identify every
           blocking deployment by identifier and state; Requirement 2.10 makes the page say
