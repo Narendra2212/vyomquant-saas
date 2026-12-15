@@ -27,6 +27,7 @@ export { marketApi } from './modules/market';
 export { ordersApi } from './modules/orders';
 export { strategiesApi } from './modules/strategies';
 export { riskApi } from './modules/risk';
+export { trackRecordsApi } from './modules/trackRecords';
 export { billingApi } from './modules/billing';
 export { userApi } from './modules/user';
 export { referralApi } from './modules/referral';
@@ -65,6 +66,7 @@ import { securityApi } from './modules/security';
 import { payoutsApi } from './modules/payouts';
 import { customIndicatorsApi } from './modules/customIndicators';
 import { strategyTemplatesApi } from './modules/strategyTemplates';
+import { trackRecordsApi } from './modules/trackRecords';
 
 /**
  * Consolidated API object - single entry point for all API calls
@@ -100,6 +102,8 @@ export const api = {
   customIndicators: customIndicatorsApi,
   // F1: starter strategy templates (read-only; saved through `strategies.create`).
   strategyTemplates: strategyTemplatesApi,
+  // F3: verified track records and the leaderboard.
+  trackRecords: trackRecordsApi,
 };
 
 /**

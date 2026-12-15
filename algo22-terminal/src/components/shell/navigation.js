@@ -198,7 +198,8 @@ export const NAV_GROUPS = freezeNavGroups([
         label: 'Marketplace',
         icon: Store,
         path: '/app/marketplace',
-        matches: [/^\/app\/marketplace(\/|$)/i],
+        // F3: the leaderboard is the marketplace ranked by verified results.
+        matches: [/^\/app\/marketplace(\/|$)/i, /^\/app\/leaderboard(\/|$)/i],
       },
     ],
   },

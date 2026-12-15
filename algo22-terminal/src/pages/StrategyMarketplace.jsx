@@ -203,7 +203,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search, Users, ArrowRight, Cpu, ArrowLeft, Flame, Trophy, Info, Clock,
 } from 'lucide-react';
@@ -215,6 +215,7 @@ import { Panel } from '../components/ds/Panel';
 import { SectionHeader } from '../components/ds/SectionHeader';
 import { StatusBadge } from '../components/ds/StatusBadge';
 import { TradingEnvironmentBadge } from '../components/ds/TradingEnvironmentBadge';
+import TrackRecordPanel from '../components/TrackRecordPanel';
 import { LockedCommand, UpgradePrompt, useAllowance, useFeature } from '../components/gates';
 import { FEATURES, RESOURCES, readRefusal } from '../design/entitlements';
 import { apiErrorMessage } from '../design/apiErrors';
@@ -1729,6 +1730,9 @@ const StrategyMarketplace = () => {
             {/* BACKTEST / PAPER / LIVE, visually separated, empty ones omitted */}
             {renderPerformanceSections(strat)}
 
+            {/* F3: the server-computed record from the author's own bot fills. */}
+            {hasAuthToken() && strat.id ? <TrackRecordPanel libraryId={strat.id} /> : null}
+
             {/* Owner-supplied tags, rendered as text children */}
             {Array.isArray(strat.tags) && strat.tags.length > 0 && (
               <div className="flex flex-wrap gap-2">
@@ -1829,6 +1833,11 @@ const StrategyMarketplace = () => {
               <span className="flex items-center gap-1.5">
                 <Users size={14} /> {strategies.length} on this page
               </span>
+              {hasAuthToken() ? (
+                <Link to="/app/leaderboard" className="flex items-center gap-1.5 underline-offset-2 hover:underline">
+                  <Trophy size={14} /> Leaderboard
+                </Link>
+              ) : null}
             </div>
           )}
         />
