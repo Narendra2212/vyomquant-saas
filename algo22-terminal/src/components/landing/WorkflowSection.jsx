@@ -124,8 +124,30 @@ export default function WorkflowSection() {
           <ol className="mt-14 flex flex-col items-stretch gap-2 lg:flex-row lg:items-stretch">
             {STAGES.map((stage, index) => (
               <React.Fragment key={stage.label}>
+                {/*
+                  LAYOUT-OVF-02 — `min-w-0` IS THE WHOLE FIX, AND IT IS NOT COSMETIC.
+
+                  At exactly 1024px the document measured scrollWidth 1085 against a 1024
+                  viewport: 61px of sideways scroll on the landing page. Removal-based
+                  attribution assigned all 61px to this section, and a bounding-box walk put
+                  this `<li>` at right=1085 — matching scrollWidth exactly.
+
+                  `flex-1` is `flex: 1 1 0%`, which says the item MAY shrink. A flex item's
+                  default `min-width` is `auto`, which says it may NOT shrink below its
+                  content's intrinsic minimum. The second wins. At the `lg:` breakpoint this
+                  list becomes a row, and the sum of the stages' intrinsic minimum widths plus
+                  the gaps exceeds 1024 — so every item sat at its content width and the row
+                  pushed the document instead of distributing the space `flex-1` asked for.
+
+                  `min-w-0` lets the declared shrink factor actually apply, and the text wraps.
+                  Nothing else changes: at `flex-col` widths the property is inert, because a
+                  column's items are not competing for inline space.
+
+                  NOT `overflow-x: hidden` on an ancestor. That hides the scrollbar and leaves
+                  the right-hand stage unreachable, which is worse than the bug.
+                */}
                 <li
-                  className={`flex-1 rounded-xl border bg-surface-panel/60 p-4 ${stage.ring}`}
+                  className={`min-w-0 flex-1 rounded-xl border bg-surface-panel/60 p-4 ${stage.ring}`}
                 >
                   <div className="flex items-center gap-2.5">
                     <span

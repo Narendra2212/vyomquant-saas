@@ -26,7 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
-const BUILT = path.join(ROOT, 'dist', 'index.html');
+const DIST = path.join(ROOT, 'dist');
+const BUILT = path.join(DIST, 'index.html');
 const SOURCE = path.join(ROOT, 'index.html');
 
 const built = fs.existsSync(BUILT);
@@ -51,7 +52,24 @@ const REQUIRED_TAGS = {
   'meta theme-color': 'name="theme-color"',
   'title element': '<title>',
   'JSON-LD block': 'application/ld+json',
-  favicon: 'vq-favicon.svg',
+  /*
+   * BRAND-01 replaced the hand-written `/vq-favicon.svg` placeholder with a real icon set
+   * under `/assets/branding/`, and DELETED the placeholder from the repository. This entry
+   * still named the old file, so it asserted the presence of a string that production had
+   * correctly stopped emitting -- a stale expectation, not a regression in the build.
+   *
+   * Updated rather than removed, and widened to the whole set: `favicon.ico` is what a
+   * browser requests at the document root, the two PNGs are the sized variants, and
+   * `apple-touch-icon` is the home-screen icon. Any one of them going missing is a real
+   * defect. `tests/unit/htmlPayload.test.js` also now asserts each referenced file EXISTS in
+   * `dist/` -- see "every icon the document references is actually shipped" below -- because
+   * a `<link>` to a file that was never built is worse than no `<link>` at all, and a string
+   * match alone cannot tell the two apart.
+   */
+  'favicon ico': 'href="/assets/branding/favicon.ico"',
+  'favicon 32': 'href="/assets/branding/favicon-32x32.png"',
+  'favicon 16': 'href="/assets/branding/favicon-16x16.png"',
+  'apple touch icon': 'href="/assets/branding/apple-touch-icon.png"',
   'fonts preconnect': 'fonts.gstatic.com',
   'fonts stylesheet': 'fonts.googleapis.com/css2',
   'theme-boot script': '/theme-boot.js',
@@ -85,6 +103,28 @@ whenBuilt('html payload: the built document', () => {
       .filter(([, needle]) => !doc.includes(needle))
       .map(([label]) => label);
     expect(missing, `stripped tags: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('every icon the document references is actually shipped', () => {
+    /*
+     * THE ASSERTION THE OLD ONE WAS STANDING IN FOR. Matching the string `vq-favicon.svg`
+     * only ever proved that a `<link>` existed; it could not tell a working icon from a
+     * reference to a file nobody built. That is the failure mode worth catching, because a
+     * broken favicon is invisible in review and shows up as a blank tab in production.
+     *
+     * Every `href` under `/assets/` in the built document is resolved against `dist/` and
+     * required to be a non-empty file. Derived from the HTML rather than from a hardcoded
+     * list, so a fifth icon added tomorrow is covered without touching this test.
+     */
+    const hrefs = [...html().matchAll(/href="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs.length, 'the document should reference at least the icon set').toBeGreaterThan(3);
+
+    const missing = [];
+    for (const href of new Set(hrefs)) {
+      const onDisk = path.join(DIST, href.replace(/^\//, ''));
+      if (!fs.existsSync(onDisk) || fs.statSync(onDisk).size === 0) missing.push(href);
+    }
+    expect(missing, `referenced but not present in dist/: ${missing.join(', ')}`).toEqual([]);
   });
 
   it('keeps the CSP intact, directive for directive', () => {
