@@ -6,7 +6,8 @@
  * with `follow`. The follower's own bot places every copied order through the follower's own
  * risk limits and kill switches. Behind COPY_TRADING_ENABLED: while it is off, `status`
  * answers `{enabled: false}` and every other call is a 404 COPY_TRADING_DISABLED.
- * Profit share is TEST MODE only: nothing is charged.
+ * Profit share is TEST MODE (nothing charged) until COPY_PROFIT_SHARE_BILLING_ENABLED is on;
+ * then each period's statement is paid through Razorpay with `payProfitShare`.
  */
 import { get, post, put } from '../../apiClient';
 
@@ -42,6 +43,13 @@ export const copyTradingApi = {
   signals: (followId) => get(`/api/copy-trading/follows/${id(followId)}/signals?limit=20`),
   /** `{applies, current: {realised_pnl, high_water_mark, fee, test_mode}, statements}` */
   profitShare: (followId) => get(`/api/copy-trading/follows/${id(followId)}/profit-share`),
-  /** Seller: follower counts per listing and test-mode accruals. Never follower identities. */
+  /**
+   * The Razorpay order for one due statement: `{order_id, razorpay_key, amount, currency}`.
+   * The amount comes from the statement on the server, never from the browser.
+   */
+  payProfitShare: (followId, statementId) => post(
+    `/api/copy-trading/follows/${id(followId)}/profit-share/${id(statementId)}/pay`,
+  ),
+  /** Seller: follower counts per listing and profit-share accruals. Never follower identities. */
   sellerFollowers: () => get('/api/copy-trading/seller/followers'),
 };

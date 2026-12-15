@@ -1035,6 +1035,11 @@ def _razorpay_settlement_metadata(notes: Optional[dict], payment: Any) -> dict:
     """
     enriched = dict(notes or {})
     item_key = str(enriched.get("item") or enriched.get("item_key") or "")
+    if item_key == "copy_profit_share":
+        # F5: the statement is settled with the payment and order it was paid by.
+        enriched["provider_reference"] = payment.get("id")
+        enriched["provider_order_id"] = payment.get("order_id")
+        return enriched
     if not item_key.startswith(_MARKETPLACE_ITEM_PREFIX):
         return enriched
     enriched["provider"] = "razorpay"
@@ -1450,6 +1455,21 @@ async def _apply_billing_entitlement(user_id: str, item_key: str, discount_appli
     Marketplace subscriptions (item_key format: marketplace_{library_id}) are handled
     separately - they update library_subscriptions table, not profiles.subscription_tier.
     """
+    # F5 copy-trading profit share: settles one statement, never touches the plan tier.
+    if item_key == "copy_profit_share":
+        from backend_app.backend import copy_trading as _copy_trading
+
+        meta = metadata if isinstance(metadata, dict) else {}
+        settled = await _copy_trading.settle_statement(
+            _background_sb(),
+            {**meta, "user_id": user_id},
+            payment_id=meta.get("provider_reference"),
+            order_id=meta.get("provider_order_id"),
+        )
+        if not settled:
+            logger.critical("[BILLING] F5: profit-share payment for user %s did not settle a statement", user_id)
+        return
+
     # Handle marketplace subscriptions separately
     if item_key.startswith("marketplace_"):
         library_id = item_key.replace("marketplace_", "")

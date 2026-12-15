@@ -7,6 +7,7 @@ more importantly, what it never does (it never places an order).
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 from datetime import date, datetime, timezone
@@ -27,11 +28,21 @@ router = APIRouter()
 PUBLIC_MODERATION = ("approved", "featured")
 LEADER_RUNNING = ("running", "active", "deployed", "starting", "restarting")
 
-DISCLOSURE = (
+DISCLOSURE_BASE = (
     "Copy trading copies the seller's future trades into your own account with your own size "
     "and risk limits. Past results do not guarantee future results, and you can lose money. "
-    "Profit share is shown in test mode only: nothing is charged."
 )
+DISCLOSURE_TEST = DISCLOSURE_BASE + "Profit share is shown in test mode only: nothing is charged."
+DISCLOSURE_BILLED = DISCLOSURE_BASE + (
+    "Profit share is charged in INR on new profit above your previous high, once per period. "
+    f"An unpaid statement pauses copying after {CT.PAYMENT_DUE_DAYS} days."
+)
+# Kept for importers; the live text is ``disclosure()``.
+DISCLOSURE = DISCLOSURE_TEST
+
+
+def disclosure() -> str:
+    return DISCLOSURE_BILLED if CT.billing_enabled() else DISCLOSURE_TEST
 
 
 def _require_enabled() -> None:
@@ -106,7 +117,7 @@ def _pricing(listing: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any
     if settings.get("allow_subscription", True):
         options.append({"model": "subscription", "monthly_price": listing.get("price")})
     if settings.get("profit_share_pct"):
-        options.append({"model": "profit_share", "profit_share_pct": float(settings["profit_share_pct"]), "test_mode": True})
+        options.append({"model": "profit_share", "profit_share_pct": float(settings["profit_share_pct"]), "test_mode": not CT.billing_enabled()})
     return {"options": options}
 
 
@@ -118,7 +129,7 @@ def _pricing(listing: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any
 @router.get("/status")
 @limiter.limit("60/minute")
 async def copy_status(request: Request, user: dict = Depends(get_current_user)):
-    return {"enabled": CT.enabled(), "billing_test_mode": True}
+    return {"enabled": CT.enabled(), "billing_test_mode": not CT.billing_enabled()}
 
 
 @router.get("/listings/{library_id}")
@@ -137,7 +148,7 @@ async def get_offer(request: Request, library_id: UUID, user: dict = Depends(get
         "pricing": _pricing(listing, settings),
         "symbols": await _leader_symbols(sb, listing) if settings.get("copy_enabled") else [],
         "is_seller": str(listing.get("author_id")) == _uid(user),
-        "disclosure": DISCLOSURE,
+        "disclosure": disclosure(),
     }
 
 
@@ -232,7 +243,7 @@ async def create_follow(request: Request, body: FollowRequest, user: dict = Depe
     _require_enabled()
     uid = _uid(user)
     if not body.accept_disclosure:
-        raise HTTPException(422, {"error": "DISCLOSURE_NOT_ACCEPTED", "message": DISCLOSURE})
+        raise HTTPException(422, {"error": "DISCLOSURE_NOT_ACCEPTED", "message": disclosure()})
     sb = await _service_client()
     lib_id, sid = str(body.library_id), str(body.strategy_id)
     listing = await _listing(sb, lib_id, public=True)
@@ -334,6 +345,11 @@ async def change_follow(request: Request, follow_id: UUID, action: Literal["paus
     required, target = _TRANSITIONS[action]
     if follow.get("status") == "stopped" or (required and follow.get("status") != required):
         raise HTTPException(409, {"error": "INVALID_TRANSITION", "message": f"Cannot {action} a follow that is {follow.get('status')}."})
+    if action == "resume" and await CT.overdue_follow_ids(sb, follow_id=str(follow_id)):
+        raise HTTPException(409, {
+            "error": "UNPAID_PROFIT_SHARE",
+            "message": "Pay the overdue profit-share statement before resuming this follow.",
+        })
     if target == "stopped":
         stopped_at = datetime.now(timezone.utc).isoformat()
         await _rows(
@@ -370,7 +386,7 @@ async def follow_signals(request: Request, follow_id: UUID, limit: int = Query(5
 @router.get("/follows/{follow_id}/profit-share")
 @limiter.limit("30/minute")
 async def follow_profit_share(request: Request, follow_id: UUID, user: dict = Depends(get_current_user)):
-    """What profit share would accrue now (test mode). Writes nothing."""
+    """What profit share would accrue now, and past statements. Writes nothing."""
     _require_enabled()
     uid = _uid(user)
     sb = await _service_client()
@@ -380,7 +396,7 @@ async def follow_profit_share(request: Request, follow_id: UUID, user: dict = De
     share = await CT.preview(sb, follow)
     statements = await _rows(
         sb.table("copy_profit_statements")
-        .select("id, period_start, period_end, realised_pnl, chargeable_profit, share_pct, fee_amount, currency, test_mode, created_at")
+        .select("id, period_start, period_end, realised_pnl, chargeable_profit, share_pct, fee_amount, currency, test_mode, status, amount_minor, charge_currency, fx_rate, paid_at, created_at")
         .eq("follow_id", str(follow_id))
         .order("period_start", desc=True)
         .limit(24)
@@ -388,10 +404,78 @@ async def follow_profit_share(request: Request, follow_id: UUID, user: dict = De
     return {"applies": True, "current": share.as_dict(), "statements": statements}
 
 
+@router.post("/follows/{follow_id}/profit-share/{statement_id}/pay")
+@limiter.limit("10/minute")
+async def pay_profit_share(request: Request, follow_id: UUID, statement_id: UUID, user: dict = Depends(get_current_user)):
+    """Create (or reuse) the Razorpay order for one of the caller's due statements.
+
+    The amount comes from the statement row, never the request. Settlement happens only
+    in the Razorpay ``payment.captured`` webhook, after the order is matched (SEC-02).
+    """
+    _require_enabled()
+    if not CT.billing_enabled():
+        raise HTTPException(409, {"error": "BILLING_TEST_MODE", "message": "Profit share is in test mode: nothing is charged."})
+    uid = _uid(user)
+    sb = await _service_client()
+    await _own_follow(sb, uid, str(follow_id))
+    rows = await _rows(
+        sb.table("copy_profit_statements")
+        .select("id, follow_id, follower_id, status, amount_minor, charge_currency, provider_order_id")
+        .eq("id", str(statement_id))
+        .eq("follow_id", str(follow_id))
+        .eq("follower_id", uid)
+        .limit(1)
+    )
+    statement = rows[0] if rows else None
+    if statement is None:
+        raise HTTPException(404, {"error": "STATEMENT_NOT_FOUND", "message": "No such statement."})
+    if statement.get("status") not in CT.UNPAID_STATUSES:
+        raise HTTPException(409, {"error": "STATEMENT_NOT_PAYABLE", "message": f"This statement is {statement.get('status')}."})
+    if statement.get("charge_currency") != "INR" or int(statement.get("amount_minor") or 0) < CT.RAZORPAY_MIN_MINOR:
+        raise HTTPException(409, {"error": "STATEMENT_NOT_PAYABLE", "message": "This statement has no payable amount."})
+    if statement.get("provider_order_id"):
+        # One order per statement: a retried checkout reuses it, so a payment can only ever
+        # settle this statement once.
+        from backend_app.routers.billing import _validate_keys
+
+        try:
+            key_id = _validate_keys("razorpay")
+        except HTTPException:
+            raise HTTPException(503, {"error": "PAYMENTS_UNAVAILABLE", "message": "Payments are unavailable right now. Nothing was charged."})
+        return {
+            "order_id": statement["provider_order_id"],
+            "razorpay_key": key_id,
+            "amount": int(statement["amount_minor"]),
+            "currency": "INR",
+        }
+    try:
+        order = await asyncio.to_thread(CT.create_payment_order, statement, user_id=uid)
+    except CT.PaymentOrderFailed as exc:
+        logger.error("[F5] profit-share order not created: %s", exc)
+        raise HTTPException(503, {"error": "PAYMENTS_UNAVAILABLE", "message": "Payments are unavailable right now. Nothing was charged."})
+    claimed = await _rows(
+        sb.table("copy_profit_statements")
+        .update({"provider_order_id": order["order_id"], "status": "pending_payment"})
+        .eq("id", str(statement_id))
+        .eq("status", "due")
+        .is_("provider_order_id", "null")
+    )
+    if not claimed:
+        # A concurrent request attached its order first; use that one.
+        again = await _rows(
+            sb.table("copy_profit_statements").select("provider_order_id, status").eq("id", str(statement_id)).limit(1)
+        )
+        current = again[0] if again else {}
+        if current.get("status") not in CT.UNPAID_STATUSES or not current.get("provider_order_id"):
+            raise HTTPException(409, {"error": "STATEMENT_NOT_PAYABLE", "message": "This statement changed; reload and try again."})
+        order = {**order, "order_id": current["provider_order_id"]}
+    return order
+
+
 @router.get("/seller/followers")
 @limiter.limit("30/minute")
 async def seller_followers(request: Request, user: dict = Depends(get_current_user)):
-    """A seller's follower counts per listing and their test-mode profit-share accruals.
+    """A seller's follower counts per listing and their profit-share accruals (test and real).
     Never a follower's identity or account details."""
     _require_enabled()
     uid = _uid(user)
@@ -405,10 +489,18 @@ async def seller_followers(request: Request, user: dict = Depends(get_current_us
         counts[str(f.get("status"))] = counts.get(str(f.get("status")), 0) + 1
         counts[str(f.get("pricing_model"))] = counts.get(str(f.get("pricing_model")), 0) + 1
     statements = await _rows(
-        sb.table("copy_profit_statements").select("fee_amount, period_start").eq("seller_id", uid)
+        sb.table("copy_profit_statements").select("fee_amount, period_start, status").eq("seller_id", uid)
     )
-    accrued = round(sum(float(s.get("fee_amount") or 0) for s in statements), 2)
-    return {"listings": by_listing, "profit_share_accrued_test": accrued, "billing_test_mode": True}
+    accrued = round(sum(float(s.get("fee_amount") or 0) for s in statements if (s.get("status") or "test") == "test"), 2)
+    paid = round(sum(float(s.get("fee_amount") or 0) for s in statements if s.get("status") == "paid"), 2)
+    due = round(sum(float(s.get("fee_amount") or 0) for s in statements if s.get("status") in CT.UNPAID_STATUSES), 2)
+    return {
+        "listings": by_listing,
+        "profit_share_accrued_test": accrued,
+        "profit_share_paid": paid,
+        "profit_share_due": due,
+        "billing_test_mode": not CT.billing_enabled(),
+    }
 
 
 class AccrueRequest(BaseModel):
@@ -419,7 +511,9 @@ class AccrueRequest(BaseModel):
 @router.post("/admin/accrue")
 @limiter.limit("5/minute")
 async def admin_accrue(request: Request, body: AccrueRequest, admin: dict = Depends(get_admin_user)):
-    """Write the period's TEST-MODE profit-share statements for every live profit-share follow."""
+    """Write the period's profit-share statements for every live profit-share follow, then
+    pause follows whose earlier statements are overdue. Test-mode statements unless real
+    billing is switched on."""
     _require_enabled()
     if body.period_end < body.period_start:
         raise HTTPException(422, {"error": "INVALID_PERIOD", "message": "period_end is before period_start."})
@@ -438,4 +532,5 @@ async def admin_accrue(request: Request, body: AccrueRequest, admin: dict = Depe
         except Exception as exc:  # noqa: BLE001 - e.g. the period was already accrued
             skipped += 1
             logger.info("[F5] accrual skipped for a follow: %s", type(exc).__name__)
-    return {"written": written, "skipped": skipped, "test_mode": True}
+    paused = await CT.pause_overdue(sb)
+    return {"written": written, "skipped": skipped, "paused_overdue": paused, "test_mode": not CT.billing_enabled()}
