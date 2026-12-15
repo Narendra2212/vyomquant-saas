@@ -143,6 +143,24 @@ CHECK_OVERRIDES = {
         "renewal_amount_minor": 1, "is_trial": False,
         "trial_end": None, "trial_amount_minor": None,
     },
+    # F4 migration 088. CHECK (token_hash ~ '^[0-9a-f]{64}$') on the webhook, and
+    # CHECK (outcome IN ('queued','duplicate','rejected')) on the alert log. The webhook
+    # is only reached as the alert's FK parent (it has no authenticated SELECT grant).
+    "tradingview_webhooks": {"token_hash": "0" * 64, "revoked_at": None},
+    "tradingview_alerts": {"outcome": "queued"},
+    # F5 migration 089. copy_follows couples pricing_model with profit_share_pct
+    # (chk_cf_pricing / chk_cf_share) and pins status and multiplier; the log and the
+    # statement tables reach it as their FK parent. Statements pin the period PAIR
+    # (chk_cps_period is a relation between them) and test_mode (chk_cps_test_mode).
+    "copy_follows": {
+        "pricing_model": "subscription", "profit_share_pct": None,
+        "status": "active", "multiplier": 1,
+    },
+    "copy_signal_log": {"decision": "BUY", "outcome": "queued"},
+    "copy_profit_statements": {
+        "period_start": "2026-01-01", "period_end": "2026-01-31",
+        "fee_amount": 0, "chargeable_profit": 0, "test_mode": True,
+    },
     "marketplace_listing_disclosures": {
         "supported_pairs": ["BTC/USDT"],
         "supported_exchanges": ["binance"],
