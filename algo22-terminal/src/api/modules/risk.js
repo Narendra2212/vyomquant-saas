@@ -87,6 +87,25 @@ export const riskApi = {
   getGuardStatus: () => get('/api/risk/guard-status'),
 
   /**
+   * F2: the user's portfolio-level limits, one set across every running bot.
+   * `{available: false, limits: null}` until the backing table is provisioned.
+   * @returns {Promise<{available: boolean, limits: {max_total_exposure_usd: number|null, max_daily_loss_usd: number|null, max_asset_concentration_pct: number|null}|null}>}
+   */
+  getPortfolioLimits: () => get('/api/risk/portfolio-limits'),
+
+  /**
+   * F2: replace the whole set. A `null` field clears that limit.
+   * @param {{max_total_exposure_usd: number|null, max_daily_loss_usd: number|null, max_asset_concentration_pct: number|null}} limits
+   */
+  updatePortfolioLimits: (limits) => put('/api/risk/portfolio-limits', limits),
+
+  /**
+   * F2: the book the limits are judged on, paper and live separately.
+   * @returns {Promise<{limits: Object, paper: Object, live: Object}>}
+   */
+  getPortfolio: () => get('/api/risk/portfolio'),
+
+  /**
    * Activate kill switch
    * @param {Object} [params]
    * @param {string} [params.reason]

@@ -9257,6 +9257,61 @@
       "NEVER"
     ],
     [
+      "portfolio_risk_limits",
+      "max_asset_concentration_pct",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "portfolio_risk_limits",
+      "max_daily_loss_usd",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "portfolio_risk_limits",
+      "max_total_exposure_usd",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "portfolio_risk_limits",
+      "updated_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "portfolio_risk_limits",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "positions",
       "avg_entry_price",
       "character varying",
@@ -16415,6 +16470,11 @@
       "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
     ],
     [
+      "portfolio_risk_limits",
+      "portfolio_risk_limits_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    ],
+    [
       "positions",
       "fk_positions_tenant_id",
       "FOREIGN KEY (tenant_id) REFERENCES profiles(id) ON DELETE CASCADE"
@@ -18644,6 +18704,11 @@
       "CREATE UNIQUE INDEX plans_pkey ON public.plans USING btree (id)"
     ],
     [
+      "portfolio_risk_limits",
+      "portfolio_risk_limits_pkey",
+      "CREATE UNIQUE INDEX portfolio_risk_limits_pkey ON public.portfolio_risk_limits USING btree (user_id)"
+    ],
+    [
       "positions",
       "ix_positions_exchange_id",
       "CREATE INDEX ix_positions_exchange_id ON public.positions USING btree (exchange_id)"
@@ -19207,6 +19272,11 @@
       "signals",
       "idx_signals_paper_session",
       "CREATE INDEX idx_signals_paper_session ON public.signals USING btree (paper_session_id) WHERE (paper_session_id IS NOT NULL)"
+    ],
+    [
+      "signals",
+      "idx_signals_portfolio_book",
+      "CREATE INDEX idx_signals_portfolio_book ON public.signals USING btree (user_id, deployment_id) WHERE (filled > (0)::numeric)"
     ],
     [
       "signals",
@@ -20945,6 +21015,24 @@
       ""
     ],
     [
+      "portfolio_risk_limits",
+      "portfolio_risk_limits_owner_select",
+      "PERMISSIVE",
+      "authenticated",
+      "SELECT",
+      "(user_id = ( SELECT auth.uid() AS uid))",
+      ""
+    ],
+    [
+      "portfolio_risk_limits",
+      "portfolio_risk_limits_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "positions",
       "positions_owner_access",
       "PERMISSIVE",
@@ -22132,6 +22220,11 @@
       "plans",
       "plans_pkey",
       "id"
+    ],
+    [
+      "portfolio_risk_limits",
+      "portfolio_risk_limits_pkey",
+      "user_id"
     ],
     [
       "positions",
@@ -25536,6 +25629,46 @@
       "UPDATE"
     ],
     [
+      "portfolio_risk_limits",
+      "authenticated",
+      "SELECT"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "portfolio_risk_limits",
+      "service_role",
+      "UPDATE"
+    ],
+    [
       "positions",
       "authenticated",
       "SELECT"
@@ -28358,6 +28491,11 @@
       "step1"
     ],
     [
+      "migrations/087_f2_portfolio_risk_limits.sql",
+      "36d1e9cf439c4f3f4aaa3c67296b4e3cb92c187ca8274e03eb5e5bfd22827542",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -28787,6 +28925,11 @@
     [
       "plans",
       false,
+      false
+    ],
+    [
+      "portfolio_risk_limits",
+      true,
       false
     ],
     [
@@ -29277,6 +29420,10 @@
     ],
     [
       "plans",
+      "postgres"
+    ],
+    [
+      "portfolio_risk_limits",
       "postgres"
     ],
     [
@@ -30655,6 +30802,30 @@
       "plans_key_key",
       "u",
       "UNIQUE (key)"
+    ],
+    [
+      "portfolio_risk_limits",
+      "chk_prl_concentration",
+      "c",
+      "CHECK (((max_asset_concentration_pct IS NULL) OR ((max_asset_concentration_pct > (0)::numeric) AND (max_asset_concentration_pct <= (100)::numeric))))"
+    ],
+    [
+      "portfolio_risk_limits",
+      "chk_prl_concentration_needs_exposure",
+      "c",
+      "CHECK (((max_asset_concentration_pct IS NULL) OR (max_total_exposure_usd IS NOT NULL)))"
+    ],
+    [
+      "portfolio_risk_limits",
+      "chk_prl_daily_loss",
+      "c",
+      "CHECK (((max_daily_loss_usd IS NULL) OR (max_daily_loss_usd > (0)::numeric)))"
+    ],
+    [
+      "portfolio_risk_limits",
+      "chk_prl_exposure",
+      "c",
+      "CHECK (((max_total_exposure_usd IS NULL) OR (max_total_exposure_usd > (0)::numeric)))"
     ],
     [
       "profiles",

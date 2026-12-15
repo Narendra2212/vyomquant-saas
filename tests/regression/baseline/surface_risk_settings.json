@@ -1,4 +1,5 @@
 {
+  "_baseline_note_f2_portfolio_risk": "NOTE, NOT A RE-RECORD \u2014 F2 (portfolio-level risk). `routers/risk.py` gained three routes: `GET /api/risk/portfolio-limits`, `PUT /api/risk/portfolio-limits` and `GET /api/risk/portfolio`. No existing route, parameter, raise or response key changed, so no recorded entry here changes. The page's three-plus-two recorded calls are untouched: the new calls are made by `components/PortfolioLimitsPanel.jsx`, which `pages/RiskSettings.jsx` mounts, and that file is not one of this capture's `source_files`. The limits are enforced server-side by `backend/portfolio_risk.check_order`, which `master_executor` runs before the per-strategy check.",
   "api_call_count": 5,
   "api_calls": [
     {

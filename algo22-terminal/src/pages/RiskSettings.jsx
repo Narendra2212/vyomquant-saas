@@ -209,6 +209,7 @@ import { CommandButton } from '../components/ds/CommandButton';
 import { Metric, NotAvailableMarker } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
 import { Panel } from '../components/ds/Panel';
+import PortfolioLimitsPanel from '../components/PortfolioLimitsPanel';
 import { api } from '../api';
 import { PAGES, PAGE_FIELDS_BY_PAGE } from '../design/pageFields';
 import { fromNullable } from '../design/reported';
@@ -977,6 +978,8 @@ export default function RiskSettings() {
           />
         </div>
       </Panel>
+
+      <PortfolioLimitsPanel />
 
       <Panel
         title={`Strategy capital allocations (${strategyLimits.length})`}
