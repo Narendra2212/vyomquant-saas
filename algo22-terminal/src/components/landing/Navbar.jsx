@@ -31,6 +31,11 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Menu, X } from 'lucide-react'
 
+// BRAND-01 — the navbar lockup and the sheet's community row. Static imports rather than
+// lazy: both are above the fold on every public route and neither carries runtime state.
+import SocialMediaLinks from '../brand/SocialMediaLinks'
+import VyomQuantLogo from '../brand/VyomQuantLogo'
+
 const SECTIONS = [
   { label: 'Platform', href: '#platform' },
   { label: 'How it works', href: '#workflow' },
@@ -83,17 +88,22 @@ export default function Navbar() {
       >
         <div className="section-container">
           <div className="section-inner flex h-16 items-center justify-between gap-6">
+            {/* BRAND-01 — the real mark replaces the `VQ`-in-a-rounded-square placeholder.
+
+                This is the first brand statement a visitor sees and it was still the letters
+                VQ set in `font-mono` beside a text wordmark. 36px matches the previous
+                lockup's height, so the 64px bar geometry is unchanged.
+
+                It also helps LAYOUT-OVF-05 below rather than working against it: the mark is
+                narrower than the badge-plus-wordmark it replaces, so the row it sits in gets
+                back horizontal space at exactly the width that was tight. The gap tightening
+                that fixed 768px is left exactly as it was. */}
             <Link
               to="/"
-              className="flex shrink-0 items-center gap-2.5"
+              className="flex shrink-0 items-center"
               aria-label="VyomQuant home"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand">
-                <span className="font-mono text-title font-extrabold text-content-inverse">VQ</span>
-              </span>
-              <span className="text-xl font-extrabold tracking-tight text-content-primary">
-                VyomQuant
-              </span>
+              <VyomQuantLogo height={36} alt="" />
             </Link>
 
             {/*
@@ -191,6 +201,23 @@ export default function Navbar() {
             >
               Sign In
             </Link>
+          </div>
+
+          {/* BRAND-01 — the profiles live in the sheet and NOT in the desktop bar.
+
+              LAYOUT-OVF-05 above records that the bar did not fit at 768px even with five
+              section links and two actions; a sixth group there would reopen exactly that
+              defect. The sheet has the room, it is the only navigation shown below `md`, and
+              someone looking for the accounts is looking in a menu rather than scanning a
+              header.
+
+              `tests/e2e/brandingSmoke.spec.ts` asserts this arrangement — reachable from the
+              mobile menu, absent from the desktop bar — rather than assuming it. */}
+          <div className="mt-8 border-t border-line-subtle pt-6">
+            <p className="mb-3 text-micro font-semibold uppercase tracking-widest text-content-secondary">
+              Community
+            </p>
+            <SocialMediaLinks variant="icons" label="VyomQuant on social media" />
           </div>
         </div>
       )}

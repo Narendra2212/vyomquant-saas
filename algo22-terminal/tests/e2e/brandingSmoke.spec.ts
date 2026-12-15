@@ -111,6 +111,27 @@ const ENVIRONMENTAL_CONSOLE = [
   // request-level check does not already cover: that check is scoped to non-API paths, so a
   // 404 on a branding asset still fails this spec through the channel that can name the URL.
   /Failed to load resource/,
+  /*
+   * THE SAME `/api/billing/plans` REQUEST, REPORTED THROUGH A THIRD CHANNEL.
+   *
+   * `index.html` enforces the PRODUCTION Content-Security-Policy, whose `connect-src` names
+   * the real origins and — correctly — does not name `localhost`. The dev server Playwright
+   * starts has no backend, so `Pricing` calls `http://localhost:8000/api/billing/plans`, the
+   * policy refuses it, and Chromium reports that refusal three times: as a `requestfailed`
+   * (excluded above), as `Failed to load resource` (excluded above), and as these two
+   * CSP-specific messages.
+   *
+   * This is the production policy behaving exactly as intended against a dev-only origin. The
+   * alternative — adding `http://localhost:8000` to the shipped `connect-src` — would weaken
+   * the policy on every production response to quieten a local console, which is the trade
+   * this project has refused everywhere else.
+   *
+   * BOTH PATTERNS REQUIRE `localhost` EXPLICITLY, which is what keeps this from being a blanket
+   * CSP mute: a violation naming any other origin still fails this spec, and that is the
+   * finding worth having.
+   */
+  /Connecting to 'https?:\/\/localhost:\d+\/[^']*' violates the following Content Security Policy/,
+  /Fetch API cannot load https?:\/\/localhost:\d+\/[\s\S]*Refused to connect/,
 ]
 
 test.describe('BRAND-01 — branding renders on every public surface', () => {
