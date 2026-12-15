@@ -237,9 +237,19 @@ export function validateArchive() {
   return problems;
 }
 
-/** Remove fields this module derives, so the validator only sees declared frontmatter. */
+/**
+ * Remove the fields this module derives, so the validator only sees declared frontmatter.
+ *
+ * An explicit key list rather than destructuring-and-discarding: the latter reads as four
+ * unused bindings, and a reader cannot tell whether that is deliberate or a leftover.
+ */
+const DERIVED_FIELDS = ['readingTime', 'filename', 'Component', 'malformed'];
+
 function stripDerived(article) {
-  const { readingTime, filename, Component, malformed, ...frontmatter } = article;
+  const frontmatter = {};
+  for (const [key, value] of Object.entries(article)) {
+    if (!DERIVED_FIELDS.includes(key)) frontmatter[key] = value;
+  }
   return frontmatter;
 }
 
