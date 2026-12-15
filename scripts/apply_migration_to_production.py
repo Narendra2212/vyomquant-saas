@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Apply one migration file to the production database, with a trial mode that rolls back.
 
+SELF-HOSTED PRODUCTION (since 2026-12-03): production Postgres is now private, inside the
+self-hosted Supabase stack on EC2, and this script cannot reach it. Use
+`scripts/apply_migration_via_ssm.py`, which keeps the same guarantees over SSM.
+
 WHY THIS EXISTS
 ---------------
 DEPLOY-05. Migrations in this repository have been applied to production out of order and
