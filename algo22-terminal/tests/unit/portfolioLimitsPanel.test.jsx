@@ -13,7 +13,7 @@ const { risk } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../src/api', () => ({ api: { risk } }));
+vi.mock('../../src/api', () => ({ api: { risk }, isAuthenticated: () => false }));
 
 import PortfolioLimitsPanel, { formFromLimits, limitsFromForm } from '../../src/components/PortfolioLimitsPanel';
 
