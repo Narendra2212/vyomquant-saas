@@ -45,8 +45,8 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from backend_app.backend import tradingview as TV
@@ -72,6 +72,36 @@ ENTITLEMENT_CACHE_SECONDS = 300
 
 def enabled() -> bool:
     return str(os.getenv("COPY_TRADING_ENABLED", "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+# ---------------------------------------------------------------------------
+# Real profit-share billing (off unless the operator switches it on)
+# ---------------------------------------------------------------------------
+
+BILLING_ENV = "COPY_PROFIT_SHARE_BILLING_ENABLED"
+RATE_ENV = "COPY_PROFIT_SHARE_USDT_INR"
+PROFIT_SHARE_ITEM = "copy_profit_share"
+#: Razorpay refuses an order below one rupee.
+RAZORPAY_MIN_MINOR = 100
+#: A due statement left unpaid this long pauses the follow until it is paid.
+PAYMENT_DUE_DAYS = 7
+UNPAID_STATUSES = ("due", "pending_payment")
+
+
+def usdt_inr_rate() -> Optional[Decimal]:
+    """The operator-set USDT->INR rate used to bill a USDT fee in rupees, or None."""
+    raw = str(os.getenv(RATE_ENV, "") or "").strip()
+    try:
+        rate = Decimal(raw)
+    except Exception:  # noqa: BLE001 - unset or malformed is "no rate"
+        return None
+    return rate if rate.is_finite() and rate > 0 else None
+
+
+def billing_enabled() -> bool:
+    """Real profit-share billing: the flag AND a usable rate. Either missing keeps test mode."""
+    flag = str(os.getenv(BILLING_ENV, "") or "").strip().lower() in ("1", "true", "yes", "on")
+    return flag and usdt_inr_rate() is not None
 
 
 class CopyError(ValueError):
@@ -447,7 +477,7 @@ class ProfitShare:
             "share_pct": float(self.share_pct),
             "fee": float(self.fee),
             "currency": "USDT",
-            "test_mode": True,
+            "test_mode": not billing_enabled(),
         }
 
 
@@ -489,14 +519,33 @@ async def preview(sb: Any, follow: Mapping[str, Any]) -> ProfitShare:
     return profit_share(cumulative_pnl=pnl, high_water_mark=follow.get("high_water_mark"), share_pct=follow.get("profit_share_pct"))
 
 
-async def accrue(sb: Any, follow: Mapping[str, Any], *, period_start: str, period_end: str) -> Dict[str, Any]:
-    """Write one TEST-MODE statement for a period and raise the high-water mark.
+def statement_charge(fee: Decimal) -> Dict[str, Any]:
+    """Pure: how a period's fee is billed. Test mode unless real billing is switched on.
 
-    Idempotent per (follow, period_start): the table's unique key refuses a second
-    statement for the same period, and the high-water mark only moves up.
+    With billing on, the USDT fee is converted at the operator-set rate into INR paise for
+    Razorpay. A fee too small for Razorpay's minimum order (or zero) is waived, never rounded
+    up into a charge.
+    """
+    if not billing_enabled():
+        return {"test_mode": True, "status": "test", "amount_minor": None, "charge_currency": None, "fx_rate": None}
+    rate = usdt_inr_rate()
+    amount_minor = int((fee * rate * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)) if fee > 0 else 0
+    if amount_minor < RAZORPAY_MIN_MINOR:
+        return {"test_mode": False, "status": "waived", "amount_minor": None, "charge_currency": None, "fx_rate": float(rate)}
+    return {"test_mode": False, "status": "due", "amount_minor": amount_minor, "charge_currency": "INR", "fx_rate": float(rate)}
+
+
+async def accrue(sb: Any, follow: Mapping[str, Any], *, period_start: str, period_end: str) -> Dict[str, Any]:
+    """Write one statement for a period and raise the high-water mark.
+
+    A TEST-MODE statement unless real billing is on (``billing_enabled``), in which case it
+    is ``due`` and payable through Razorpay. Idempotent per (follow, period_start): the
+    table's unique key refuses a second statement for the same period, and the high-water
+    mark only moves up.
     """
     share = await preview(sb, follow)
     new_hwm = max(share.high_water_mark, share.realised_pnl)
+    charge = statement_charge(share.fee)
     rows = await _rows(
         sb.table("copy_profit_statements").insert({
             "follow_id": follow["id"],
@@ -510,10 +559,128 @@ async def accrue(sb: Any, follow: Mapping[str, Any], *, period_start: str, perio
             "chargeable_profit": float(share.chargeable_profit),
             "share_pct": float(share.share_pct),
             "fee_amount": float(share.fee),
-            "test_mode": True,
+            "test_mode": charge["test_mode"],
+            "status": charge["status"],
+            "amount_minor": charge["amount_minor"],
+            "charge_currency": charge["charge_currency"],
+            "fx_rate": charge["fx_rate"],
         })
     )
     await _rows(
         sb.table("copy_follows").update({"high_water_mark": float(new_hwm)}).eq("id", str(follow["id"]))
     )
     return rows[0] if rows else {}
+
+
+async def overdue_follow_ids(sb: Any, *, now: Optional[datetime] = None, follow_id: Optional[str] = None) -> List[str]:
+    """Follows with a real statement unpaid for longer than ``PAYMENT_DUE_DAYS``
+    (only ``follow_id`` when given)."""
+    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=PAYMENT_DUE_DAYS)).isoformat()
+    query = (
+        sb.table("copy_profit_statements")
+        .select("follow_id")
+        .in_("status", list(UNPAID_STATUSES))
+        .lt("created_at", cutoff)
+    )
+    if follow_id:
+        query = query.eq("follow_id", str(follow_id))
+    rows = await _rows(query)
+    return sorted({str(r["follow_id"]) for r in rows if r.get("follow_id")})
+
+
+async def pause_overdue(sb: Any, *, now: Optional[datetime] = None) -> int:
+    """Pause every active follow that owes an overdue profit share. Returns how many."""
+    paused = 0
+    for follow_id in await overdue_follow_ids(sb, now=now):
+        rows = await _rows(
+            sb.table("copy_follows").update({"status": "paused"}).eq("id", follow_id).eq("status", "active")
+        )
+        paused += len(rows)
+    if paused:
+        clear_caches()
+    return paused
+
+
+async def settle_statement(sb: Any, notes: Mapping[str, Any], *, payment_id: Any, order_id: Any) -> bool:
+    """Mark a statement paid from a captured Razorpay payment.
+
+    ``notes`` are the SERVER-CREATED order's notes (billing's SEC-02 check returns them only
+    after matching the payment to the order's amount and currency), so the statement, the
+    payer and the amount were all fixed by this platform. Idempotent: an already-paid
+    statement is left as it is.
+    """
+    statement_id = str(notes.get("statement_id") or "")
+    user_id = str(notes.get("user_id") or "")
+    if not statement_id or not user_id:
+        logger.error("[F5] profit-share payment %s carries no statement_id/user_id", payment_id)
+        return False
+    rows = await _rows(
+        sb.table("copy_profit_statements")
+        .select("id, follower_id, status, provider_order_id")
+        .eq("id", statement_id)
+        .limit(1)
+    )
+    row = rows[0] if rows else None
+    if row is None or str(row.get("follower_id")) != user_id:
+        logger.critical("[F5] profit-share payment %s names a statement the payer does not own", payment_id)
+        return False
+    if row.get("status") == "paid":
+        return True
+    if order_id and row.get("provider_order_id") and str(row["provider_order_id"]) != str(order_id):
+        logger.critical("[F5] profit-share payment %s is for a different order than statement %s", payment_id, statement_id)
+        return False
+    await _rows(
+        sb.table("copy_profit_statements")
+        .update({
+            "status": "paid",
+            "paid_at": datetime.now(timezone.utc).isoformat(),
+            "provider_payment_id": str(payment_id or ""),
+        })
+        .eq("id", statement_id)
+        .in_("status", list(UNPAID_STATUSES))
+    )
+    return True
+
+
+class PaymentOrderFailed(RuntimeError):
+    """Razorpay could not create the order; nothing was charged and the statement is unchanged."""
+
+
+def create_payment_order(statement: Mapping[str, Any], *, user_id: str) -> Dict[str, Any]:
+    """Create the Razorpay order for one due statement. Synchronous (the SDK is).
+
+    The amount and the notes come from the statement row, never from the request. ``item``
+    is the spelling the existing Razorpay webhook routes on; ``statement_id`` is what
+    :func:`settle_statement` settles.
+    """
+    try:
+        from backend_app.routers.billing import _validate_keys
+
+        key_id = _validate_keys("razorpay")
+    except Exception as exc:  # noqa: BLE001 - HTTPException included
+        raise PaymentOrderFailed(f"razorpay credentials are not usable: {getattr(exc, 'detail', exc)}") from exc
+    key_secret = os.environ.get("RAZORPAY_KEY_SECRET")
+    if not key_secret:
+        raise PaymentOrderFailed("the razorpay key secret is not configured")
+    try:
+        import razorpay
+
+        client = razorpay.Client(auth=(key_id, key_secret))
+        order = client.order.create({
+            "amount": int(statement["amount_minor"]),
+            "currency": "INR",
+            "receipt": f"copy_ps_{str(statement['id'])[:30]}",
+            "notes": {
+                "user_id": user_id,
+                "item": PROFIT_SHARE_ITEM,
+                "item_key": PROFIT_SHARE_ITEM,
+                "statement_id": str(statement["id"]),
+                "currency": "INR",
+            },
+        })
+    except Exception as exc:  # noqa: BLE001 - converted to the defined outcome
+        raise PaymentOrderFailed(f"{type(exc).__name__}: {exc}") from exc
+    order_id = order.get("id") if isinstance(order, dict) else getattr(order, "id", None)
+    if not order_id:
+        raise PaymentOrderFailed("razorpay returned an order with no id")
+    return {"order_id": str(order_id), "razorpay_key": key_id, "amount": int(statement["amount_minor"]), "currency": "INR"}

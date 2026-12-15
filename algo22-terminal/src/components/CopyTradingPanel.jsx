@@ -30,7 +30,8 @@ const unwrap = (res) => res?.data ?? res;
 
 export const pricingLabel = (option) => (option.model === 'subscription'
   ? `Monthly subscription${option.monthly_price != null ? ` (${option.monthly_price})` : ''}`
-  : `Profit share: ${option.profit_share_pct}% of profit above your high-water mark (test mode)`);
+  : `Profit share: ${option.profit_share_pct}% of profit above your high-water mark${
+    option.test_mode === false ? ', charged in INR each period' : ' (test mode)'}`);
 
 function SellerSettings({ listingId, offer, onSaved }) {
   const share = offer.pricing?.options?.find((o) => o.model === 'profit_share');

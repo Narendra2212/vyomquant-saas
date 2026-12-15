@@ -3,8 +3,9 @@
  *
  * Each follow can be paused, resumed or stopped. Stopping only stops new copied trades: an
  * open position stays with your own bot, its risk limits and its kill switch. A profit-share
- * follow shows what would accrue above its high-water mark — TEST MODE, nothing is charged.
- * Start copying from a listing in the marketplace.
+ * follow shows what would accrue above its high-water mark. In test mode nothing is charged;
+ * once billing is on, each due statement has a Pay button (Razorpay Checkout, verified on the
+ * server, settled only by the payment webhook). Start copying from a listing in the marketplace.
  */
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -16,19 +17,78 @@ import { PageHeader } from '../components/ds/PageHeader';
 import { Panel } from '../components/ds/Panel';
 import { apiErrorMessage } from '../design/apiErrors';
 import { usePanelState } from '../hooks/usePanelState';
+import { CheckoutOutcome, runRazorpayCheckout } from '../utils/razorpayCheckout';
 
 const unwrap = (res) => res?.data ?? res;
 const money = (value) => (value == null ? '—' : Number(value).toFixed(2));
 
+const UNPAID = ['due', 'pending_payment'];
+const rupees = (minor) => (minor == null ? '—' : `₹${(Number(minor) / 100).toFixed(2)}`);
+
+export function Statement({ followId, statement, onPaid }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+  const pay = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const session = unwrap(await api.copyTrading.payProfitShare(followId, statement.id));
+      const outcome = await runRazorpayCheckout({
+        session,
+        verify: api.billing.verifyPayment,
+        description: `Copy-trading profit share ${statement.period_start} to ${statement.period_end}`,
+      });
+      if (outcome.status === CheckoutOutcome.VERIFIED) {
+        setMessage({ severity: 'info', text: 'Payment received. The statement is marked paid once Razorpay confirms it.' });
+        onPaid();
+      } else {
+        setMessage({ severity: 'warning', text: outcome.message || 'The payment did not complete. Nothing was charged.' });
+      }
+    } catch (err) {
+      setMessage({ severity: 'error', text: apiErrorMessage(err, 'The payment could not be started. Nothing was charged.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status = statement.status || 'test';
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2" data-testid="profit-statement">
+      <span>
+        {statement.period_start} to {statement.period_end}: {money(statement.fee_amount)} {statement.currency}
+        {status === 'test' ? ' (test mode, not charged)' : null}
+        {UNPAID.includes(status) ? ` · ${rupees(statement.amount_minor)} due` : null}
+        {status === 'paid' ? ` · ${rupees(statement.amount_minor)} paid` : null}
+        {status === 'waived' ? ' · waived (below the minimum charge)' : null}
+      </span>
+      {UNPAID.includes(status) ? (
+        <CommandButton intent="primary" onClick={pay} disabled={busy} disabledReason="The payment window is opening">
+          {busy ? 'Opening payment…' : `Pay ${rupees(statement.amount_minor)}`}
+        </CommandButton>
+      ) : null}
+      {message ? <Alert severity={message.severity} title="Profit share">{message.text}</Alert> : null}
+    </li>
+  );
+}
+
 function ProfitShare({ followId }) {
   const read = useCallback(() => api.copyTrading.profitShare(followId), [followId]);
   const share = usePanelState(read, { deps: [followId] });
-  const current = unwrap(share.data)?.current;
+  const body = unwrap(share.data);
+  const current = body?.current;
   if (!current) return null;
+  const statements = body?.statements || [];
   return (
-    <div className="mt-2 text-micro text-content-secondary" data-testid="profit-share">
-      Realised P&amp;L {money(current.realised_pnl)} · high-water mark {money(current.high_water_mark)} ·
-      profit share due {money(current.fee)} {current.currency} (test mode, not charged)
+    <div className="mt-2 flex flex-col gap-1 text-micro text-content-secondary" data-testid="profit-share">
+      <div>
+        Realised P&amp;L {money(current.realised_pnl)} · high-water mark {money(current.high_water_mark)} ·
+        profit share accruing {money(current.fee)} {current.currency}
+        {current.test_mode === false ? ' (billed at the end of the period)' : ' (test mode, not charged)'}
+      </div>
+      {statements.length ? (
+        <ul className="flex flex-col gap-1">
+          {statements.map((s) => <Statement key={s.id} followId={followId} statement={s} onPaid={share.refetch} />)}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -153,6 +213,9 @@ export default function CopyTrading() {
               </ul>
               <p className="mt-2 text-micro text-content-muted">
                 Profit share accrued (test mode, not charged): {money(unwrap(seller.data)?.profit_share_accrued_test)}
+                {unwrap(seller.data)?.billing_test_mode === false ? (
+                  <> · paid {money(unwrap(seller.data)?.profit_share_paid)} · due {money(unwrap(seller.data)?.profit_share_due)}</>
+                ) : null}
               </p>
             </Panel>
           ) : null}

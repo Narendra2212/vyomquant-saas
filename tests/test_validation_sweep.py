@@ -816,6 +816,13 @@ MUTATING_ROUTES: Tuple[MutatingRoute, ...] = (
         body=None,
     ),
     MutatingRoute(
+        key="copy_trading.pay_profit_share",
+        method="POST",
+        path=f"/api/copy-trading/follows/{_ID}/profit-share/{_ID}/pay",
+        handler="backend_app.routers.copy_trading:pay_profit_share",
+        body=None,
+    ),
+    MutatingRoute(
         key="copy_trading.admin_accrue",
         method="POST",
         path="/api/copy-trading/admin/accrue",

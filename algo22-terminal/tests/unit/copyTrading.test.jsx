@@ -13,8 +13,16 @@ const api = vi.hoisted(() => ({
     changeFollow: vi.fn(),
     profitShare: vi.fn(),
     sellerFollowers: vi.fn(),
+    payProfitShare: vi.fn(),
   },
   strategies: { create: vi.fn() },
+  billing: { verifyPayment: vi.fn() },
+}));
+
+const checkout = vi.hoisted(() => ({ runRazorpayCheckout: vi.fn() }));
+vi.mock('../../src/utils/razorpayCheckout', async (orig) => ({
+  ...(await orig()),
+  runRazorpayCheckout: checkout.runRazorpayCheckout,
 }));
 
 vi.mock('../../src/api', () => ({ api, default: api, isAuthenticated: () => true }));
@@ -35,6 +43,7 @@ const renderIn = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
 beforeEach(() => {
   Object.values(api.copyTrading).forEach((fn) => fn.mockReset());
   api.strategies.create.mockReset();
+  checkout.runRazorpayCheckout.mockReset();
 });
 afterEach(cleanup);
 
@@ -113,5 +122,50 @@ describe('CopyTrading page', () => {
     expect((await screen.findByTestId('profit-share')).textContent).toMatch(/test mode, not charged/);
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(api.copyTrading.changeFollow).toHaveBeenCalledWith('f1', 'pause'));
+  });
+});
+
+describe('profit-share collection', () => {
+  const FOLLOW = {
+    id: 'f1', listing_name: 'Momentum', symbol: 'BTC/USDT', multiplier: 1, pricing_model: 'profit_share',
+    profit_share_pct: 20, status: 'active',
+  };
+  const setup = (statements) => {
+    api.copyTrading.status.mockResolvedValue({ enabled: true });
+    api.copyTrading.listFollows.mockResolvedValue({ follows: [FOLLOW] });
+    api.copyTrading.sellerFollowers.mockResolvedValue({ listings: {} });
+    api.copyTrading.profitShare.mockResolvedValue({
+      applies: true,
+      current: { realised_pnl: 50, high_water_mark: 0, fee: 10, currency: 'USDT', test_mode: false },
+      statements,
+    });
+  };
+
+  it('labels the billed option without "test mode"', () => {
+    expect(pricingLabel({ model: 'profit_share', profit_share_pct: 15, test_mode: false })).not.toMatch(/test mode/);
+  });
+
+  it('pays a due statement through Razorpay with the server-created order', async () => {
+    setup([{ id: 's1', period_start: '2026-02-01', period_end: '2026-02-28', fee_amount: 10, currency: 'USDT', status: 'due', amount_minor: 85500 }]);
+    const session = { order_id: 'order_X', razorpay_key: 'rzp_live_k', amount: 85500, currency: 'INR' };
+    api.copyTrading.payProfitShare.mockResolvedValue(session);
+    checkout.runRazorpayCheckout.mockResolvedValue({ status: 'verified' });
+    renderIn(<CopyTrading />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹855.00' }));
+    await waitFor(() => expect(api.copyTrading.payProfitShare).toHaveBeenCalledWith('f1', 's1'));
+    await waitFor(() => expect(checkout.runRazorpayCheckout).toHaveBeenCalled());
+    expect(checkout.runRazorpayCheckout.mock.calls[0][0].session).toEqual(session);
+    expect(checkout.runRazorpayCheckout.mock.calls[0][0].verify).toBe(api.billing.verifyPayment);
+  });
+
+  it('shows no Pay button for paid, waived or test statements', async () => {
+    setup([
+      { id: 'a', period_start: '2026-01-01', period_end: '2026-01-31', fee_amount: 10, currency: 'USDT', status: 'paid', amount_minor: 85500 },
+      { id: 'b', period_start: '2025-12-01', period_end: '2025-12-31', fee_amount: 0, currency: 'USDT', status: 'waived' },
+      { id: 'c', period_start: '2025-11-01', period_end: '2025-11-30', fee_amount: 5, currency: 'USDT', status: 'test' },
+    ]);
+    renderIn(<CopyTrading />);
+    expect((await screen.findAllByTestId('profit-statement')).length).toBe(3);
+    expect(screen.queryByRole('button', { name: /^Pay/ })).toBeNull();
   });
 });

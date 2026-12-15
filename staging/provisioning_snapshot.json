@@ -1041,6 +1041,28 @@
     ],
     [
       "copy_profit_statements",
+      "amount_minor",
+      "bigint",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "charge_currency",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
       "chargeable_profit",
       "numeric",
       "",
@@ -1107,6 +1129,17 @@
     ],
     [
       "copy_profit_statements",
+      "fx_rate",
+      "numeric",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
       "hwm_after",
       "numeric",
       "",
@@ -1140,6 +1173,17 @@
     ],
     [
       "copy_profit_statements",
+      "paid_at",
+      "timestamp with time zone",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
       "period_end",
       "date",
       "",
@@ -1155,6 +1199,28 @@
       "date",
       "",
       "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "provider_order_id",
+      "text",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "provider_payment_id",
+      "text",
+      "",
+      "YES",
       "",
       "NO",
       "",
@@ -1189,6 +1255,17 @@
       "",
       "NO",
       "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "status",
+      "text",
+      "",
+      "NO",
+      "'test'::text",
       "NO",
       "",
       "NEVER"
@@ -18217,8 +18294,18 @@
     ],
     [
       "copy_profit_statements",
+      "idx_cps_unpaid",
+      "CREATE INDEX idx_cps_unpaid ON public.copy_profit_statements USING btree (follow_id, created_at) WHERE (status = ANY (ARRAY['due'::text, 'pending_payment'::text]))"
+    ],
+    [
+      "copy_profit_statements",
       "uq_cps_follow_period",
       "CREATE UNIQUE INDEX uq_cps_follow_period ON public.copy_profit_statements USING btree (follow_id, period_start)"
+    ],
+    [
+      "copy_profit_statements",
+      "uq_cps_provider_order",
+      "CREATE UNIQUE INDEX uq_cps_provider_order ON public.copy_profit_statements USING btree (provider_order_id)"
     ],
     [
       "copy_signal_log",
@@ -29678,6 +29765,11 @@
       "step1"
     ],
     [
+      "migrations/090_f5_profit_share_collection.sql",
+      "dc7f52d94071ca411acebab91f0f136feb6785480766e83232f101d0bb35314f",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -31393,9 +31485,21 @@
     ],
     [
       "copy_profit_statements",
+      "chk_cps_charge",
+      "c",
+      "CHECK (((status <> ALL (ARRAY['due'::text, 'pending_payment'::text, 'paid'::text])) OR ((amount_minor >= 100) AND (charge_currency = 'INR'::text))))"
+    ],
+    [
+      "copy_profit_statements",
       "chk_cps_fee",
       "c",
       "CHECK (((fee_amount >= (0)::numeric) AND (chargeable_profit >= (0)::numeric)))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_paid",
+      "c",
+      "CHECK (((status <> 'paid'::text) OR ((provider_payment_id IS NOT NULL) AND (paid_at IS NOT NULL))))"
     ],
     [
       "copy_profit_statements",
@@ -31405,15 +31509,27 @@
     ],
     [
       "copy_profit_statements",
-      "chk_cps_test_mode",
+      "chk_cps_status",
       "c",
-      "CHECK (test_mode)"
+      "CHECK ((status = ANY (ARRAY['test'::text, 'due'::text, 'pending_payment'::text, 'paid'::text, 'waived'::text])))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_test_status",
+      "c",
+      "CHECK ((test_mode = (status = 'test'::text)))"
     ],
     [
       "copy_profit_statements",
       "uq_cps_follow_period",
       "u",
       "UNIQUE (follow_id, period_start)"
+    ],
+    [
+      "copy_profit_statements",
+      "uq_cps_provider_order",
+      "u",
+      "UNIQUE (provider_order_id)"
     ],
     [
       "copy_signal_log",

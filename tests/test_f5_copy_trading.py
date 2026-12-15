@@ -279,6 +279,14 @@ class _Q:
         self.filters.append(("in", col, [str(v) for v in vals]))
         return self
 
+    def lt(self, col, val):
+        self.filters.append(("lt", col, val))
+        return self
+
+    def is_(self, col, val):
+        self.filters.append(("is", col, val))
+        return self
+
     def order(self, *_a, **_k):
         return self
 
@@ -309,6 +317,10 @@ class _Q:
             if op == "gt" and not (have is not None and float(have) > float(val)):
                 return False
             if op == "gte" and not (have is not None and str(have) >= str(val)):
+                return False
+            if op == "lt" and not (have is not None and str(have) < str(val)):
+                return False
+            if op == "is" and val == "null" and have is not None:
                 return False
         return True
 
@@ -691,6 +703,188 @@ class TestRoutes:
     def test_admin_accrual_is_test_mode(self, client, flag_on):
         client.post("/api/copy-trading/follows", json=_follow_body())
         res = client.post("/api/copy-trading/admin/accrue", json={"period_start": "2026-02-01", "period_end": "2026-02-28"})
-        assert res.status_code == 200 and res.json() == {"written": 1, "skipped": 0, "test_mode": True}
+        assert res.status_code == 200 and res.json() == {"written": 1, "skipped": 0, "paused_overdue": 0, "test_mode": True}
         again = client.post("/api/copy-trading/admin/accrue", json={"period_start": "2026-02-01", "period_end": "2026-02-28"})
         assert again.json()["skipped"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Profit-share collection (090, behind COPY_PROFIT_SHARE_BILLING_ENABLED)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def billing_on(monkeypatch):
+    monkeypatch.setenv(CT.BILLING_ENV, "true")
+    monkeypatch.setenv(CT.RATE_ENV, "85.5")
+
+
+class TestBillingSwitch:
+    def test_off_by_default_and_needs_a_rate(self, monkeypatch):
+        monkeypatch.delenv(CT.BILLING_ENV, raising=False)
+        monkeypatch.delenv(CT.RATE_ENV, raising=False)
+        assert CT.billing_enabled() is False
+        monkeypatch.setenv(CT.BILLING_ENV, "true")
+        assert CT.billing_enabled() is False
+        for bad in ("", "abc", "0", "-1", "nan", "inf"):
+            monkeypatch.setenv(CT.RATE_ENV, bad)
+            assert CT.billing_enabled() is False, bad
+        monkeypatch.setenv(CT.RATE_ENV, "85")
+        assert CT.billing_enabled() is True
+
+    def test_charge_is_test_mode_while_off(self, monkeypatch):
+        monkeypatch.delenv(CT.BILLING_ENV, raising=False)
+        assert CT.statement_charge(Decimal("10")) == {
+            "test_mode": True, "status": "test", "amount_minor": None, "charge_currency": None, "fx_rate": None,
+        }
+
+    def test_charge_converts_to_paise(self, billing_on):
+        c = CT.statement_charge(Decimal("10"))
+        assert c["status"] == "due" and c["test_mode"] is False
+        assert c["amount_minor"] == 85500 and c["charge_currency"] == "INR"
+
+    def test_a_tiny_or_zero_fee_is_waived_not_rounded_up(self, billing_on):
+        assert CT.statement_charge(Decimal("0"))["status"] == "waived"
+        assert CT.statement_charge(Decimal("0.01"))["status"] == "waived"  # 0.855 INR < 1 INR
+        assert CT.statement_charge(Decimal("0.0117"))["amount_minor"] == 100
+
+
+def _statement(sb, **over):
+    row = {
+        "id": str(uuid.uuid4()), "follow_id": over.pop("follow_id"), "follower_id": FOLLOWER, "seller_id": SELLER,
+        "status": "due", "amount_minor": 85500, "charge_currency": "INR", "provider_order_id": None,
+        "fee_amount": 10, "created_at": "2026-02-28T00:00:00+00:00", "test_mode": False,
+    }
+    row.update(over)
+    sb.rows.setdefault("copy_profit_statements", []).append(row)
+    return row
+
+
+class TestPayRoute:
+    def _follow(self, client):
+        return client.post("/api/copy-trading/follows", json=_follow_body()).json()["follow"]["id"]
+
+    def test_refused_in_test_mode(self, client, flag_on, monkeypatch):
+        monkeypatch.delenv(CT.BILLING_ENV, raising=False)
+        fid = self._follow(client)
+        st = _statement(client.sb, follow_id=fid)
+        res = client.post(f"/api/copy-trading/follows/{fid}/profit-share/{st['id']}/pay")
+        assert res.status_code == 409 and res.json()["detail"]["error"] == "BILLING_TEST_MODE"
+
+    def test_creates_one_order_from_the_statement_and_reuses_it(self, client, flag_on, billing_on, monkeypatch):
+        from backend_app.routers import billing as billing_mod
+
+        calls = []
+
+        def fake_order(statement, *, user_id):
+            calls.append((statement["id"], user_id, statement["amount_minor"]))
+            return {"order_id": "order_X", "razorpay_key": "rzp_live_k", "amount": statement["amount_minor"], "currency": "INR"}
+
+        monkeypatch.setattr(CT, "create_payment_order", fake_order)
+        monkeypatch.setattr(billing_mod, "_validate_keys", lambda provider: "rzp_live_k")
+        fid = self._follow(client)
+        st = _statement(client.sb, follow_id=fid)
+        first = client.post(f"/api/copy-trading/follows/{fid}/profit-share/{st['id']}/pay")
+        assert first.status_code == 200 and first.json()["order_id"] == "order_X" and first.json()["amount"] == 85500
+        assert st["status"] == "pending_payment" and st["provider_order_id"] == "order_X"
+        again = client.post(f"/api/copy-trading/follows/{fid}/profit-share/{st['id']}/pay")
+        assert again.json()["order_id"] == "order_X" and len(calls) == 1
+        assert calls == [(st["id"], FOLLOWER, 85500)]
+
+    def test_paid_waived_and_foreign_statements_are_refused(self, client, flag_on, billing_on, monkeypatch):
+        monkeypatch.setattr(CT, "create_payment_order", lambda *a, **k: pytest.fail("no order"))
+        fid = self._follow(client)
+        for status in ("paid", "waived", "test"):
+            st = _statement(client.sb, follow_id=fid, status=status)
+            res = client.post(f"/api/copy-trading/follows/{fid}/profit-share/{st['id']}/pay")
+            assert res.status_code == 409 and res.json()["detail"]["error"] == "STATEMENT_NOT_PAYABLE"
+        other = _statement(client.sb, follow_id=fid, follower_id=OTHER)
+        assert client.post(f"/api/copy-trading/follows/{fid}/profit-share/{other['id']}/pay").status_code == 404
+
+    def test_order_failure_charges_nothing_and_leaves_the_statement(self, client, flag_on, billing_on, monkeypatch):
+        def boom(*_a, **_k):
+            raise CT.PaymentOrderFailed("down")
+
+        monkeypatch.setattr(CT, "create_payment_order", boom)
+        fid = self._follow(client)
+        st = _statement(client.sb, follow_id=fid)
+        res = client.post(f"/api/copy-trading/follows/{fid}/profit-share/{st['id']}/pay")
+        assert res.status_code == 503 and st["status"] == "due" and st["provider_order_id"] is None
+
+    def test_resume_is_refused_while_a_statement_is_overdue(self, client, flag_on):
+        fid = self._follow(client)
+        client.post(f"/api/copy-trading/follows/{fid}/pause")
+        st = _statement(client.sb, follow_id=fid, created_at="2020-01-01T00:00:00+00:00")
+        res = client.post(f"/api/copy-trading/follows/{fid}/resume")
+        assert res.status_code == 409 and res.json()["detail"]["error"] == "UNPAID_PROFIT_SHARE"
+        st["status"] = "paid"
+        assert client.post(f"/api/copy-trading/follows/{fid}/resume").json()["follow"]["status"] == "active"
+
+    def test_accrual_pauses_overdue_follows(self, client, flag_on):
+        fid = self._follow(client)
+        _statement(client.sb, follow_id=fid, created_at="2020-01-01T00:00:00+00:00")
+        res = client.post("/api/copy-trading/admin/accrue", json={"period_start": "2026-03-01", "period_end": "2026-03-31"})
+        assert res.json()["paused_overdue"] == 1
+        assert next(f for f in client.sb.rows["copy_follows"] if f["id"] == fid)["status"] == "paused"
+
+    def test_a_recent_unpaid_statement_does_not_pause(self, client, flag_on):
+        fid = self._follow(client)
+        _statement(client.sb, follow_id=fid, created_at="2999-01-01T00:00:00+00:00")
+        assert run(CT.pause_overdue(client.sb)) == 0
+
+
+class TestSettlement:
+    def _sb(self, **over):
+        sb = _store()
+        row = {"id": "st1", "follow_id": "f1", "follower_id": FOLLOWER, "status": "pending_payment", "provider_order_id": "order_X"}
+        row.update(over)
+        sb.rows["copy_profit_statements"] = [row]
+        return sb, row
+
+    def test_settles_the_payers_statement(self):
+        sb, row = self._sb()
+        assert run(CT.settle_statement(sb, {"statement_id": "st1", "user_id": FOLLOWER}, payment_id="pay_1", order_id="order_X"))
+        assert row["status"] == "paid" and row["provider_payment_id"] == "pay_1" and row["paid_at"]
+
+    def test_refuses_another_users_statement(self):
+        sb, row = self._sb()
+        assert not run(CT.settle_statement(sb, {"statement_id": "st1", "user_id": OTHER}, payment_id="pay_1", order_id="order_X"))
+        assert row["status"] == "pending_payment"
+
+    def test_refuses_a_different_order(self):
+        sb, row = self._sb()
+        assert not run(CT.settle_statement(sb, {"statement_id": "st1", "user_id": FOLLOWER}, payment_id="pay_1", order_id="order_Y"))
+        assert row["status"] == "pending_payment"
+
+    def test_is_idempotent(self):
+        sb, row = self._sb(status="paid", provider_payment_id="pay_1")
+        assert run(CT.settle_statement(sb, {"statement_id": "st1", "user_id": FOLLOWER}, payment_id="pay_2", order_id="order_X"))
+        assert row["provider_payment_id"] == "pay_1"
+
+    def test_the_webhook_routes_profit_share_to_settlement(self, monkeypatch):
+        from backend_app.routers import billing as billing_mod
+
+        seen = {}
+
+        async def fake_settle(sb, notes, *, payment_id, order_id):
+            seen.update(notes=notes, payment_id=payment_id, order_id=order_id)
+            return True
+
+        monkeypatch.setattr(CT, "settle_statement", fake_settle)
+        monkeypatch.setattr(billing_mod, "_background_sb", lambda: object())
+        order_notes = {"user_id": FOLLOWER, "item": CT.PROFIT_SHARE_ITEM, "statement_id": "st1", "currency": "INR"}
+        meta = billing_mod._razorpay_settlement_metadata(order_notes, {"id": "pay_1", "order_id": "order_X", "amount": 85500})
+        run(billing_mod._apply_billing_entitlement(FOLLOWER, CT.PROFIT_SHARE_ITEM, False, meta, provider="razorpay"))
+        assert seen == {"notes": {**meta, "user_id": FOLLOWER}, "payment_id": "pay_1", "order_id": "order_X"}
+
+
+def test_migration_090_lifts_test_mode_with_coherence_checks():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "backend_app/migrations"
+    sql = (root / "090_f5_profit_share_collection.sql").read_text()
+    assert "DROP CONSTRAINT IF EXISTS chk_cps_test_mode" in sql
+    assert "CHECK (test_mode = (status = 'test'))" in sql
+    assert "amount_minor >= 100 AND charge_currency = 'INR'" in sql
+    assert "UNIQUE (provider_order_id)" in sql
+    assert (root / "rollback/090_f5_rollback.sql").exists()
