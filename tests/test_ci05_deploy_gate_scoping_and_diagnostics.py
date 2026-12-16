@@ -8,18 +8,27 @@ TWO DEFECTS, BOTH INTRODUCED BY THE CI-04 CHANGE THAT MADE THE GATE REQUIRE A SE
    named its set explicitly; `03-deploy.yml` did not, so it inherited the default —
    including the two browser sweeps.
 
-   `11 Layout` and `14 Accessibility` trigger on `push` to main only under
-   `paths: algo22-terminal/**` (or their own workflow file). A release that touches
-   `backend_app/**`, `migrations/**` or `tests/**` and nothing in the frontend matches
-   neither path, so NEITHER WORKFLOW RUNS for that SHA. The gate then looked for their
-   runs, found none, and a missing run is correctly a refusal — so no backend-only
-   commit could ever deploy, and the only way out would have been `allow_untested`,
-   which exists for dispatching an older commit rather than for routine releases.
+   At the time of this repair `11 Layout` and `14 Accessibility` triggered on `push` to
+   main only under `paths: algo22-terminal/**` (or their own workflow file). A release
+   that touches `backend_app/**`, `migrations/**` or `tests/**` and nothing in the
+   frontend matches neither path, so NEITHER WORKFLOW RAN for that SHA. The gate then
+   looked for their runs, found none, and a missing run is correctly a refusal — so no
+   backend-only commit could ever deploy, and the only way out would have been
+   `allow_untested`, which exists for dispatching an older commit rather than for
+   routine releases.
 
-   The repair is scoping, not deletion: the backend deploy asks for the three gates that
-   can report on a backend commit, and the frontend deploy still asks for all five.
-   Removing the sweeps' path filters would have been the wrong repair — it would run a
-   full browser sweep on every backend commit to satisfy a gate that does not need it.
+   The repair here is scoping, not deletion: the backend deploy asks for the three gates
+   that can report on a backend commit, and the frontend deploy still asks for all five.
+
+   MAIN REPAIRED THE SAME DEADLOCK FROM THE OTHER END, INDEPENDENTLY. `c677f70c` deleted
+   `paths:` from both sweeps' PUSH trigger, so every commit on `main` now produces a run
+   whether or not it touches the frontend. The two repairs do not conflict — they are
+   belt and braces — but they have different costs: main's makes every backend merge pay
+   for a full browser sweep, while scoping the gate does not. Because the frontend
+   deploy gate still needs both verdicts for the commit it deploys, restoring the push
+   filters is a judgement call for the owner and is deliberately NOT made here. What is
+   asserted below is the half that is unambiguous: the `pull_request` filters stay, so a
+   backend pull request never starts a browser.
 
 2. THE GATE MIS-REPORTED WHICH WORKFLOW WAS MISSING.
    Three messages inside `_gate_one()` interpolated the module-level `WORKFLOW_NAME`
@@ -371,20 +380,32 @@ def test_every_required_name_in_both_deploys_matches_a_real_workflow():
         assert required in names, f"required workflow name has no workflow file: {required}"
 
 
-def test_the_browser_sweeps_keep_their_path_filters():
-    """The repair must not be "make the sweeps run on everything".
+def test_the_browser_sweeps_keep_their_pull_request_path_filters():
+    """The repair must not be "make the sweeps run on every pull request".
 
-    Deleting these filters would turn every backend commit into a full browser sweep to
-    satisfy a gate that does not need the answer. Scoping the gate is the cheaper and
-    more honest fix, and this asserts the expensive one was not taken instead.
+    Deleting the `pull_request` filter would turn every backend pull request into a full
+    browser sweep to satisfy a gate that does not need the answer. Scoping the gate is
+    the cheaper and more honest fix, and this asserts the expensive one was not taken in
+    its place.
+
+    THE PUSH TRIGGER IS DELIBERATELY UNFILTERED, AND THAT IS NOT THIS CHANGE'S DOING.
+    `c677f70c` on main removed `paths:` from both sweeps' push trigger so that every
+    commit on `main` produces a run, because the FRONTEND deploy gate still requires
+    both verdicts for the exact commit it deploys. Scoping the backend gate removes the
+    backend half of that pressure but not the frontend half, so this test does not
+    demand the push filter back: it pins only that the push trigger still exists and is
+    still restricted to `main`. An unrestricted push trigger would sweep every branch,
+    which is the expensive mistake that remains worth catching here.
     """
     for filename in ("11-layout.yml", "14-a11y.yml"):
         doc = yaml.safe_load(open(os.path.join(WF, filename), encoding="utf-8"))
         triggers = doc[True]  # PyYAML parses the `on:` key as the boolean True
-        for event in ("pull_request", "push"):
-            assert "paths" in triggers[event], (
-                f"{filename}: the {event} trigger lost its path filter"
-            )
-            assert any(
-                "algo22-terminal" in p for p in triggers[event]["paths"]
-            ), f"{filename}: the {event} path filter no longer scopes to the frontend"
+        assert "paths" in triggers["pull_request"], (
+            f"{filename}: the pull_request trigger lost its path filter"
+        )
+        assert any(
+            "algo22-terminal" in p for p in triggers["pull_request"]["paths"]
+        ), f"{filename}: the pull_request path filter no longer scopes to the frontend"
+        assert triggers["push"]["branches"] == ["main"], (
+            f"{filename}: the push trigger must stay restricted to main"
+        )
