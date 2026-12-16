@@ -2,8 +2,9 @@
 
 Route-by-route implementation and testing status for the UI/UX transformation programme.
 
-**Branch:** `feat/mobile-readonly-monitoring`
-**Base:** `origin/main` at `a31a172e` (main has since advanced to `b443c69b`; see §4)
+**Branch:** `feat/mobile-readonly-pages`, cut from `origin/main` at `706cdea2`
+**Already merged:** `feat/mobile-readonly-monitoring` → PR #557 → `main` at `706cdea2`
+**Open:** PR #560 (draft)
 **Workspace:** `C:\Users\aa\vq-canonical` — worktree of the canonical GitHub repository
 **Frontend workspace:** `algo22-terminal` (Vite + React 18 + React Router + Tailwind 4) — verified, not assumed
 
@@ -75,14 +76,14 @@ the tree.
 | Path | Component | Mobile read-only | Status |
 |---|---|---|---|
 | `/app` | → `/app/dashboard` | n/a | Not started |
-| `/app/dashboard` | `Dashboard` | READ_ONLY | Partially complete |
-| `/app/live-trading` | `LiveTrading` | READ_ONLY | Partially complete |
-| `/app/paper-trading` | `PaperTrading` | READ_ONLY | Partially complete |
-| `/app/strategies` | `Strategies` | READ_ONLY | Partially complete |
-| `/app/strategies/:strategyId` | `StrategyDetail` | READ_ONLY | Not started |
-| `/app/trades` | `TradeHistory` | READ_ONLY | Partially complete |
-| `/app/signal-trace` | `SignalTrace` | READ_ONLY | Partially complete |
-| `/app/signal-trace/:signalId` | `SignalTrace` | READ_ONLY | Not started |
+| `/app/dashboard` | `Dashboard` | READ_ONLY | Partially complete — header done, body not |
+| `/app/live-trading` | `LiveTrading` | READ_ONLY | Partially complete — header done, body not |
+| `/app/paper-trading` | `PaperTrading` | READ_ONLY | Partially complete — header done, body not |
+| `/app/strategies` | `Strategies` | READ_ONLY | Partially complete — header done, body not |
+| `/app/strategies/:strategyId` | `StrategyDetail` | READ_ONLY | Not started — shares no header change |
+| `/app/trades` | `TradeHistory` | READ_ONLY | Partially complete — header done, body not |
+| `/app/signal-trace` | `SignalTrace` | READ_ONLY | Partially complete — header done, filters moved to body; `<h1>` still truncates |
+| `/app/signal-trace/:signalId` | `SignalTrace` | READ_ONLY | Partially complete — shares the header; detail body not reviewed |
 | `/app/builder` | `StrategyBuilder` | UNSUPPORTED | Not started |
 | `/app/backtest` | `Backtester` | UNSUPPORTED | Not started |
 | `/app/backtester` | `Backtester` | UNSUPPORTED | Not started — duplicate path, same component |
@@ -108,9 +109,9 @@ the tree.
 
 ## 3. What "Partially complete" covers on the six read-only routes
 
-Three things landed on this branch, and none of them is a visual redesign of the
-six pages. The pages still render their desktop composition on a phone; what changed
-is that the tier exists, refuses writes, and no longer clips its header.
+The tier exists, refuses writes, and all six now have a correct phone HEADER.
+Below the header they still render their desktop composition, which is why none of
+them is `Complete`.
 
 1. **`19e2519b` — read-only access tier.** `ACCESS.READ_ONLY` plus
    `READ_ONLY_ROUTES`, reachable only from the branch that previously returned
@@ -122,20 +123,40 @@ is that the tier exists, refuses writes, and no longer clips its header.
    40px mobile-only row whose height is reserved unconditionally, so
    `ShellRouteFallback` and the resolved page match by construction. Opt-in
    `secondary` prop; nothing is duplicated into it. 26 PageHeader tests pass.
-3. **`a9078d70` — header control group no longer clips.** See §5.
+3. **`a9078d70` — header control group no longer clips.** The trailing `meta`/`actions`
+   group was `shrink-0`, so on a phone it left the box rather than adapting. It now
+   scrolls below `md`; `md:` restores the previous box byte-for-byte.
+4. **`8ed58fe9` — Dashboard phone header.** Subtitle withheld below `md`, the two
+   selectors moved to the secondary row, Refresh reduced to its icon, and the
+   Emergency Halt disabled with the width named. See §5.2.
+5. **`6abdc57e` — the other five routes.** Same treatment on Live Trading, Paper
+   Trading, Strategies, Trade History and Signal Trace. Reads relabelled; controls
+   that cannot work disabled or withheld with the reason stated once; Signal Trace's
+   filters relocated into the page body.
 
-**Still outstanding on all six:** a genuine mobile presentation. The brief asks for
-mobile information architecture rather than shrunken desktop layouts, and these six
-pages have not had it. Dense tables, multi-panel compositions and chart containers
-still lay out as they do on a desktop.
+**Still outstanding on all six:** mobile information architecture BELOW the header.
+Dense tables, multi-panel grids and chart containers still lay out as they do on a
+desktop. The brief asks for mobile IA rather than shrunken desktop layouts, and only
+the header has had it.
 
-## 4. Base divergence
+A caveat on how far that can currently be verified: the tables and charts render
+from live reads, and this workspace has no backend, so every screenshot shows the
+disconnected state. Panel chrome, headers, empty and error states are therefore
+verified; populated table and chart behaviour at phone width is **not**, and should
+not be claimed until it is seen with data.
 
-This branch was cut from `a31a172e`. `origin/main` has since advanced seven commits
-to `b443c69b`. Those seven touch `Dockerfile`, `backend_app/migrations/*`,
-`scripts/*`, Python tests and one SPA-rewrite harness test — **no overlap** with the
-nine frontend files this branch changes, so it merges cleanly. The branch has not
-been rebased, per the standing instruction against unreviewed rebases.
+## 4. Branch history
+
+The first six commits were cut from `a31a172e`, while `main` advanced underneath
+them to `b443c69b` and then `706cdea2`. None of those upstream commits touched a
+file this work changes — they are `Dockerfile`, `backend_app/migrations/*`,
+`scripts/*`, Python tests, an SPA-rewrite harness test and the SEO robots work — so
+the branch merged cleanly without a rebase. Nothing here has been rebased, per the
+standing instruction against unreviewed rebases.
+
+`feat/mobile-readonly-monitoring` was merged into `main` as PR **#557**. The current
+branch, `feat/mobile-readonly-pages`, is cut from the resulting `706cdea2` and is
+open as draft PR **#560**.
 
 ## 5. Verification evidence
 
@@ -155,7 +176,7 @@ expired; it authorises no request and the backend never sees it.
 | `/app/paper-trading` | 11px |
 | `/app/live-trading` | 0px |
 
-**After** — all nine targets, 9 passed in 54.1s:
+**After** — all nine targets, and still clean after every subsequent change:
 
 | Target | Document overflow | User-scrollable X | Unclipped elements |
 |---|---|---|---|
@@ -178,17 +199,41 @@ clipped off; it does not assert reachability inside the nested scrollport. The
 residual `OVERFLOWS-SELF` entries reported with `client=1` are text-truncation
 boxes (`truncate` → `overflow: hidden`), which are intentional and pre-existing.
 
-Test suites on this branch:
+### 5.2 What the diagnostic could not see
+
+This is the most useful thing learned in this work, and it is a limit of the metric
+rather than of the implementation.
+
+**Six defects were found by screenshot. Three were invisible to every numeric
+check** — `overflow`, `scrollWidth` and `USER-SCROLLABLE-X` all read zero while the
+page was visibly wrong, because none of the three widened the document:
+
+| Defect | Route | Why the metric missed it |
+|---|---|---|
+| `<h1>` overlapping the environment chips | Dashboard | A collision is not an overflow. Nothing extended past the viewport. |
+| `<h1>` squeezed to `C..`, then `S...` | Dashboard, Strategies | A truncated box is inside its bounds by definition. |
+| Two `Field`s drawn on top of the environment badge; second select sliced in half | Signal Trace | Vertical clipping inside a fixed-height row. The metric measures width. |
+
+Two of those were introduced by earlier commits in this same series and found only
+on the next screenshot pass. The diagnostic remains worth running — it is what
+proved the document never scrolls sideways — but it must not be read as "the page
+looks right".
+
+### 5.3 Test suites
 
 | Suite | Result |
 |---|---|
-| `tests/unit/shell` | 231 passed (9 files) |
-| `tests/unit/ds/PageHeader.test.jsx` | 26 passed |
-| `tests/unit/guards` | 251 passed (16 files) |
-| `npm run build` | succeeds, 44.68s |
+| `tests/unit/ds`, `shell`, `guards` | 1088 passed (52 files) |
+| `guards`, `pages`, signal trace, strategy, live trading | 772 passed (48 files) |
+| `tests/unit/pages` + dashboard + liveTrading | 519 passed (38 files) |
+| `npm run build` | succeeds |
 | `@diag` overflow spec | 9 passed |
 
-A full-suite regression has **not** been run on this branch.
+Page tests required no changes, because `useViewportAccess` returns `DESKTOP` with
+no provider above it — a page mounted outside the shell behaves exactly as before,
+which is what `DEFAULT_CONTEXT` exists for.
+
+A full-suite regression has **not** been run.
 
 ## 6. Known pre-existing failure
 
