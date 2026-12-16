@@ -61,7 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx  # noqa: E402
 
-from backend_app.backend import platform_catalog as catalog  # noqa: E402
+from scripts import platform_catalog as catalog  # noqa: E402
 
 #: The day the evidence windows end on. Fixed, not "today", so a re-run measures the same
 #: windows and finds the backtests it already ran.

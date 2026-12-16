@@ -1,5 +1,5 @@
 """
-backend_app/backend/platform_catalog.py - the platform-listed strategy catalog.
+scripts/platform_catalog.py - the platform-listed strategy catalog.
 
 WHAT THIS IS
 ------------

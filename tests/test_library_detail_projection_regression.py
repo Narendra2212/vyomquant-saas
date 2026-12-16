@@ -192,6 +192,8 @@ def _seeded_library_row(listing_id: str = LISTING_ID) -> Dict[str, Any]:
         "backtest_win_rate_pct": "56.0",
         "backtest_profit_factor": "1.9",
         "backtest_total_trades": 120,
+        # Who published the listing (092): a creator, or the platform itself.
+        "listing_source": "creator",
         # ── The publish-time filter columns (PUBLISHED-visible) ──
         "is_active": True,
         "moderation_status": "approved",

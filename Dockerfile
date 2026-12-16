@@ -64,6 +64,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy canonical backend package
 COPY --chown=appuser:appuser backend_app/ ./backend_app/
 
+# The platform-listed strategy seeder, run as a one-off ECS task
+# (python scripts/seed_platform_catalog.py) against the deployed API.
+COPY --chown=appuser:appuser scripts/seed_platform_catalog.py scripts/platform_catalog.py ./scripts/
+
 # Copy startup scripts
 COPY --chown=appuser:appuser startup.sh healthcheck.sh ./
 RUN chmod +x startup.sh healthcheck.sh
