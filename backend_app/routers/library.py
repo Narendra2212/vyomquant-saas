@@ -2041,6 +2041,7 @@ async def get_library_detail(
                 row, evidence_summaries, creator_alias
             ),
             "recent_ratings": recent_ratings,
+            "disclosures": _published_disclosures(lib_id, svc),
             **user_context,
         }
     except (ValueError, _money.MoneyError) as exc:
@@ -2057,10 +2058,71 @@ async def get_library_detail(
 # POST /api/library — Publish a strategy
 # ─────────────────────────────────────────────────────────────────────────────
 
+#: The buyer-facing columns of `marketplace_listing_disclosures` (077). Explicit, so a column a
+#: later migration adds there reaches no caller by default.
+_DISCLOSURE_SELECT = (
+    "version,supported_pairs,supported_exchanges,min_recommended_capital,"
+    "max_recommended_capital,capital_currency,declared_max_drawdown_pct,"
+    "risk_classification,max_leverage,leverage_disclosure,strategy_limitations,"
+    "investor_disclosures,published_at"
+)
+
+
+def _published_disclosures(lib_id: str, svc) -> Optional[Dict[str, Any]]:
+    """The Listing's latest PUBLISHED disclosure row, or ``None`` when it has none.
+
+    Only a row with ``published_at`` set is served: an unpublished row is a draft the seller can
+    still edit. A failed read is logged and answered ``None`` - the disclosures supplement the
+    detail page, and the rest of the page is still true without them.
+    """
+    try:
+        resp = (
+            svc.table("marketplace_listing_disclosures")
+            .select(_DISCLOSURE_SELECT)
+            .eq("listing_id", lib_id)
+            .not_.is_("published_at", "null")
+            .order("published_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:
+        logger.warning(f"Failed to read disclosures for {lib_id}: {exc}")
+        return None
+    rows = getattr(resp, "data", None) or []
+    if not rows or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    return {key: row.get(key) for key in _DISCLOSURE_SELECT.split(",")}
+
+
 _LATEST_RUN_SELECT = (
     "id, total_return_pct, sharpe_ratio, max_drawdown, win_rate, profit_factor, "
     "total_trades, start_date, end_date, initial_capital"
 )
+
+
+def _is_platform_account(svc, user_id: str) -> bool:
+    """Whether ``user_id`` publishes on the platform's behalf (``platform_accounts``, 092).
+
+    A read failure is a 500: guessing 'creator' would make the insert fail the table's
+    listing-source trigger for a platform account, and guessing 'platform' would mislabel a
+    creator's listing.
+    """
+    try:
+        resp = (
+            svc.table("platform_accounts")
+            .select("user_id")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:
+        logger.error(f"publish_strategy platform account read error: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to publish strategy. Please try again.",
+        )
+    return bool(resp.data)
 
 
 def _backtest_result_from_latest_run(svc, strategy_id: str, user_id: str):
@@ -2262,6 +2324,11 @@ async def publish_strategy(
     # 6. Build library_strategies row
     now_ts = datetime.now(timezone.utc).isoformat()
 
+    # Migration 092: a listing VyomQuant publishes from one of its platform accounts is a
+    # PLATFORM listing. Decided here from `platform_accounts`, never from the request, and
+    # enforced again by the table's `trg_ls_listing_source` trigger.
+    listing_source = "platform" if _is_platform_account(svc, user_id) else "creator"
+
     # The heuristic evaluation score, the free/paid score gate and the
     # 29.99 / 49.99 / 99.99 / 199.99 suggested-price points were removed here
     # (task 15.1, Requirement 8.11). Pricing is no longer decided on the publish
@@ -2273,6 +2340,7 @@ async def publish_strategy(
 
     insert_payload = {
         "author_id": user_id,
+        "listing_source": listing_source,
         "source_strategy_id": strategy_id,
         "name": strategy["name"],
         "description": payload.description,
@@ -5505,7 +5573,12 @@ async def create_submission_route(
     caller = {"id": user_id, "tenant_id": user.get("tenant_id")}
 
     # ── The Eligibility_Gate decides; this layer only maps the verdict ──
-    verdict = await _eligibility_gate.evaluate(caller, strategy_id, backtest_ids, svc)
+    # `platform_listing=True` asks for the platform evaluation (migration 092). The gate grants
+    # it only when the caller is a `platform_accounts` row; every creator is evaluated
+    # exactly as before, live-history criterion included.
+    verdict = await _eligibility_gate.evaluate(
+        caller, strategy_id, backtest_ids, svc, platform_listing=True
+    )
 
     if verdict.unevaluable:
         # A read did not complete: eligibility is *unknown*, a 503, not a 422 "not eligible".

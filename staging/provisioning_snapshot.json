@@ -3340,6 +3340,17 @@
     ],
     [
       "library_strategies",
+      "listing_source",
+      "text",
+      "",
+      "NO",
+      "'creator'::text",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "library_strategies",
       "market_type",
       "text",
       "",
@@ -9890,6 +9901,39 @@
       "",
       "YES",
       "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "platform_accounts",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "platform_accounts",
+      "label",
+      "text",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "platform_accounts",
+      "user_id",
+      "uuid",
+      "",
+      "NO",
+      "",
       "NO",
       "",
       "NEVER"
@@ -17330,6 +17374,11 @@
       "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
     ],
     [
+      "platform_accounts",
+      "platform_accounts_user_id_fkey",
+      "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    ],
+    [
       "portfolio_risk_limits",
       "portfolio_risk_limits_user_id_fkey",
       "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
@@ -17828,6 +17877,11 @@
     ],
     [
       "legal_acceptances_refuse_mutation",
+      "",
+      false
+    ],
+    [
+      "library_strategies_check_listing_source",
       "",
       false
     ],
@@ -19667,6 +19721,11 @@
       "plans",
       "plans_pkey",
       "CREATE UNIQUE INDEX plans_pkey ON public.plans USING btree (id)"
+    ],
+    [
+      "platform_accounts",
+      "platform_accounts_pkey",
+      "CREATE UNIQUE INDEX platform_accounts_pkey ON public.platform_accounts USING btree (user_id)"
     ],
     [
       "portfolio_risk_limits",
@@ -22087,6 +22146,15 @@
       ""
     ],
     [
+      "platform_accounts",
+      "platform_accounts_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "portfolio_risk_limits",
       "portfolio_risk_limits_owner_select",
       "PERMISSIVE",
@@ -23344,6 +23412,11 @@
       "plans",
       "plans_pkey",
       "id"
+    ],
+    [
+      "platform_accounts",
+      "platform_accounts_pkey",
+      "user_id"
     ],
     [
       "portfolio_risk_limits",
@@ -26953,6 +27026,41 @@
       "UPDATE"
     ],
     [
+      "platform_accounts",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "platform_accounts",
+      "service_role",
+      "UPDATE"
+    ],
+    [
       "portfolio_risk_limits",
       "authenticated",
       "SELECT"
@@ -29915,6 +30023,11 @@
       "step1"
     ],
     [
+      "migrations/092_platform_listed_strategies.sql",
+      "6efd00e8f97400ec4c0aeca9750ac7547a9dd6cdaad85ba79dae5c7cfc8a0dbb",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -30369,6 +30482,11 @@
     [
       "plans",
       false,
+      false
+    ],
+    [
+      "platform_accounts",
+      true,
       false
     ],
     [
@@ -30897,6 +31015,10 @@
       "postgres"
     ],
     [
+      "platform_accounts",
+      "postgres"
+    ],
+    [
       "portfolio_risk_limits",
       "postgres"
     ],
@@ -31114,6 +31236,11 @@
       "library_strategies",
       "trg_library_strategies_updated_at",
       "update_library_strategies_updated_at"
+    ],
+    [
+      "library_strategies",
+      "trg_ls_listing_source",
+      "library_strategies_check_listing_source"
     ],
     [
       "library_strategies",
@@ -31831,6 +31958,12 @@
     ],
     [
       "library_strategies",
+      "chk_ls_listing_source",
+      "c",
+      "CHECK ((listing_source = ANY (ARRAY['creator'::text, 'platform'::text])))"
+    ],
+    [
+      "library_strategies",
       "chk_ls_price_minor",
       "c",
       "CHECK (((price_minor IS NULL) OR ((price_minor >= 1) AND (price_minor <= 100000000))))"
@@ -32398,6 +32531,12 @@
       "plans_key_key",
       "u",
       "UNIQUE (key)"
+    ],
+    [
+      "platform_accounts",
+      "platform_accounts_label_check",
+      "c",
+      "CHECK ((btrim(label) <> ''::text))"
     ],
     [
       "portfolio_risk_limits",
