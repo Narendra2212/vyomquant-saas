@@ -306,8 +306,42 @@ export function PageHeader({
       </div>
 
       {/* One row: `meta` cannot add height because it shares the actions' line, and its
-          line box is shorter than a control's. */}
-      <div className="flex shrink-0 items-center gap-3">
+          line box is shorter than a control's.
+
+          ═══ MOBILE-RO-03. WHY THIS GROUP SCROLLS BELOW `md` ═══
+
+          `shrink-0` alone CLIPPED on every read-only route. Measured at 390px, where the
+          content column is 284px: `/app/signal-trace` overflowed by 344px, `/app/trades`
+          by 234px, `/app/dashboard` by 139px, `/app/strategies` by 65px, and
+          `/app/paper-trading` by 11px. The group never shrank, so whatever did not fit
+          simply left the box.
+
+          THE CONTROLS HERE ARE READS, NOT MUTATIONS, which is what rules out hiding them.
+          An audit of all six read-only routes found: Refresh (re-issues the page's reads),
+          the Dashboard's environment and equity-period selectors, Trade History's ledger
+          switch, and Signal Trace's strategy filter. Not one of them writes. Hiding them
+          below `md` would therefore remove monitoring capability from the exact tier that
+          exists to monitor — a phone user could no longer tell live from paper on the
+          Dashboard, nor filter a signal list — while removing no risk at all, because the
+          mutating controls live in the page's panels and tables rather than up here. The
+          read-only tier withholds writes; it is not supposed to withhold reads.
+
+          SCROLLING RATHER THAN WRAPPING because the 64px `FIXED_BLOCK` is a contract the
+          route transition depends on (Requirement 2.2). Wrapping would push this group onto
+          a second line and make the header taller than the fallback, which is the shift the
+          contract exists to prevent. A contained scroll region changes no geometry.
+
+          NOT A HORIZONTAL-OVERFLOW REGRESSION under Requirement 17.1. That requirement is
+          about the DOCUMENT scrolling sideways; `overflow-x-auto` here creates a nested
+          scroll container, so `document.scrollingElement` stays unscrollable and the
+          `sweep` guard's `USER-SCROLLABLE-X` measurement is unaffected.
+
+          `md:` restores the original box exactly, so tablet and wider render byte-for-byte
+          as before — `shrink-0` returns and the overflow rule goes back to `visible`, which
+          matters because `overflow-x` other than `visible` forces `overflow-y` to compute to
+          `auto`, and a popover opened from a control in here must not be clipped at the
+          widths where there is room for one. */}
+      <div className="flex min-w-0 shrink items-center gap-3 overflow-x-auto md:shrink-0 md:overflow-x-visible">
         {meta ? <div className="text-micro text-content-secondary">{meta}</div> : null}
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
