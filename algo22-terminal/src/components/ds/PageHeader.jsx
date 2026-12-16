@@ -322,8 +322,24 @@ export function PageHeader({
               A collision is not an overflow: nothing extends past the viewport, so
               `scrollWidth`, `USER-SCROLLABLE-X` and the unclipped-element count all stayed
               at zero and reported the header as fixed. It took a screenshot to see it. */}
+          {/*
+              `md:shrink-0` IS LOAD-BEARING, and leaving it off was a real regression.
+
+              An earlier form of this fix dropped `shrink-0` unconditionally, which fixed the
+              phone collision and quietly broke TABLET: at 768px the Dashboard's title
+              rendered as "Co...", because the title was now the box that yielded when the
+              subtitle, the environment badge, two chip groups and Refresh all shared the row.
+              That contradicted the claim this work rests on — that `md:` leaves tablet and
+              wider byte-for-byte unchanged — and it was found by screenshotting 768px rather
+              than by any test.
+
+              So the shrinkability is scoped to the phone, where it is the lesser of two
+              evils. Below `md` the title yields and truncates, because an overlapping title
+              is worse than a shortened one. At `md` and wider `shrink-0` returns and the
+              title holds its full width exactly as it always did.
+          */}
           {hasText(title) ? (
-            <h1 className="min-w-0 truncate text-page font-semibold text-content-primary">{title}</h1>
+            <h1 className="min-w-0 truncate text-page font-semibold text-content-primary md:shrink-0">{title}</h1>
           ) : null}
           {showsEnvironment ? (
             <TradingEnvironmentBadge environment={environment} variant="chip" />
