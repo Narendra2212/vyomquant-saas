@@ -27,8 +27,10 @@ ANCHOR = date(2026, 11, 30)
 # ---------------------------------------------------------------------------
 
 
-def test_the_catalog_lists_more_than_thirty_distinct_strategies():
-    assert len(catalog.CATALOG) >= 30
+def test_the_catalog_lists_distinct_strategies():
+    # Catalog v2 lists only the strategies that passed out-of-sample validation; how many
+    # pass is a measured outcome, so this pins distinctness rather than a count.
+    assert len(catalog.CATALOG) >= 10
     assert len({e.slug for e in catalog.CATALOG}) == len(catalog.CATALOG)
     assert len({e.name for e in catalog.CATALOG}) == len(catalog.CATALOG)
 
