@@ -1,9 +1,25 @@
+# CI-DOCKER-01: AWS's mirror of the Docker Official Images, pinned by digest.
+#
+# `FROM python:3.11-slim` resolved against Docker Hub, and 05-security.yml builds this
+# Dockerfile to scan it -- so on 2026-12-17 the Trivy job failed with `429 Too Many
+# Requests: too many failed login attempts for username or IP address` from
+# auth.docker.io. The repository holds no Docker Hub credentials, so those are not our
+# failed logins: it is abuse throttling against GitHub's shared runner IPs.
+#
+# THE DIGEST BELOW IS DOCKER HUB'S OWN DIGEST for python:3.11-slim, verified by
+# comparing Docker-Content-Digest from registry-1.docker.io and public.ecr.aws. A
+# manifest digest is content-addressed, so an identical digest means an identical
+# image -- this changes where the bytes are fetched from and nothing about what they
+# are. The deployed backend image is unaffected.
+#
+# Dependabot's `docker` ecosystem updates this pin, so pinning does not strand the
+# base image on an old patch level.
 # Multi-stage build for optimized production image
 
 # =============================================================================
 # Stage 1: Builder
 # =============================================================================
-FROM python:3.11-slim as builder
+FROM public.ecr.aws/docker/library/python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 as builder
 
 WORKDIR /app
 
@@ -31,7 +47,7 @@ RUN pip install --no-cache-dir --prefer-binary -r requirements-cpu.txt && \
 # =============================================================================
 # Stage 2: Production
 # =============================================================================
-FROM python:3.11-slim as production
+FROM public.ecr.aws/docker/library/python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 as production
 
 WORKDIR /app
 
