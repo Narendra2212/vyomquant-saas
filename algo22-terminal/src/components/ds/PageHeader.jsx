@@ -258,7 +258,24 @@ export function PageHeader({
    * still mounts it and holds its state, and two live instances of a request-issuing
    * control is not a cosmetic risk in a trading app.
    *
-   * Presentational content only, for the same reason.
+   * ───────────────────────────────────────────────────────────────────────────────────
+   * MOBILE-RO-03. THIS NOW ACCEPTS AN INTERACTIVE CONTROL, narrowing an earlier
+   * "presentational content only" rule that was broader than its own reasoning.
+   *
+   * Both objections above are objections to DUPLICATION, not to interactivity: each is a
+   * statement about what happens when the same node is rendered in two places at once. A
+   * page that renders a control in EXACTLY ONE slot — `meta` at `md` and wider, `secondary`
+   * below it, chosen from `useViewportAccess().viewport` — trips neither. The text is
+   * counted once because it exists once, and there is only ever one mounted instance to
+   * issue a request.
+   *
+   * SO THE RULE IS "RENDERED ONCE", NOT "NOT INTERACTIVE". Passing the same element to both
+   * `meta` and `secondary` is still forbidden, and for the original reasons.
+   *
+   * WHAT BELONGS HERE: reads. The Dashboard's environment and equity-period selectors, a
+   * ledger switch, a filter. Not mutations — the read-only tier withholds writes, and a
+   * control that cannot work must not be presented as though it can.
+   * ───────────────────────────────────────────────────────────────────────────────────
    */
   secondary,
   className = '',
@@ -292,15 +309,47 @@ export function PageHeader({
           {/* Rendered only when there is a title: an empty `<h1>` is a worse accessible
               name than none, and inventing one would be worse still. The block keeps
               its height either way, which is what the route transition depends on. */}
+          {/* `min-w-0` AND shrinkable, which `truncate` REQUIRES to do anything.
+
+              MOBILE-RO-03 follow-up. This was `shrink-0 truncate`, and those two fight:
+              `shrink-0` refuses to give up width, so the ellipsis never engages and the
+              title instead OVERLAPS whatever sits beside it. That was invisible while the
+              trailing control group was also `shrink-0` — both boxes held their size and
+              the header simply overflowed, which the overflow diagnostic caught. Once that
+              group was allowed to shrink, the title became the only rigid box in the row
+              and "Command Center" collided with the Dashboard's environment chips at 390px.
+
+              A collision is not an overflow: nothing extends past the viewport, so
+              `scrollWidth`, `USER-SCROLLABLE-X` and the unclipped-element count all stayed
+              at zero and reported the header as fixed. It took a screenshot to see it. */}
           {hasText(title) ? (
-            <h1 className="shrink-0 truncate text-page font-semibold text-content-primary">{title}</h1>
+            <h1 className="min-w-0 truncate text-page font-semibold text-content-primary">{title}</h1>
           ) : null}
           {showsEnvironment ? (
             <TradingEnvironmentBadge environment={environment} variant="chip" />
           ) : null}
-          {/* Beside the title, never beneath it — see the docblock. */}
+          {/* Beside the title, never beneath it — see the docblock.
+
+              MOBILE-RO-03. WITHHELD BELOW `md`, because at 390px it was competing with the
+              page's own `<h1>`. The row has to hold the title, the environment badge, the
+              subtitle and the page's controls inside a 284px content column, and with every
+              box shrinkable the loser was the title: "Command Center" truncated to "C..".
+              A page whose heading is two characters has lost its orientation, and the
+              subtitle is the cheapest thing in the row to give up — it is descriptive prose
+              ("Capital, exposure and execution across this account"), while the title is
+              the route's accessible name.
+
+              An earlier attempt at this measured as having NO effect and was reverted. That
+              was correct at the time and is worth recording: the trailing control group was
+              still `shrink-0` then, so the width freed by hiding the subtitle was simply
+              taken by that group rather than by the title, and the measurement moved by
+              exactly zero. It works now only because the group shrinks.
+
+              `display: none` keeps the text in `textContent`, so the `standing-prose`
+              budget is unchanged — this hides prose that was already counted rather than
+              adding any. */}
           {hasText(subtitle) ? (
-            <p className="truncate text-body text-content-secondary">{subtitle}</p>
+            <p className="hidden truncate text-body text-content-secondary md:block">{subtitle}</p>
           ) : null}
         </div>
       </div>
@@ -373,8 +422,13 @@ export function PageHeader({
       className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-line-subtle md:hidden"
       style={SECONDARY_FIXED_BLOCK}
     >
+      {/* `overflow-x-auto` rather than `truncate`, now that this may host a control
+          (MOBILE-RO-03). An ellipsis is the right failure for a sentence and the wrong one
+          for a chip group — a truncated control is one a trader cannot reach, where a
+          scrolled one is merely one they must scroll to. Same argument, and the same
+          mechanism, as the primary row's control group above. */}
       {secondary ? (
-        <div className="min-w-0 flex-1 truncate text-micro text-content-secondary">{secondary}</div>
+        <div className="min-w-0 flex-1 overflow-x-auto text-micro text-content-secondary">{secondary}</div>
       ) : (
         /* An empty cell, not an absent one: the row's height is reserved either way, and a
            flex container with no children still resolves to the same box. Rendered

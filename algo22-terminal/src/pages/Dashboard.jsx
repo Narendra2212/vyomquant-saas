@@ -269,6 +269,9 @@ import { LoadingState } from "../components/ds/LoadingState";
 import { Metric, NotAvailableMarker } from "../components/ds/Metric";
 import { PageHeader } from "../components/ds/PageHeader";
 import { Panel } from "../components/ds/Panel";
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only — this page does
+// not re-measure the window. Same import `StrategyBuilder` uses for its review mode.
+import { useViewportAccess } from "../components/shell/ResponsiveGate";
 import { PnLDisplay } from "../components/ds/PnLDisplay";
 import { StatusBadge } from "../components/ds/StatusBadge";
 import { StrategyStatus } from "../components/ds/StrategyStatus";
@@ -1903,6 +1906,45 @@ export default function Dashboard() {
   const handlePeriodChange = useCallback((next) => setTimeframe(next), []);
 
   /*
+   * MOBILE-RO-03. Which header row the two selectors live in. See the `<PageHeader>` call.
+   *
+   * `viewport === 'BELOW'` rather than a `window.innerWidth` read of our own: the gate
+   * already measures this once, through `matchMedia` with a `resize` fallback, and
+   * publishes the answer. A second measurement here could disagree with the one that
+   * decided whether this page may render at all.
+   *
+   * `BELOW` is exactly Tailwind's `md` floor (768px), which is the breakpoint the two
+   * `md:` classes in `ds/PageHeader` compile against, so the JS branch and the CSS cannot
+   * drift apart about where the row changes.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
+  /*
+   * Built ONCE and handed to exactly one of `meta` or `secondary`. Defined here rather than
+   * inline in both props so that it is structurally impossible to pass it to both and
+   * mount two live instances — the hazard the `secondary` prop's doc describes.
+   */
+  const headerSelectors = (
+    <div className="flex items-center gap-3">
+      <ChipRadioGroup
+        legend="Environment"
+        name="environment"
+        options={LEDGERS}
+        value={environment}
+        onChange={handleEnvironmentChange}
+      />
+      <ChipRadioGroup
+        legend="Equity period"
+        name="period"
+        options={PERIODS}
+        value={timeframe}
+        onChange={handlePeriodChange}
+      />
+    </div>
+  );
+
+  /*
    * A `handleToggleStrategy` stood here. It called no API: it rewrote `status` and `health`
    * in local state, so pressing Pause left the row reading "paused" while the deployment
    * kept trading, and a refresh silently undid it. That is Requirement 19.4's dead control
@@ -2186,28 +2228,43 @@ export default function Dashboard() {
           setting. `PageHeader` renders the page's only `<h1>` and, from `environment`,
           the `TradingEnvironmentBadge` that replaces the two hand-styled
           REAL CAPITAL ACTIVE / SIMULATED EXECUTION spans (§8.2). */}
+      {/* MOBILE-RO-03. THE TWO SELECTORS MOVE ROWS ON A PHONE, and are rendered in exactly
+          ONE of the two slots — never both. Below `md` they go to `PageHeader`'s mobile
+          secondary row; at `md` and wider they stay in `meta`, where they have always been,
+          so tablet and desktop are unchanged.
+
+          WHY THEY MOVE. The 64px header row has to hold the `<h1>`, the environment badge,
+          the subtitle and these two chip groups inside a 284px content column at 390px.
+          Something has to lose, and when every box was allowed to shrink the loser was the
+          title: "Command Center" rendered as "C..".
+
+          WHY NOT JUST HIDE THEM. Both are READS — which ledger the figures describe, and the
+          equity window. The first is the more important of the two: a phone user who cannot
+          see whether they are looking at live or paper capital is a safety problem, not a
+          layout one. The read-only tier withholds writes; withholding the reader's ability
+          to tell which account they are reading would defeat the point of the tier.
+
+          ONE TERNARY, TWO SLOTS, NEVER A DUPLICATE. Passing this to both props would trip
+          `standing-prose` (which counts `display:none` text) and would mount two live
+          instances. See the `secondary` prop's doc in `ds/PageHeader`. */}
       <PageHeader
         title="Command Center"
         subtitle="Capital, exposure and execution across this account"
         environment={panelEnvironment}
-        meta={(
-          <div className="flex items-center gap-3">
-            <ChipRadioGroup
-              legend="Environment"
-              name="environment"
-              options={LEDGERS}
-              value={environment}
-              onChange={handleEnvironmentChange}
-            />
-            <ChipRadioGroup
-              legend="Equity period"
-              name="period"
-              options={PERIODS}
-              value={timeframe}
-              onChange={handlePeriodChange}
-            />
-          </div>
-        )}
+        meta={isPhone ? undefined : headerSelectors}
+        secondary={isPhone ? headerSelectors : undefined}
+        /* MOBILE-RO-03. ICON-ONLY BELOW `md`, and still the same control doing the same
+           thing. The word "Refresh" costs about 60px of a 284px row, and with the selectors
+           moved to the secondary row this was the last box still squeezing the `<h1>` —
+           the title read "Comma..." until the label came off.
+
+           `aria-label` carries the name the visible text used to, so the accessible name is
+           unchanged and the button is not reduced to an unlabelled glyph for a screen
+           reader. `loadingLabel` still announces the in-flight state.
+
+           NOT WITHHELD, because it is a READ: it re-issues this page's own GETs, which is
+           the single most useful thing a phone can do on a monitoring surface. Only writes
+           are withheld at this tier. */
         actions={(
           <CommandButton
             intent="secondary"
@@ -2215,8 +2272,9 @@ export default function Dashboard() {
             loading={isReading}
             loadingLabel="Refreshing"
             onClick={refetch}
+            aria-label={isPhone ? 'Refresh' : undefined}
           >
-            Refresh
+            {isPhone ? undefined : 'Refresh'}
           </CommandButton>
         )}
       />
@@ -2237,11 +2295,39 @@ export default function Dashboard() {
           arm's own `killSwitchAction`, `killSwitchError` cleared so a previous failure is not
           shown against a new attempt, and the confirmation opened. Which trigger sets which
           is exactly as it was. */}
+      {/* MOBILE-RO-03. BOTH ARMS ARE DISABLED BELOW `md`, WITH THE REASON STATED.
+          
+          This control was fully operable-LOOKING on a phone and could not actually work.
+          Pressing it opened the confirmation, and only AFTER the trader confirmed did
+          `assertMutationAllowed` refuse the write — a refusal delivered at the worst
+          possible moment, after they believed they had acted. The read-only strip at the
+          top of the shell already says that stopping actions are withheld at this width;
+          this makes the two agree.
+          
+          DISABLING CHANGES NOTHING ABOUT WHAT IS POSSIBLE. The interceptor refuses this
+          write at this width either way, and the server remains the authoritative boundary.
+          What changes is honesty: the button now reports the state it is already in, rather
+          than inviting an action it will then decline. This is Requirement 19.4's rule about
+          controls that cannot do what they offer, applied to the most consequential control
+          on the page.
+          
+          `disabledReason` is mandatory alongside `disabled` — `CommandButton` throws
+          without it (Requirement 15.3) — and it names the width, not a vague
+          "unavailable", so the trader knows the remedy is a bigger screen.
+          
+          NOT HIDDEN. A trader who knows this control exists must still find it, and learn
+          why it is unavailable here, rather than conclude the kill switch is gone. */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!isKillSwitchActive ? (
           <CommandButton
             intent="destructive"
             icon={ShieldAlert}
+            disabled={isPhone}
+            disabledReason={
+              isPhone
+                ? 'Halting trading needs a screen at least 768px wide. Open the terminal on a tablet or larger.'
+                : undefined
+            }
             onClick={() => {
               setKillSwitchAction("activate");
               setKillSwitchError(null);
@@ -2254,6 +2340,12 @@ export default function Dashboard() {
           <CommandButton
             intent="destructive"
             icon={AlertOctagon}
+            disabled={isPhone}
+            disabledReason={
+              isPhone
+                ? 'Resuming trading needs a screen at least 768px wide. Open the terminal on a tablet or larger.'
+                : undefined
+            }
             onClick={() => {
               setKillSwitchAction("recover");
               setKillSwitchError(null);

@@ -303,11 +303,30 @@ describe('PageHeader: the mobile secondary row', () => {
     expect(secondaryOf(container).textContent).toBe('');
   });
 
-  it('truncates a long secondary value rather than reopening the overflow it closes', () => {
+  /*
+   * MOBILE-RO-03. This case previously asserted `truncate`, and the change is a deliberate
+   * contract amendment rather than a test bent to fit the code.
+   *
+   * The row now hosts a CONTROL as well as a value — the Dashboard's environment and
+   * equity-period selectors move here below `md` — and an ellipsis is the wrong failure for
+   * a control. A truncated chip group is one a trader cannot reach; a scrolled one is one
+   * they must scroll to. The property the row actually has to keep is that a long value
+   * must not widen the DOCUMENT, and `overflow-x-auto` keeps that just as `truncate` did:
+   * both contain the overflow inside this box.
+   *
+   * The reserved HEIGHT is what the route-transition contract depends on, and that is
+   * asserted separately and is unchanged.
+   */
+  it('contains a long secondary value inside its own box rather than widening the document', () => {
     const { container } = render(
       <PageHeader title="Signal Trace" secondary={<span>{'x'.repeat(400)}</span>} />,
     );
-    expect(secondaryOf(container).firstElementChild.className).toContain('truncate');
+    const cell = secondaryOf(container).firstElementChild;
+    // Scrolls rather than truncating, so a control placed here stays reachable.
+    expect(cell.className).toContain('overflow-x-auto');
+    expect(cell.className).not.toContain('truncate');
+    // Still cannot push the row — and therefore the page — sideways.
+    expect(cell.className).toContain('min-w-0');
     expect(secondaryOf(container).style.overflow).toBe('hidden');
   });
 });
