@@ -367,6 +367,8 @@ import { errorLine } from '../design/errorLine';
 // was also the only one without the reserved block height that keeps the content below from
 // jumping while a route settles. See the call site for why `environment` is NOT passed to it.
 import { PageHeader } from '../components/ds/PageHeader';
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only.
+import { useViewportAccess } from '../components/shell/ResponsiveGate';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 // Task 25.1 / Requirement 12.2. The page-level environment statement is the shared
@@ -1664,6 +1666,14 @@ export function pickActiveSession(sessions) {
 }
 
 export default function PaperTrading() {
+  /*
+   * MOBILE-RO-03. How this page's refresh control is labelled. `BELOW` is exactly Tailwind's
+   * `md` floor (768px), the breakpoint `ds/PageHeader`'s `md:` classes compile against, so
+   * the JS branch and the CSS cannot drift. Read from the gate rather than measured here.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
   const appState = useAppState();
   // The existing state manager's density switch. Used for the extra envelope columns on the
   // execution log only — never to hide one of Requirement 20.4's displays.
@@ -2987,7 +2997,12 @@ export default function PaperTrading() {
             aria-label="Refresh every reading on this page"
           >
             <RefreshCw size={12} aria-hidden="true" />
-            <span style={{ marginLeft: 6 }}>Refresh</span>
+            {/* MOBILE-RO-03. The word comes off below `md`, leaving the glyph. Safe to drop
+                here without adding anything, because this control ALREADY carries
+                `aria-label="Refresh every reading on this page"` — a fuller name than the
+                visible word — so the accessible name is unchanged either way. A READ, so it
+                is shortened rather than withheld. */}
+            {isPhone ? null : <span style={{ marginLeft: 6 }}>Refresh</span>}
           </Button>
           </>
         )}

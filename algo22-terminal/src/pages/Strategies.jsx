@@ -32,6 +32,8 @@ import { NotAvailableMarker } from "../components/ds/Metric";
 import { OverflowMenu } from "../components/ds/OverflowMenu";
 import { PageHeader } from "../components/ds/PageHeader";
 import { Panel } from "../components/ds/Panel";
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only.
+import { useViewportAccess } from "../components/shell/ResponsiveGate";
 import { StatusBadge, humaniseState } from "../components/ds/StatusBadge";
 import { STRATEGY_STATUSES, StrategyStatus } from "../components/ds/StrategyStatus";
 import { PAGES, PAGE_FIELDS_BY_PAGE, VERDICT } from "../design/pageFields";
@@ -851,6 +853,14 @@ export function strategyNameRefusal(submitted, currentName) {
 }
 
 export default function Strategies() {
+  /*
+   * MOBILE-RO-03. Which header controls are available at this width. `BELOW` is exactly
+   * Tailwind's `md` floor (768px), the breakpoint `ds/PageHeader`'s `md:` classes compile
+   * against, so the JS branch and the CSS cannot drift. Read from the gate.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -2289,6 +2299,24 @@ export default function Strategies() {
       <PageHeader
         title="Strategies"
         subtitle="Manage, backtest and deploy your algorithmic strategies"
+        /* MOBILE-RO-03. ONE READ IS KEPT; THREE CONTROLS THAT CANNOT WORK ARE DISABLED.
+
+           Refresh re-issues this page's own read, so it stays and only loses its label.
+
+           The other three all end somewhere a phone cannot go, which is the same defect the
+           Dashboard's Emergency Halt had — a control that invites an action it will then
+           decline. `New strategy` and the template quick-start both open the Strategy
+           Builder, which `shell/ResponsiveGate` answers `UNSUPPORTED` for at this width, and
+           creating a strategy is a WRITE the interceptor refuses anyway. The TradingView
+           button navigates to `/app/tradingview`, also `UNSUPPORTED`, so on a phone it leads
+           to the gate screen and nothing else.
+
+           DISABLED, NOT HIDDEN, and for the reason the kill switch is: a trader who knows
+           these controls exist must still find them and learn why they are unavailable here,
+           rather than conclude the feature is gone. `disabledReason` is mandatory alongside
+           `disabled` (Requirement 15.3) and names the width, so the remedy is obvious. Each
+           is kept to one short line because `CommandButton` renders it as visible text
+           beside the control inside a fixed-height block. */
         actions={(
           <>
             <CommandButton
@@ -2297,26 +2325,53 @@ export default function Strategies() {
               loading={isLoading}
               loadingLabel="Reading strategies"
               onClick={reloadStrategies}
+              aria-label={isPhone ? "Refresh" : undefined}
             >
-              Refresh
+              {isPhone ? undefined : "Refresh"}
             </CommandButton>
+            {/* The two SHORTCUTS to the blocked destination are withheld on a phone; the
+                PRIMARY control below stays and explains the restriction for all three.
+
+                A first attempt disabled all three with a `disabledReason` each. That was
+                wrong in practice for a reason worth recording: `CommandButton` renders the
+                reason as VISIBLE TEXT beside the control, so three reasons put roughly a
+                hundred characters into a 284px row and squeezed the `<h1>` to "S...". The
+                explanation crowded out the thing it was explaining.
+
+                Withholding these two specifically is defensible where hiding a lone control
+                would not be: both are alternate entry points to the SAME place as
+                `New strategy`, which remains on screen and states why it is unavailable. So
+                nothing becomes undiscoverable — the capability is still represented, once,
+                with its reason, instead of three times. */}
+            {isPhone ? null : (
+              <>
+                <CommandButton
+                  intent="secondary"
+                  icon={LayoutTemplate}
+                  onClick={() => setShowTemplates((open) => !open)}
+                  aria-expanded={showTemplates}
+                  aria-label={showTemplates ? "Hide strategy templates" : "Start from a template"}
+                  title="Start from a template"
+                />
+                <CommandButton
+                  intent="secondary"
+                  icon={Webhook}
+                  onClick={() => navigate("/app/tradingview")}
+                  aria-label="Trade from TradingView alerts"
+                  title="Trade from TradingView alerts"
+                />
+              </>
+            )}
             <CommandButton
-              intent="secondary"
-              icon={LayoutTemplate}
-              onClick={() => setShowTemplates((open) => !open)}
-              aria-expanded={showTemplates}
-              aria-label={showTemplates ? "Hide strategy templates" : "Start from a template"}
-              title="Start from a template"
-            />
-            <CommandButton
-              intent="secondary"
-              icon={Webhook}
-              onClick={() => navigate("/app/tradingview")}
-              aria-label="Trade from TradingView alerts"
-              title="Trade from TradingView alerts"
-            />
-            <CommandButton intent="primary" icon={Plus} onClick={() => setView("builder")}>
-              New strategy
+              intent="primary"
+              icon={Plus}
+              onClick={() => setView("builder")}
+              aria-label={isPhone ? "New strategy" : undefined}
+              disabled={isPhone}
+              // Kept SHORT on purpose: this renders as visible text in a 284px row.
+              disabledReason={isPhone ? "Needs a 768px screen." : undefined}
+            >
+              {isPhone ? undefined : "New strategy"}
             </CommandButton>
           </>
         )}

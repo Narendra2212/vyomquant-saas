@@ -125,6 +125,9 @@ import { FilterBar } from '../components/ds/FilterBar';
 import { Metric, NotAvailableMarker } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
 import { Panel } from '../components/ds/Panel';
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only — this page does
+// not re-measure the window. Same import the Dashboard and StrategyBuilder use.
+import { useViewportAccess } from '../components/shell/ResponsiveGate';
 import { PnLDisplay } from '../components/ds/PnLDisplay';
 import { StatusBadge } from '../components/ds/StatusBadge';
 import { TradingEnvironmentBadge } from '../components/ds/TradingEnvironmentBadge';
@@ -513,6 +516,15 @@ const NO_CLOSED_TRADE_REASON =
 const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 export default function TradeHistory() {
+  /*
+   * MOBILE-RO-03. Which header row this page's controls live in, and how they are labelled.
+   * `BELOW` is exactly Tailwind's `md` floor (768px), the breakpoint `ds/PageHeader`'s own
+   * `md:` classes compile against, so the JS branch and the CSS cannot drift about where
+   * the layout changes. Read from the gate rather than measured again here.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
   const [environment, setEnvironment] = useState(ENVIRONMENTS.LIVE);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [search, setSearch] = useState(DEFAULT_SEARCH);
@@ -728,11 +740,34 @@ export default function TradeHistory() {
 
   const busy = state === PANEL_STATES.LOADING || state === PANEL_STATES.REFRESHING;
 
+  /*
+   * MOBILE-RO-03. Built ONCE and handed to exactly one of `meta` or `secondary`. Defined
+   * here rather than inline in both props so it is structurally impossible to pass it to
+   * both and mount two live instances of a stateful control — the hazard the `secondary`
+   * prop's doc in `ds/PageHeader` describes.
+   */
+  const ledgerSwitch = <LedgerSwitch value={environment} onChange={handleLedgerChange} />;
+
   return (
     <div className="flex min-w-0 flex-col gap-4 overflow-y-auto bg-surface-canvas p-5 text-content-primary">
+      {/* MOBILE-RO-03. THE LEDGER SWITCH MOVES ROWS ON A PHONE; the two actions lose their
+          labels. Same treatment, and the same reasoning, as the Dashboard's header.
+
+          The switch is a READ — which ledger these fills came from, live or paper — and it is
+          the most important thing on this page to get right, because a fill list read against
+          the wrong ledger is worse than no fill list at all. So it is reflowed into the
+          secondary row rather than withheld, and rendered in exactly ONE of the two slots,
+          never both: duplication would trip `standing-prose`, which counts `display:none`
+          text, and would mount two live instances of a stateful control.
+
+          Both actions are reads too — Refresh re-issues this page's own read, Export CSV
+          serialises rows already on screen — so neither is withheld, only shortened to its
+          icon. `aria-label` carries the name the visible text did, so the accessible name is
+          unchanged. */}
       <PageHeader
         title="Trade History"
-        meta={<LedgerSwitch value={environment} onChange={handleLedgerChange} />}
+        meta={isPhone ? undefined : ledgerSwitch}
+        secondary={isPhone ? ledgerSwitch : undefined}
         actions={(
           <>
             <CommandButton
@@ -741,8 +776,9 @@ export default function TradeHistory() {
               loading={busy}
               loadingLabel="Reading ledger"
               onClick={refetch}
+              aria-label={isPhone ? 'Refresh' : undefined}
             >
-              Refresh
+              {isPhone ? undefined : 'Refresh'}
             </CommandButton>
             <CommandButton
               intent="secondary"
@@ -752,8 +788,9 @@ export default function TradeHistory() {
               // Kept to one short line: `CommandButton` renders the reason as visible
               // text beside the control, inside `PageHeader`'s fixed-height block.
               disabledReason="No trades in view to export."
+              aria-label={isPhone ? 'Export CSV' : undefined}
             >
-              Export CSV
+              {isPhone ? undefined : 'Export CSV'}
             </CommandButton>
           </>
         )}

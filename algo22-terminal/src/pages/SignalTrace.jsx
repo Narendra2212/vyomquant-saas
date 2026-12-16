@@ -82,6 +82,8 @@ import { FilterBar } from '../components/ds/FilterBar';
 import { NotAvailableMarker } from '../components/ds/Metric';
 import { PageHeader } from '../components/ds/PageHeader';
 import { Panel } from '../components/ds/Panel';
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only.
+import { useViewportAccess } from '../components/shell/ResponsiveGate';
 import { StatusBadge } from '../components/ds/StatusBadge';
 import SignalTraceVisualization from '../components/SignalTraceVisualization';
 import { PAGES, PAGE_FIELDS_BY_PAGE } from '../design/pageFields';
@@ -1750,6 +1752,14 @@ const chipCell = (field) => {
  * ══════════════════════════════════════════════════════════════════════════ */
 
 export default function SignalTrace() {
+  /*
+   * MOBILE-RO-03. Where this page's filters sit and how its buttons are labelled. `BELOW` is
+   * exactly Tailwind's `md` floor (768px), the breakpoint `ds/PageHeader`'s `md:` classes
+   * compile against, so the JS branch and the CSS cannot drift. Read from the gate.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
   const navigate = useNavigate();
   const { signalId } = useParams();
   const [searchParams] = useSearchParams();
@@ -2088,6 +2098,34 @@ export default function SignalTrace() {
   const listBusy = listState === PANEL_STATES.LOADING || listState === PANEL_STATES.REFRESHING;
   const showEmpty = listState === PANEL_STATES.READY && displayRows.length === 0;
 
+  /*
+   * The two list filters. Extracted from the `actions` group during MOBILE-RO-03 and kept
+   * extracted: it is the same single element either way, and having it named here is what a
+   * later move into a phone filter section will need. One instance, one mount.
+   */
+  const listFilters = (
+    <>
+      <Field
+        id="signal-trace-strategy"
+        label="Strategy"
+        type="text"
+        options={strategyOptions}
+        value={strategyId}
+        onChange={handleStrategyChange}
+        className="w-44"
+      />
+      <Field
+        id="signal-trace-environment"
+        label="Environment"
+        type="text"
+        options={ENVIRONMENT_OPTIONS}
+        value={environment}
+        onChange={handleEnvironmentChange}
+        className="w-40"
+      />
+    </>
+  );
+
   /* ── The header, shared by both routes ─────────────────────────────── */
 
   const header = (
@@ -2098,40 +2136,35 @@ export default function SignalTrace() {
         { label: 'Signal Trace', to: '/app/signal-trace' },
         { label: `Signal ${signalId.slice(0, 8)}` },
       ] : undefined}
+      /* MOBILE-RO-03. THE FILTERS LEAVE THIS HEADER ON A PHONE and render in the page body;
+         see the list return below for where and why.
+
+         This route carried the worst header load of the six: the two `Field` selects alone
+         declare `w-44` + `w-40` (176px + 160px) against a 284px content column, before either
+         button or the long `ENVIRONMENT UNCONFIRMED` badge is counted. Two placements were
+         tried here and both were reverted after seeing them — the header row and the 40px
+         secondary row — because a stacked-label field does not fit a fixed-height row. */
       actions={signalId ? (
         <CommandButton
           intent="secondary"
           icon={ArrowLeft}
           onClick={() => navigate('/app/signal-trace')}
+          aria-label={isPhone ? 'Back to list' : undefined}
         >
-          Back to list
+          {isPhone ? undefined : 'Back to list'}
         </CommandButton>
       ) : (
         <>
-          <Field
-            id="signal-trace-strategy"
-            label="Strategy"
-            type="text"
-            options={strategyOptions}
-            value={strategyId}
-            onChange={handleStrategyChange}
-            className="w-44"
-          />
-          <Field
-            id="signal-trace-environment"
-            label="Environment"
-            type="text"
-            options={ENVIRONMENT_OPTIONS}
-            value={environment}
-            onChange={handleEnvironmentChange}
-            className="w-40"
-          />
+          {/* At `md` and wider the filters stay exactly where they have always been. Below
+              it they render in the page body instead — see the list return below. */}
+          {isPhone ? null : listFilters}
           <CommandButton
             intent="ghost"
             icon={Activity}
             onClick={() => setShowPipeline((shown) => !shown)}
+            aria-label={isPhone ? (showPipeline ? 'Hide pipeline' : 'Live pipeline') : undefined}
           >
-            {showPipeline ? 'Hide pipeline' : 'Live pipeline'}
+            {isPhone ? undefined : (showPipeline ? 'Hide pipeline' : 'Live pipeline')}
           </CommandButton>
           <CommandButton
             intent="secondary"
@@ -2139,8 +2172,9 @@ export default function SignalTrace() {
             loading={listBusy}
             loadingLabel="Reading signals"
             onClick={refetchList}
+            aria-label={isPhone ? 'Refresh' : undefined}
           >
-            Refresh
+            {isPhone ? undefined : 'Refresh'}
           </CommandButton>
         </>
       )}
@@ -2184,6 +2218,30 @@ export default function SignalTrace() {
   return (
     <div className="flex min-w-0 flex-col gap-4 overflow-y-auto bg-surface-canvas p-5 text-content-primary">
       {header}
+
+      {/* MOBILE-RO-03. THE FILTERS RENDER HERE ON A PHONE, in the body, not in the header.
+
+          This is the one route the secondary row could not take. `Field` stacks its label
+          above its input, so each is about 50px tall: in the 64px header row the pair
+          overflowed and drew ON TOP OF the environment badge, and in the 40px secondary row
+          the second select was cut in half. Both were visibly worse than the horizontal
+          scroll they replaced, and neither showed up as overflow — the document never
+          widened, so only a screenshot found them.
+
+          The body has no height contract to honour, which is exactly why these belong here.
+          They keep their labels, they do not compete with the `<h1>`, and the header is left
+          holding only the title, the environment badge and two icon buttons.
+
+          Still ONE instance: `listFilters` is rendered here or in the `actions` group, never
+          in both — the two conditions are complements. */}
+      {isPhone ? (
+        <div
+          data-region="signal-filters-mobile"
+          className="flex min-w-0 flex-wrap items-end gap-3 border-b border-line-subtle pb-4"
+        >
+          {listFilters}
+        </div>
+      ) : null}
 
       <SignalConnectionIndicator status={connectionStatus} watching={heldChannels.length} />
 

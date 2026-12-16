@@ -276,6 +276,9 @@ import { ErrorState } from "../components/ds/ErrorState";
 import { Metric } from "../components/ds/Metric";
 import { PageHeader } from "../components/ds/PageHeader";
 import { Panel } from "../components/ds/Panel";
+// MOBILE-RO-03. The gate's published decision, read for `viewport` only — this page does
+// not re-measure the window.
+import { useViewportAccess } from "../components/shell/ResponsiveGate";
 import { TradingEnvironmentBadge } from "../components/ds/TradingEnvironmentBadge";
 /*
  * §7.8 (4)'s three shared surfaces, moved out of this file by task 20.2 and consumed back in
@@ -2201,6 +2204,14 @@ const slotsFor = (entries, model, formats, hints) =>
 
 export default function LiveTrading() {
   /*
+   * MOBILE-RO-03. How this page's header control is labelled. `BELOW` is exactly Tailwind's
+   * `md` floor (768px), the breakpoint `ds/PageHeader`'s own `md:` classes compile against,
+   * so the JS branch and the CSS cannot drift. Read from the gate rather than measured here.
+   */
+  const { viewport } = useViewportAccess();
+  const isPhone = viewport === 'BELOW';
+
+  /*
    * THE TWO READS (§7.5).
    *
    * `usePanelState` and not `usePolling`, for the reason `Dashboard` gives: the hook drops
@@ -2753,6 +2764,13 @@ export default function LiveTrading() {
           `PageHeader` renders the page's only `<h1>`, and the title is the ROUTE's title
           from `shell/navigation.js` rather than the name of anything that arrives from a
           request. No environment switch: this route is the live ledger. */}
+      {/* MOBILE-RO-03. Icon-only below `md`. This header holds one control and it is a READ
+          — it re-issues the page's own four reads — so it is shortened rather than withheld,
+          with `aria-label` carrying the name the visible text did.
+
+          This route measured 0px of header overflow before the fix, so nothing here was
+          broken. The label comes off for consistency with the other five read-only routes
+          and to leave the `<h1>` room at 320px. */}
       <PageHeader
         title="Live Trading"
         subtitle="What is running right now, and what it is running against"
@@ -2766,8 +2784,9 @@ export default function LiveTrading() {
             loading={busy || ordersReading || deploymentsReading}
             loadingLabel="Refreshing"
             onClick={retry}
+            aria-label={isPhone ? 'Refresh' : undefined}
           >
-            Refresh
+            {isPhone ? undefined : 'Refresh'}
           </CommandButton>
         )}
       />
