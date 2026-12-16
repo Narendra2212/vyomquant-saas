@@ -183,7 +183,22 @@ describe('the generated token mirror', () => {
     // identical entry point with the identical flag.
     const pkg = JSON.parse(readFileSync(path.join(TERMINAL_ROOT, 'package.json'), 'utf8'));
 
-    expect(pkg.scripts.prebuild).toBe('node scripts/gen-tokens.mjs --check');
+    /*
+     * CONTAINMENT, NOT EQUALITY, AND THE DIFFERENCE IS DELIBERATE.
+     *
+     * This asserted `toBe('node scripts/gen-tokens.mjs --check')`, which pinned `prebuild`
+     * to doing exactly one thing. That is stricter than the property the test is named
+     * for: what has to hold is that the build runs THIS entry point with THIS flag, not
+     * that it runs nothing else. SEO-03 added a second pre-build gate
+     * (`generate-robots.mjs --check`, so a stale generated robots.txt cannot be built), and
+     * equality failed on a change that strengthened the build rather than weakening it.
+     *
+     * Split on `&&` and look for the command as a whole segment, so the guarantee survives
+     * a third gate while still refusing a `prebuild` that merely mentions the script inside
+     * some longer invocation.
+     */
+    const gates = String(pkg.scripts.prebuild).split('&&').map((s) => s.trim());
+    expect(gates).toContain('node scripts/gen-tokens.mjs --check');
     expect(pkg.scripts.tokens).toBe('node scripts/gen-tokens.mjs');
   });
 
