@@ -79,11 +79,11 @@ on:
     paths:
       - 'algo22-terminal/**'
       - '.github/workflows/14-a11y.yml'
+  # No `paths:` on push. `03 Deploy`'s gate (scripts/require_tests_passed.py) requires this
+  # workflow's verdict for the exact commit it deploys, so every commit on `main` must get one:
+  # with a paths filter here a backend-only merge produced no run and the gate refused it.
   push:
     branches: [main]
-    paths:
-      - 'algo22-terminal/**'
-      - '.github/workflows/14-a11y.yml'
 
 # A second push to the same branch makes the first run's answer irrelevant.
 concurrency:
