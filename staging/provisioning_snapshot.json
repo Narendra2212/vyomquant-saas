@@ -17883,7 +17883,7 @@
     [
       "library_strategies_check_listing_source",
       "",
-      false
+      true
     ],
     [
       "library_strategies_mirror_price",
@@ -30025,6 +30025,11 @@
     [
       "migrations/092_platform_listed_strategies.sql",
       "6efd00e8f97400ec4c0aeca9750ac7547a9dd6cdaad85ba79dae5c7cfc8a0dbb",
+      "step1"
+    ],
+    [
+      "migrations/093_listing_source_trigger_definer.sql",
+      "213fc68a6f16927009fdad5f3235fd7abed4d1fda8c192700e1b6a88e1beacee",
       "step1"
     ],
     [

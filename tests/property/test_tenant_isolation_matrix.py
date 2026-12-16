@@ -1160,6 +1160,7 @@ def _seed_tenant(store: MatrixStore, user_id: str, ids: Mapping[str, str], mine:
             "currency": "USD",
             "pricing_model": "SUBSCRIPTION",
             "allow_cloning": True,
+            "listing_source": "creator",
             "created_at": "2024-01-01T00:00:00Z",
         },
         {
@@ -1176,6 +1177,7 @@ def _seed_tenant(store: MatrixStore, user_id: str, ids: Mapping[str, str], mine:
             "currency": "USD",
             "pricing_model": "SUBSCRIPTION",
             "allow_cloning": True,
+            "listing_source": "creator",
             "created_at": "2024-01-01T00:00:00Z",
         },
     )

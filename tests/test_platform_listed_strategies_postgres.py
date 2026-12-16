@@ -7,7 +7,9 @@ Proves, on the real schema and functions:
   * create_creator_payout pays a platform account nothing: its earnings stay with the
     platform, and the statements it would have claimed stay unclaimed;
   * the same sweep still pays a creator exactly as 091 does;
-  * no browser role can read or write platform_accounts.
+  * no browser role can read or write platform_accounts;
+  * the listing_source trigger runs as its owner (093), so a browser-role write is
+    decided by row-level security, not refused for want of platform_accounts access.
 
 Gated on AERORA_TEST_DATABASE_URL naming PostgreSQL. A SKIP here is NOT a pass.
 """
@@ -200,3 +202,26 @@ def test_no_browser_role_can_touch_platform_accounts(db):
                 assert cur.fetchone()[0] is False, (role, priv)
         cur.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'public.platform_accounts'::regclass")
         assert cur.fetchone()[0] is True
+
+
+def test_the_listing_source_trigger_runs_as_its_owner(db):
+    """093: the trigger reads platform_accounts, which no browser role may read.
+
+    Run as the caller it raised "permission denied for table platform_accounts" on any
+    browser-role write touching author_id, before row-level security could decide it.
+    """
+    with db[0].cursor() as cur:
+        cur.execute(
+            "SELECT p.prosecdef, p.proconfig FROM pg_proc p "
+            "WHERE p.oid = 'public.library_strategies_check_listing_source()'::regprocedure"
+        )
+        secdef, config = cur.fetchone()
+        assert secdef is True
+        assert any(c.startswith("search_path=") for c in (config or []))
+        for role in ("anon", "authenticated"):
+            cur.execute(
+                "SELECT has_function_privilege(%s, "
+                "'public.library_strategies_check_listing_source()', 'EXECUTE')",
+                (role,),
+            )
+            assert cur.fetchone()[0] is False, role
