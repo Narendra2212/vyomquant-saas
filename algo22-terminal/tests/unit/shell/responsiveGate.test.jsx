@@ -1,11 +1,11 @@
-/**
- * Unit tests for `src/components/shell/ResponsiveGate.jsx` — task 8.4.
+﻿/**
+ * Unit tests for `src/components/shell/ResponsiveGate.jsx` â€” task 8.4.
  * Requirements 17.1, 17.4.
  *
  * Scope note: the width sweep asserting `scrollWidth <= clientWidth` for every in-scope
  * page is task 8.11's Property 33, and it needs a real layout engine for the half that
- * matters. What is here is the by-example half — that each of the three tiers renders what
- * §11.6's table says it renders, that the gate screen has no app behind it, and that
+ * matters. What is here is the by-example half â€” that each of the three tiers renders what
+ * Â§11.6's table says it renders, that the gate screen has no app behind it, and that
  * `/app/builder` is treated differently from the other nine routes at tablet width.
  *
  * HOW WIDTH IS DRIVEN HERE. `window.matchMedia` is `undefined` under jsdom 23.2.0 and
@@ -21,6 +21,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import {
   ACCESS,
   MINIMUM_SUPPORTED_VIEWPORT,
+  READ_ONLY_ROUTES,
   ResponsiveGate,
   ROUTE_MIN_VIEWPORT,
   SIDEBAR_WIDTH_PX,
@@ -55,9 +56,9 @@ function AppContent() {
   return <div data-testid="shell">{APP_CONTENT}</div>;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // The tier table comes from the tokens (Requirement 1.1)
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 describe('VIEWPORT', () => {
   it('takes every boundary from token.breakpoint, parsed out of the px strings', () => {
@@ -70,7 +71,7 @@ describe('VIEWPORT', () => {
     expect(typeof VIEWPORT.TABLET.min).toBe('number');
   });
 
-  it('names the four §11.6 ranges, contiguous and open-ended at the top', () => {
+  it('names the four Â§11.6 ranges, contiguous and open-ended at the top', () => {
     expect(VIEWPORT_ORDER).toEqual(['BELOW', 'TABLET', 'LAPTOP', 'DESKTOP']);
     expect(VIEWPORT.BELOW).toEqual({ min: 0, max: 767 });
     expect(VIEWPORT.TABLET).toEqual({ min: 768, max: 1023 });
@@ -110,9 +111,9 @@ describe('viewportFor', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// ROUTE_MIN_VIEWPORT — only the Builder needs more than tablet
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ROUTE_MIN_VIEWPORT â€” only the Builder needs more than tablet
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 describe('ROUTE_MIN_VIEWPORT', () => {
   it('declares exactly one route, the Builder, at LAPTOP', () => {
@@ -136,20 +137,80 @@ describe('ROUTE_MIN_VIEWPORT', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// routeAccess — restricted is a separate answer from unsupported
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// routeAccess â€” restricted is a separate answer from unsupported
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 describe('routeAccess', () => {
-  it('is unsupported below the floor, on every route, including the Builder', () => {
-    for (const entry of NAV_ENTRIES) {
+  /*
+   * MOBILE-RO-01 SPLIT THIS CASE IN TWO.
+   *
+   * It read "is unsupported below the floor, on every route, including the Builder" and
+   * asserted `UNSUPPORTED` for all ten nav entries at `BELOW`. That is no longer the
+   * product's behaviour: the approved monitoring routes in `READ_ONLY_ROUTES` now answer
+   * `READ_ONLY` at that width, which is the whole of the product owner's Option B decision.
+   *
+   * The original assertion is NOT weakened â€” it is PARTITIONED. Every nav entry is still
+   * asserted, every one still gets exactly one of the two answers, and the two sets are
+   * proved disjoint and exhaustive below. A route moving between them silently fails.
+   */
+  it('answers read-only below the floor on the approved monitoring routes', () => {
+    const approved = NAV_ENTRIES.filter((entry) => READ_ONLY_ROUTES.includes(entry.id));
+    // Guards against the filter silently matching nothing if an id is renamed.
+    expect(approved).toHaveLength(READ_ONLY_ROUTES.length);
+
+    for (const entry of approved) {
       const decision = routeAccess(entry.path, 'BELOW');
-      expect(decision.access).toBe(ACCESS.UNSUPPORTED);
+      expect(decision.access, `${entry.path} should be read-only below the floor`).toBe(
+        ACCESS.READ_ONLY,
+      );
       expect(decision.minimum).toBe(MINIMUM_SUPPORTED_VIEWPORT);
-      // Unsupported is a property of the device, so no route-specific restriction is
-      // reported — there is nothing for a page to degrade into when it does not render.
+      // Read-only is a property of the device at this width, not a route restriction.
       expect(decision.restriction).toBeNull();
     }
+  });
+
+  it('is unsupported below the floor on every route that is NOT approved', () => {
+    const gated = NAV_ENTRIES.filter((entry) => !READ_ONLY_ROUTES.includes(entry.id));
+    // The Builder is the case the old title called out by name; keep it named here.
+    expect(gated.map((entry) => entry.id)).toContain('builder');
+
+    for (const entry of gated) {
+      const decision = routeAccess(entry.path, 'BELOW');
+      expect(decision.access, `${entry.path} should be gated below the floor`).toBe(
+        ACCESS.UNSUPPORTED,
+      );
+      expect(decision.minimum).toBe(MINIMUM_SUPPORTED_VIEWPORT);
+      expect(decision.restriction).toBeNull();
+    }
+  });
+
+  it('gives every nav entry exactly one answer below the floor, with none left out', () => {
+    // Exhaustive and disjoint, asserted rather than assumed: the two cases above would
+    // both pass vacuously if `READ_ONLY_ROUTES` named an id that is not a nav entry.
+    const answers = NAV_ENTRIES.map((entry) => routeAccess(entry.path, 'BELOW').access);
+    expect(answers).toHaveLength(NAV_ENTRIES.length);
+    expect(new Set(answers)).toEqual(new Set([ACCESS.READ_ONLY, ACCESS.UNSUPPORTED]));
+    expect(answers.filter((a) => a === ACCESS.READ_ONLY)).toHaveLength(READ_ONLY_ROUTES.length);
+  });
+
+  it('refuses read-only on an UNMEASURABLE viewport, even on an approved route', () => {
+    // THE SAFETY CASE, and the first implementation of MOBILE-RO-01 failed it.
+    // `routeAccess` coerces an unrecognised viewport to `BELOW` so that it GATES â€” the
+    // module's standing rule is that guessing a wider tier would put the app on screen at
+    // a width nobody measured. Granting read-only off that coercion inverts it: live
+    // financial figures at an unknown width, on the assumption it is a phone. An
+    // unmeasurable viewport is not a small one.
+    expect(routeAccess('/app/dashboard', 'HUGE').access).toBe(ACCESS.UNSUPPORTED);
+    expect(routeAccess('/app/dashboard', undefined).access).toBe(ACCESS.UNSUPPORTED);
+    expect(routeAccess('/app/dashboard', null).access).toBe(ACCESS.UNSUPPORTED);
+    expect(routeAccess('/app/dashboard', '').access).toBe(ACCESS.UNSUPPORTED);
+  });
+
+  it('refuses read-only on a path navigation.js does not recognise', () => {
+    // Fails closed: `activeNavId` answers `null`, and `null` is not an approved id.
+    expect(routeAccess('/app/not-a-route', 'BELOW').access).toBe(ACCESS.UNSUPPORTED);
+    expect(routeAccess('/app/dashboardx', 'BELOW').access).toBe(ACCESS.UNSUPPORTED);
   });
 
   it('distinguishes the Builder at tablet width from the other nine routes', () => {
@@ -182,7 +243,7 @@ describe('routeAccess', () => {
   });
 
   it('treats an unknown route as unrestricted above the floor', () => {
-    // `/app/billing` is a real route with no nav entry (navigation.js §6.4).
+    // `/app/billing` is a real route with no nav entry (navigation.js Â§6.4).
     expect(routeAccess('/app/billing', 'TABLET').access).toBe(ACCESS.FULL);
     expect(routeAccess('/nonsense', 'TABLET').access).toBe(ACCESS.FULL);
   });
@@ -197,11 +258,11 @@ describe('sidebarModeFor', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // The three tiers, rendered
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-describe('ResponsiveGate — ≥1024px renders everything', () => {
+describe('ResponsiveGate â€” â‰¥1024px renders everything', () => {
   it('renders the shell with no strip and reports the expanded sidebar', () => {
     setWidth(1440);
     let seen = null;
@@ -220,7 +281,7 @@ describe('ResponsiveGate — ≥1024px renders everything', () => {
   });
 });
 
-describe('ResponsiveGate — 768–1023px is usable, with one restricted route', () => {
+describe('ResponsiveGate â€” 768â€“1023px is usable, with one restricted route', () => {
   it('renders the nine unrestricted pages fully and asks for the icon rail', () => {
     setWidth(800);
     let seen = null;
@@ -238,7 +299,7 @@ describe('ResponsiveGate — 768–1023px is usable, with one restricted route',
     expect(seen.sidebarMode).toBe('rail');
   });
 
-  it('restricts the Builder without gating it — the page still renders', () => {
+  it('restricts the Builder without gating it â€” the page still renders', () => {
     setWidth(800);
     let seen = null;
     function Probe() {
@@ -278,14 +339,14 @@ describe('ResponsiveGate — 768–1023px is usable, with one restricted route',
   });
 });
 
-describe('ResponsiveGate — <768px is one honest gate screen', () => {
+describe('ResponsiveGate â€” <768px is one honest gate screen', () => {
   it('renders no app content behind the gate at all', () => {
     setWidth(600);
     const { container } = render(
-      <ResponsiveGate pathname="/app/dashboard"><AppContent /></ResponsiveGate>,
+      <ResponsiveGate pathname="/app/backtest"><AppContent /></ResponsiveGate>,
     );
 
-    // Not hidden, not blurred — absent. `queryByText` over the whole container, and the
+    // Not hidden, not blurred â€” absent. `queryByText` over the whole container, and the
     // test id too, so a `display: none` wrapper would still fail this.
     expect(screen.queryByText(APP_CONTENT)).toBeNull();
     expect(screen.queryByTestId('shell')).toBeNull();
@@ -295,7 +356,7 @@ describe('ResponsiveGate — <768px is one honest gate screen', () => {
   it('has no blur or opacity trick anywhere in its markup', () => {
     setWidth(600);
     const { container } = render(
-      <ResponsiveGate pathname="/app/dashboard"><AppContent /></ResponsiveGate>,
+      <ResponsiveGate pathname="/app/backtest"><AppContent /></ResponsiveGate>,
     );
     expect(container.innerHTML).not.toMatch(/blur/i);
     expect(container.innerHTML).not.toMatch(/opacity/i);
@@ -303,14 +364,14 @@ describe('ResponsiveGate — <768px is one honest gate screen', () => {
 
   it('states the minimum width, read from the tokens', () => {
     setWidth(320);
-    render(<ResponsiveGate pathname="/app/dashboard"><AppContent /></ResponsiveGate>);
+    render(<ResponsiveGate pathname="/app/backtest"><AppContent /></ResponsiveGate>);
     expect(screen.getByText(`Minimum width ${VIEWPORT.TABLET.min}px`)).toBeTruthy();
   });
 
   it('gives the screen a main landmark and a single h1, and traps no focus', () => {
     setWidth(600);
     const { container } = render(
-      <ResponsiveGate pathname="/app/dashboard"><AppContent /></ResponsiveGate>,
+      <ResponsiveGate pathname="/app/backtest"><AppContent /></ResponsiveGate>,
     );
 
     expect(container.querySelectorAll('main')).toHaveLength(1);
@@ -322,7 +383,7 @@ describe('ResponsiveGate — <768px is one honest gate screen', () => {
     expect(container.querySelector('[aria-hidden="true"][tabindex]')).toBeNull();
   });
 
-  it('gates the Builder too — unsupported outranks the route restriction', () => {
+  it('gates the Builder too â€” unsupported outranks the route restriction', () => {
     setWidth(600);
     const { container } = render(
       <ResponsiveGate pathname="/app/builder"><AppContent /></ResponsiveGate>,
@@ -334,15 +395,15 @@ describe('ResponsiveGate — <768px is one honest gate screen', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // Crossing a boundary
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-describe('ResponsiveGate — reacts to a boundary crossing', () => {
+describe('ResponsiveGate â€” reacts to a boundary crossing', () => {
   it('swaps the gate screen for the app when the window widens past the floor', () => {
     setWidth(600);
     const { container } = render(
-      <ResponsiveGate pathname="/app/dashboard"><AppContent /></ResponsiveGate>,
+      <ResponsiveGate pathname="/app/backtest"><AppContent /></ResponsiveGate>,
     );
     expect(screen.queryByText(APP_CONTENT)).toBeNull();
 
@@ -374,9 +435,9 @@ describe('ResponsiveGate — reacts to a boundary crossing', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// The matchMedia path — the authority when the engine actually has one
-// ═══════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// The matchMedia path â€” the authority when the engine actually has one
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 /**
  * A `matchMedia` that evaluates `min-width` against a fixed width. jsdom ships none, so a
@@ -452,3 +513,4 @@ describe('width observation', () => {
     resizeSpy.mockRestore();
   });
 });
+
