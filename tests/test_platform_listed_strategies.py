@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from backend_app.backend import platform_catalog as catalog
+from scripts import platform_catalog as catalog
 from backend_app.backend.marketplace import eligibility_gate as gate
 from backend_app.backend.marketplace import evidence_validator as ev
 from backend_app.backend.marketplace import listing_projection as projection
