@@ -146,6 +146,7 @@ from backend_app.backend.marketplace.submission_state import (
 __all__ = [
     "EVALUATOR_VERSION",
     "METRIC_FIELDS",
+    "PLATFORM_EVALUATOR_VERSION",
     "MIN_LIVE_HISTORY_HOURS",
     "MP_CODES",
     "MP_EXECUTION_OK",
@@ -177,6 +178,14 @@ __all__ = [
 #: moved from three to five. Both change what an admission *means*, so an evaluation stored
 #: under 1.0.0 was decided under weaker rules and must not be read as though it were not.
 EVALUATOR_VERSION = "eligibility-gate/1.1.0"
+
+#: The version recorded for a PLATFORM listing's evaluation (migration 092): every criterion of
+#: :data:`EVALUATOR_VERSION` except ``MP_LIVE_HISTORY``. A listing VyomQuant publishes on its own
+#: account is built and backtested by the platform and has no live fills to show, and it states
+#: on the listing that its figures are backtest results. The distinct string is the point: an
+#: Admin_Reviewer reading the audit record can always tell a platform evaluation from a
+#: creator's, and nothing evaluated under it can be mistaken for one that showed live history.
+PLATFORM_EVALUATOR_VERSION = "eligibility-gate/1.1.0+platform-backtest"
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -346,8 +355,16 @@ async def evaluate(
     strategy_id: Any,
     backtest_ids: Sequence[Any],
     supabase: Any,
+    *,
+    platform_listing: bool = False,
 ) -> EligibilityVerdict:
     """Evaluate ``strategy_id`` for Marketplace publication on behalf of ``caller``.
+
+    ``platform_listing`` (migration 092) asks for the platform evaluation: every criterion
+    except ``MP_LIVE_HISTORY``, recorded under :data:`PLATFORM_EVALUATOR_VERSION`. It is a
+    request, not a grant: it takes effect only when ``caller`` is a row of
+    ``platform_accounts``, which this function reads itself. For any other caller it changes
+    nothing, so no creator can reach the relaxed set by passing it.
 
     ``caller`` is the authenticated server-side identity - a mapping or object carrying at
     least an ``id`` and, where the platform is multi-tenant, a ``tenant_id`` (Requirement
@@ -378,7 +395,14 @@ async def evaluate(
         open_submission_states, has_published_listing = _read_open_state(
             supabase, strategy_id
         )
-        live_execution_rows = _read_live_executions(supabase, strategy_id, caller_id)
+        platform_evaluation = bool(platform_listing) and _is_platform_account(
+            supabase, caller_id
+        )
+        live_execution_rows = (
+            []
+            if platform_evaluation
+            else _read_live_executions(supabase, strategy_id, caller_id)
+        )
     except Exception as exc:  # noqa: BLE001 - a read that did not complete is unevaluable
         # No admit decision, no per-criterion outcomes: eligibility is *unknown*, which is
         # distinct by code from "not eligible" (Requirement 2.13). The audit record still
@@ -470,16 +494,21 @@ async def evaluate(
     )
 
     # ── MKT-07: 24 hours of verified live trading history ──────────────
-    outcomes.append(
-        _mp_outcome(MP_LIVE_HISTORY, _live_history_hours(live_execution_rows)
-                    >= MIN_LIVE_HISTORY_HOURS)
-    )
+    # Not evaluated for a platform account's listing (092): see PLATFORM_EVALUATOR_VERSION.
+    if not platform_evaluation:
+        outcomes.append(
+            _mp_outcome(MP_LIVE_HISTORY, _live_history_hours(live_execution_rows)
+                        >= MIN_LIVE_HISTORY_HOURS)
+        )
 
     admitted = all(o.passed for o in outcomes)
     verdict = EligibilityVerdict(
         admitted=admitted,
         outcomes=tuple(outcomes),
         version_id=evaluated_version_id,
+        evaluator_version=(
+            PLATFORM_EVALUATOR_VERSION if platform_evaluation else EVALUATOR_VERSION
+        ),
         unevaluable=False,
     )
     await _write_audit(
@@ -638,6 +667,24 @@ _LIVE_EXECUTION_STATUS = "COMPLETED"
 #: earliest-created and latest-created rows are the extremes of the history within the gap
 #: between creation and fill — which is seconds, against a 24-hour threshold.
 _LIVE_EXECUTION_ORDER_COLUMN = "created_at"
+
+
+def _is_platform_account(supabase: Any, caller_id: Any) -> bool:
+    """Whether ``caller_id`` is a ``platform_accounts`` row (migration 092).
+
+    Read through the injected service handle; the table is service-role only. A caller with
+    no id is never a platform account.
+    """
+    if not caller_id:
+        return False
+    response = (
+        supabase.table("platform_accounts")
+        .select("user_id")
+        .eq("user_id", str(caller_id))
+        .limit(1)
+        .execute()
+    )
+    return bool(_rows(response))
 
 
 def _read_live_executions(

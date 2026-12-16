@@ -210,6 +210,7 @@ PUBLIC_LISTING_FIELDS: FrozenSet[str] = frozenset(
         "avg_rating",
         "rating_count",
         "source_cloning_enabled",
+        "listing_source",
     }
 )
 
@@ -225,7 +226,7 @@ PUBLIC_LISTING_FIELDS: FrozenSet[str] = frozenset(
 LISTING_SELECT: str = (
     "id,name,description,category,difficulty,tags,symbol,timeframe,exchange_id,"
     "price,price_minor,currency,subscriber_count,avg_rating,rating_count,published_at,"
-    "verification_status,source_cloning_enabled,author_id,"
+    "verification_status,source_cloning_enabled,author_id,listing_source,"
     "supported_timeframes,market_type,condition_count,"
     "backtest_total_return_pct,backtest_sharpe_ratio,backtest_max_drawdown_pct,"
     "backtest_win_rate_pct,backtest_profit_factor,backtest_total_trades"
@@ -393,6 +394,11 @@ def project_listing(
     out["published_at"] = _read(row, "published_at")
     out["subscriber_count"] = _read(row, "subscriber_count")
     out["source_cloning_enabled"] = bool(_read(row, "source_cloning_enabled"))
+    # Migration 092: 'platform' for a listing VyomQuant publishes itself, else 'creator'. A row
+    # read before the column existed carries nothing and is a creator's.
+    out["listing_source"] = (
+        "platform" if _read(row, "listing_source") == "platform" else "creator"
+    )
 
     # ── Ratings: present only when the infrastructure holds values (Req 6.9) ──
     avg_rating = _read(row, "avg_rating")

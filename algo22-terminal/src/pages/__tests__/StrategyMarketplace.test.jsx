@@ -474,6 +474,8 @@ describe('StrategyMarketplace transport (Requirements 20.2, 20.10)', () => {
       '../components/ds/TradingEnvironmentBadge',
       // F3: reads through `api.trackRecords`, the same shared client; it builds no transport.
       '../components/TrackRecordPanel',
+      // 092: pure presentation over the listing's own fields; it imports no client.
+      '../components/marketplace/PlatformListing',
       '../components/gates',
       '../design/entitlements',
       // LAUNCH AUDIT: a pure reader over an already-rejected ApiError (status / data / detail →
