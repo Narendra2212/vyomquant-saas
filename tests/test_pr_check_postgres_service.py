@@ -76,16 +76,53 @@ def test_a_postgres_service_container_is_declared(db_job):
     assert "postgres" in services, f"no postgres service; services are {list(services)}"
 
 
+def _parse_image_reference(image: str) -> tuple[str, str, str]:
+    """Split an image reference into ``(repository, tag, digest)``.
+
+    Written because the naive form this replaces -- ``image.split(":", 1)[1]`` after
+    asserting ``image.startswith("postgres:")`` -- cannot read a registry-qualified
+    reference. ``public.ecr.aws/docker/library/postgres:17-alpine@sha256:...`` has three
+    colons in it, and the first one belongs to neither the tag nor the digest.
+
+    Digest is taken off first, then the tag is the segment after the LAST colon, which is
+    unambiguous because a registry host may carry a port but a repository path may not
+    contain a colon.
+    """
+    reference, _, digest = image.partition("@")
+    if ":" in reference.rsplit("/", 1)[-1]:
+        repository, _, tag = reference.rpartition(":")
+    else:
+        repository, tag = reference, ""
+    return repository, tag, digest
+
+
 def test_the_postgres_image_is_pinned_to_a_major_version(db_job):
     """Production reports ``server_version 17.6``. An unpinned ``postgres:latest`` would
     let the lane drift to a different major than the one being tested against.
+
+    CI-DOCKER-01 widened this from a ``startswith("postgres:")`` check. The image is now
+    pulled from AWS's mirror of the Docker Official Images and pinned by digest, because
+    GitHub's shared runner IPs are subject to Docker Hub abuse throttling and a service
+    container is pulled before any step runs -- so no login step could have rescued it.
+    The property this test exists for is unchanged and is still asserted: major 17, never
+    ``latest``. What changed is that the reference is now parsed rather than assumed to
+    start with the repository name.
     """
     image = db_job["services"]["postgres"]["image"]
-    assert image.startswith("postgres:"), image
-    tag = image.split(":", 1)[1]
+    repository, tag, digest = _parse_image_reference(image)
+
+    assert repository.split("/")[-1] == "postgres", (
+        f"the service image is not a postgres image: {image}"
+    )
+    assert tag, f"the postgres image carries no tag: {image}"
     assert tag != "latest", "the postgres image tag must be pinned, not 'latest'"
     assert tag.split("-")[0] == "17", (
         f"production is PostgreSQL 17.x; the service is pinned to {tag}"
+    )
+    # Stronger than before: a digest makes the tag advisory rather than load-bearing, so
+    # a retagged upstream cannot change what this lane tests against.
+    assert digest.startswith("sha256:"), (
+        f"the postgres image is not pinned to an immutable digest: {image}"
     )
 
 
