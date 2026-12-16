@@ -80,6 +80,42 @@ import { TradingEnvironmentBadge } from './TradingEnvironmentBadge';
 export const PAGE_HEADER_HEIGHT_PX = 64;
 
 /**
+ * The mobile-only secondary row's height. REQUIREMENT 2.2, AS AMENDED (MOBILE-RO-02).
+ *
+ * ═══ WHY A SECOND ROW EXISTS ═══
+ *
+ * A 64px single row cannot hold breadcrumb + title + environment chip + subtitle + meta +
+ * actions in the 284px content column a 390px phone gives. Measured: `/app/signal-trace`
+ * needed 628px of header and clipped 344px of it; `/app/trades` 518px; `/app/dashboard`
+ * 423px. The casualty was always the trailing group — the status context a trader most
+ * needs on a phone.
+ *
+ * Two CSS-only fixes were tried first and both measured as regressions (relaxing the
+ * `<h1>`'s `shrink-0` introduced overflow at 320px; letting the trailing group shrink made
+ * four routes worse, signal-trace 344px → 438px). Neither created room; they redistributed
+ * which content was cut. The constraint is structural, so the fix is structural.
+ *
+ * ═══ WHY THE HEIGHT IS UNCONDITIONAL ═══
+ *
+ * This row renders at mobile widths WHETHER OR NOT it has content, exactly as the 64px
+ * block is 64px "not 'about 64px', not '64px when it has a subtitle'".
+ *
+ * That is what makes the amendment safe. `App.jsx`'s `ShellRouteFallback` renders
+ * `<PageHeader title={title} />` with NO `secondary` while a lazy chunk loads. Had this
+ * row's presence depended on content, the fallback would reserve 64px and the resolved
+ * page 104px, shifting every mobile route transition by 40px — the precise defect
+ * Requirement 2.2 exists to prevent, reintroduced by the fix for it.
+ *
+ * Because the fallback renders THE SAME COMPONENT, an unconditional row means the two
+ * geometries match BY CONSTRUCTION rather than by a second measurement someone has to keep
+ * in step. There is no number to synchronise.
+ *
+ * 40px is `token.space.10` (2.5rem). It clears the 24px WCAG 2.2 SC 2.5.8 target floor for
+ * a control placed in it, without taking the vertical room a phone needs for figures.
+ */
+export const PAGE_HEADER_SECONDARY_HEIGHT_PX = 40;
+
+/**
  * Geometry that must not be overridable.
  *
  * Inline rather than a `h-16` utility for two reasons: an inline style beats a utility
@@ -87,6 +123,22 @@ export const PAGE_HEADER_HEIGHT_PX = 64;
  * readable without a stylesheet, so the unit tests and Property P2 can assert the
  * height in jsdom rather than needing a browser.
  */
+/**
+ * MOBILE-RO-02. The secondary row's geometry, mirroring {@link FIXED_BLOCK}'s discipline.
+ *
+ * Same four properties and the same reasons: a fixed `height` with `border-box` so padding
+ * cannot add to it, `overflow: hidden` as the backstop for a long value, and
+ * `flexShrink: 0` because this renders as a sibling flex item in the page's `flex-col`
+ * scroll container and `overflow: hidden` would otherwise let it collapse to 0 on a short
+ * viewport — which would shift the content below it.
+ */
+const SECONDARY_FIXED_BLOCK = Object.freeze({
+  height: `${PAGE_HEADER_SECONDARY_HEIGHT_PX}px`,
+  boxSizing: 'border-box',
+  overflow: 'hidden',
+  flexShrink: 0,
+});
+
 const FIXED_BLOCK = Object.freeze({
   height: `${PAGE_HEADER_HEIGHT_PX}px`,
   // Without this, any vertical padding would be added to the 64px.
@@ -188,6 +240,27 @@ export function PageHeader({
   breadcrumb,
   actions,
   meta,
+  /**
+   * MOBILE-RO-02. Content for the mobile-only secondary row, rendered BELOW the fixed 64px
+   * block and only below `token.breakpoint.tablet` (768px).
+   *
+   * OPT-IN BY DESIGN. The row's HEIGHT is reserved whether or not this is passed — that is
+   * what keeps `ShellRouteFallback` and the resolved page the same height — but its
+   * CONTENT is a page's choice, so a page that passes nothing adds no rendered text and
+   * stays within its `standing-prose` budget.
+   *
+   * An earlier draft re-rendered `meta` here instead. Two guards rejected it and both were
+   * right: `standing-prose` counts RENDERED text via `textContent`, which includes
+   * `display:none` subtrees, so the duplicate counted twice and pushed three pages over
+   * budgets under an active reduction ratchet; and `PageHeader`'s own suite caught
+   * `getByText` becoming ambiguous. `actions` was never duplicated for a sharper reason —
+   * `display:none` hides a subtree from the viewport and the accessibility tree, but React
+   * still mounts it and holds its state, and two live instances of a request-issuing
+   * control is not a cosmetic risk in a trading app.
+   *
+   * Presentational content only, for the same reason.
+   */
+  secondary,
   className = '',
   style,
   ...rest
@@ -204,6 +277,7 @@ export function PageHeader({
   const showsEnvironment = environment !== undefined;
 
   return (
+    <>
     <header
       data-ds="page-header"
       className={`flex w-full min-w-0 items-center justify-between gap-4 ${className}`.trim()}
@@ -238,6 +312,43 @@ export function PageHeader({
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
     </header>
+
+    {/*
+      ═══ THE MOBILE SECONDARY ROW — Requirement 2.2 as amended (MOBILE-RO-02) ═══
+
+      `md:hidden`, so it exists only below `token.breakpoint.tablet` (768px) — the same
+      floor `shell/ResponsiveGate` uses for the read-only tier, and Tailwind's `md`
+      resolves to exactly that. Desktop and tablet render byte-for-byte as before: this
+      element is `display: none` for them.
+
+      ITS HEIGHT IS UNCONDITIONAL, which is the whole reason the amendment is safe.
+      `ShellRouteFallback` renders `<PageHeader title={title} />` with no `secondary`, so a
+      content-dependent row would make the fallback 64px and the resolved page 104px and
+      shift every mobile route transition by 40px. Same component, same unconditional
+      geometry, no number to keep in sync. See `PAGE_HEADER_SECONDARY_HEIGHT_PX`.
+
+      Nothing is moved here and nothing is duplicated — see the `secondary` prop's doc for
+      the two guards that rejected the alternative.
+
+      `border-b border-line-subtle` separates it from page content without implying it is
+      part of the scrolling body. `truncate` keeps a long value from reopening the overflow
+      this row exists to close.
+    */}
+    <div
+      data-ds="page-header-secondary"
+      className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-line-subtle md:hidden"
+      style={SECONDARY_FIXED_BLOCK}
+    >
+      {secondary ? (
+        <div className="min-w-0 flex-1 truncate text-micro text-content-secondary">{secondary}</div>
+      ) : (
+        /* An empty cell, not an absent one: the row's height is reserved either way, and a
+           flex container with no children still resolves to the same box. Rendered
+           explicitly so a reader sees the reservation is deliberate. */
+        <div className="min-w-0 flex-1" aria-hidden="true" />
+      )}
+    </div>
+    </>
   );
 }
 
