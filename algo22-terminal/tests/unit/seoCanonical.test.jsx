@@ -26,8 +26,17 @@ import { render, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import {
+  CRAWLERS,
+  REFUSED_CRAWLERS,
+  assertEveryGroupProtectsPrivatePaths,
+  assertNoPublicPageIsBlocked,
+  parseRobotsGroups,
+} from '../../src/seo/crawlers.js';
 import RouteMetadata, {
   applyRouteMetadata,
   resetMetadataDefaultsForTests,
@@ -46,6 +55,7 @@ import {
 } from '../../src/seo/canonical.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(__dirname, '../..');
 const PUBLIC_DIR = path.resolve(__dirname, '../../public');
 const SITEMAP = fs.readFileSync(path.join(PUBLIC_DIR, 'sitemap.xml'), 'utf-8');
 const ROBOTS = fs.readFileSync(path.join(PUBLIC_DIR, 'robots.txt'), 'utf-8');
@@ -248,16 +258,83 @@ describe('robots.txt', () => {
     }
   });
 
-  it('agrees with PRIVATE_PATH_PREFIXES, so the two cannot drift', () => {
-    const disallowed = [...ROBOTS.matchAll(/^Disallow:\s*(\S+)\s*$/gm)]
-      .map((m) => m[1].replace(/\/$/, ''))
+  /*
+   * THIS TEST USED TO COMPARE THE SET OF `Disallow` VALUES TO `PRIVATE_PATH_PREFIXES`.
+   * That worked while robots.txt had exactly one group, and stopped meaning anything the
+   * moment it had eleven: with a block per crawler the values repeat, so the set no longer
+   * describes who is actually restricted. Worse, the old form would have PASSED the exact
+   * defect that matters here -- a named group carrying `Allow: /` and no disallows at all,
+   * because some other group still mentioned `/app`.
+   *
+   * The replacement asserts per GROUP, which is the unit a crawler actually obeys.
+   */
+  it('restricts every private prefix in every group that grants anything', () => {
+    const problems = assertEveryGroupProtectsPrivatePaths(ROBOTS, PRIVATE_PATH_PREFIXES);
+    expect(problems).toEqual([]);
+  });
+
+  it('never blocks a public page, in any group', () => {
+    // The private block uses bare prefixes, which are prefix matches: `Disallow: /app`
+    // would also catch a future public `/application`. This is the guard for that, and it
+    // is why the bare form is safe to use.
+    const problems = assertNoPublicPageIsBlocked(ROBOTS, PUBLIC_PAGES.map((p) => p.path));
+    expect(problems).toEqual([]);
+  });
+
+  it('uses bare prefixes, because a trailing slash misses the leaf routes', () => {
+    // `/reset-password`, `/2fa` and `/wizard` have nothing beneath them, so
+    // `Disallow: /reset-password/` would match no URL that exists while reading as though
+    // the page were protected.
+    for (const prefix of PRIVATE_PATH_PREFIXES) {
+      expect(ROBOTS).toMatch(new RegExp(`^Disallow:\\s*${prefix}\\s*$`, 'm'));
+    }
+  });
+
+  it('declares a group for every crawler the policy has decided about', () => {
+    for (const crawler of CRAWLERS) {
+      expect(ROBOTS).toMatch(new RegExp(`^User-agent:\\s*${crawler.userAgent}\\s*$`, 'm'));
+    }
+  });
+
+  it('refuses the training crawlers outright, and only those', () => {
+    const groups = parseRobotsGroups(ROBOTS);
+    const refused = groups
+      .filter((g) => g.disallow.includes('/'))
+      .flatMap((g) => g.userAgents)
       .sort();
-    expect(disallowed).toEqual([...PRIVATE_PATH_PREFIXES].sort());
+    expect(refused).toEqual(REFUSED_CRAWLERS.map((c) => c.userAgent).sort());
+  });
+
+  it('separates search crawlers from training crawlers', () => {
+    // The distinction this whole file turns on: blocking GPTBot is a training decision and
+    // must not remove the site from ChatGPT Search, which arrives as OAI-SearchBot.
+    const groups = parseRobotsGroups(ROBOTS);
+    const byAgent = new Map();
+    for (const g of groups) for (const ua of g.userAgents) byAgent.set(ua, g);
+
+    expect(byAgent.get('OAI-SearchBot').disallow).not.toContain('/');
+    expect(byAgent.get('GPTBot').disallow).toContain('/');
+    expect(byAgent.get('Claude-SearchBot').disallow).not.toContain('/');
+    expect(byAgent.get('ClaudeBot').disallow).toContain('/');
+    // Googlebot must never be refused: it is the crawl behind Google Search AND the
+    // AI Overviews / AI Mode surfaces.
+    expect(byAgent.get('Googlebot').disallow).not.toContain('/');
   });
 
   it('keeps the public surface crawlable', () => {
     expect(ROBOTS).toMatch(/^User-agent:\s*\*/m);
     expect(ROBOTS).toMatch(/^Allow:\s*\/$/m);
+  });
+
+  it('is exactly what the generator produces, so it cannot be hand-edited apart', () => {
+    // robots.txt is generated. If someone edits the file instead of the policy, the groups
+    // stop matching canonical.js and nothing else here would necessarily notice.
+    const generated = execFileSync(
+      process.execPath,
+      [path.join(REPO, 'scripts', 'generate-robots.mjs'), '--check'],
+      { cwd: REPO, encoding: 'utf-8' },
+    );
+    expect(generated).toMatch(/up to date/);
   });
 });
 

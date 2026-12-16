@@ -48,6 +48,12 @@ import {
   SITEMAP_PAGES,
   SITEMAP_URL,
 } from '../src/seo/canonical.js';
+import {
+  CRAWLERS,
+  assertEveryGroupProtectsPrivatePaths,
+  assertNoPublicPageIsBlocked,
+  parseRobotsGroups,
+} from '../src/seo/crawlers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -239,15 +245,101 @@ function checkRobots(text, label) {
 
   if (!/^User-agent:/im.test(text)) critical(`${label}: user-agent`, 'no User-agent line');
 
-  const missing = PRIVATE_PATH_PREFIXES.filter(
-    (prefix) => !new RegExp(`^Disallow:\\s*${prefix}`, 'm').test(text),
-  );
-  if (missing.length > 0) {
-    critical(`${label}: private routes crawlable`, `no Disallow for ${missing.join(', ')}`);
-  } else pass(`${label}: private routes disallowed`, PRIVATE_PATH_PREFIXES.join(' '));
+  /*
+   * PER GROUP, NOT PER FILE.
+   *
+   * This check used to ask whether a Disallow for each prefix appeared ANYWHERE in the
+   * document. That was adequate while robots.txt had a single `User-agent: *` group, and
+   * became misleading the moment it had eleven.
+   *
+   * robots.txt groups are not inherited: a crawler obeys the most specific group matching
+   * its name and ignores every other group, `*` included. So a group reading
+   *
+   *     User-agent: GPTBot
+   *     Allow: /
+   *
+   * grants that crawler the authenticated application -- and the old check reported PASS,
+   * because the `*` group further up still mentioned `/app`. The file looked protected and
+   * was not. This now detects that, in the unit a crawler actually obeys.
+   */
+  const groupProblems = assertEveryGroupProtectsPrivatePaths(text, PRIVATE_PATH_PREFIXES);
+  if (groupProblems.length > 0) {
+    for (const problem of groupProblems) {
+      critical(`${label}: private routes crawlable`, problem);
+    }
+  } else {
+    const groupCount = parseRobotsGroups(text).length;
+    pass(
+      `${label}: private routes disallowed in every group`,
+      `${PRIVATE_PATH_PREFIXES.join(' ')} across ${groupCount} group(s)`,
+    );
+  }
 
-  if (/^Disallow:\s*\/\s*$/m.test(text)) {
-    critical(`${label}: site-wide Disallow`, '"Disallow: /" blocks the entire site from search');
+  /*
+   * The mirror image. The private block uses BARE prefixes, because three of them are leaf
+   * routes that a trailing slash would not match. A bare prefix is a prefix match, so
+   * `Disallow: /app` would also block a future public `/application` -- silently, in all
+   * eleven groups at once.
+   */
+  const publicProblems = assertNoPublicPageIsBlocked(text, PUBLIC_PAGES.map((pg) => pg.path));
+  if (publicProblems.length > 0) {
+    for (const problem of publicProblems) {
+      critical(`${label}: public page blocked`, problem);
+    }
+  } else {
+    pass(`${label}: public pages crawlable in every group`, `${PUBLIC_PAGES.length} routes`);
+  }
+
+  // A decision recorded in crawlers.js but missing from the file is a decision that is not
+  // in force: that crawler silently falls through to the `*` group instead.
+  const declared = new Set(parseRobotsGroups(text).flatMap((group) => group.userAgents));
+  const absent = CRAWLERS.filter((c) => !declared.has(c.userAgent)).map((c) => c.userAgent);
+  if (absent.length > 0) {
+    critical(
+      `${label}: crawler policy not in force`,
+      `crawlers.js decides about ${absent.join(', ')} but robots.txt declares no group for `
+      + 'them, so they fall through to *',
+    );
+  } else {
+    pass(`${label}: crawler policy in force`, `${CRAWLERS.length} declared group(s)`);
+  }
+
+  /*
+   * A SITE-WIDE `Disallow: /` IS CATASTROPHIC IN THE WRONG GROUP AND CORRECT IN THE RIGHT
+   * ONE, so this cannot be a file-wide grep any more.
+   *
+   * Refusing the training crawlers IS a `Disallow: /`, deliberately. Flagging that would
+   * train whoever runs this gate to ignore the finding, which is how the real version of
+   * this defect -- the same line in the `*` group, deindexing the entire site -- gets
+   * waved through. So the rule is: critical in `*`, and critical in any group belonging to
+   * a crawler the policy says to ALLOW. Expected everywhere else.
+   */
+  const allowedAgents = new Set(
+    CRAWLERS.filter((c) => c.allow).map((c) => c.userAgent.toLowerCase()),
+  );
+  for (const group of parseRobotsGroups(text)) {
+    if (!group.disallow.includes('/')) continue;
+    for (const agent of group.userAgents) {
+      const name = agent.toLowerCase();
+      if (name === '*') {
+        critical(
+          `${label}: site-wide Disallow`,
+          '"Disallow: /" in the * group blocks the entire site from search',
+        );
+      } else if (allowedAgents.has(name)) {
+        critical(
+          `${label}: allowed crawler refused`,
+          `"${agent}" is marked allow in crawlers.js but its robots.txt group says `
+          + 'Disallow: /, so the policy and the file disagree',
+        );
+      }
+    }
+  }
+  const refusedInFile = parseRobotsGroups(text)
+    .filter((g) => g.disallow.includes('/'))
+    .flatMap((g) => g.userAgents);
+  if (refusedInFile.length > 0) {
+    pass(`${label}: training crawlers refused`, refusedInFile.join(' '));
   }
 }
 
