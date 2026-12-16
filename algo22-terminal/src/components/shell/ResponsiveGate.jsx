@@ -124,6 +124,11 @@ import VyomQuantLogo from '../brand/VyomQuantLogo';
 import useSidebarCollapsed, { toggleSidebarCollapsed } from '../../store/useSidebarStore';
 
 import { NAV_ENTRIES, activeNavId } from './navigation';
+// MOBILE-RO-01. The enforcement half of the read-only tier. This component DECIDES; that
+// module REFUSES, in `apiClient`'s request interceptor. Imported here because this is the
+// ONLY writer of its mode flag — see the effect in `ResponsiveGate` below, so a grep for
+// `setReadOnlyMode` finds every place the mode can change.
+import { setReadOnlyMode } from '../../lib/mobileCapabilities';
 
 /**
  * `'768px'` → `768`.
@@ -187,12 +192,60 @@ export const VIEWPORT_ORDER = Object.freeze(['BELOW', 'TABLET', 'LAPTOP', 'DESKT
 /** The app-wide floor. Below this the terminal does not render at all (§11.6). */
 export const MINIMUM_SUPPORTED_VIEWPORT = 'TABLET';
 
-/** The three answers this module can give about a route. See the module docblock. */
+/** The four answers this module can give about a route. See the module docblock. */
 export const ACCESS = Object.freeze({
   FULL: 'full',
   RESTRICTED: 'restricted',
+  /**
+   * MOBILE-RO-01. Below `MINIMUM_SUPPORTED_VIEWPORT`, on an APPROVED MONITORING ROUTE
+   * only: the page renders, and every mutating capability is withheld.
+   *
+   * This is a NARROWER answer than `restricted`, not a wider one. `restricted` means "the
+   * whole page is here, one capability is degraded" (the Builder's canvas is pannable but
+   * not editable). `read-only` means "you may read this and nothing else", and it exists
+   * at a width where `unsupported` was previously the only answer. It can therefore never
+   * widen access on a viewport that already had some: see {@link routeAccess}, where it is
+   * reachable ONLY from the branch that used to return `UNSUPPORTED`. Tablet, laptop and
+   * desktop behaviour is unchanged by construction rather than by test.
+   */
+  READ_ONLY: 'read-only',
   UNSUPPORTED: 'unsupported',
 });
+
+/**
+ * MOBILE-RO-01. The nav ids a phone may READ, declared by id for the same reason
+ * {@link RESTRICTED_ROUTES} is: `navigation.js` stays the only place a route's path and its
+ * child-route patterns are written down.
+ *
+ * WHAT IS HERE: `dashboard` (equity, balance, P&L — the point of the tier),
+ * `live-trading` and `paper-trading` (reading a position is the most valuable thing a
+ * phone offers; acting on one is the most dangerous — and the two are symmetrical so a
+ * trader who can check live cannot wrongly conclude paper has stopped), `strategies`
+ * (what is running, paused, failed), `trades` (did it fill, and at what), `signal-trace`
+ * (why a decision was taken — already entirely read-shaped on every viewport).
+ *
+ * WHAT IS DELIBERATELY ABSENT, each a capability judgement rather than an oversight:
+ * `builder` (the product decision names it unavailable, and a React Flow DAG canvas is a
+ * workspace, not a layout that compresses); `backtest` (starting one QUEUES A JOB — a
+ * mutation, and the page exists to start them); `marketplace` (purchase flows);
+ * `exchange` (API CREDENTIAL ENTRY AND MFA — connection HEALTH still reaches a phone via
+ * the dashboard's `ds/ExchangeStatus`, so the monitoring need is met without putting a
+ * secret-bearing form on a phone); `risk` (financial-control change); `billing`;
+ * `profile`/`2fa` (MFA and account modification); `support`/`notifications` (not
+ * monitoring surfaces).
+ *
+ * ADDING AN ID HERE IS A SAFETY DECISION and must come with a capability audit of that
+ * page's mutating controls. `lib/mobileCapabilities.js` is the enforcement half and fails
+ * closed for any route it does not recognise.
+ */
+export const READ_ONLY_ROUTES = Object.freeze([
+  'dashboard',
+  'live-trading',
+  'paper-trading',
+  'strategies',
+  'trades',
+  'signal-trace',
+]);
 
 /** Sidebar geometry per tier (§11.6, task 8.6). Both widths are decided once, here. */
 export const SIDEBAR_MODES = Object.freeze(['expanded', 'rail']);
@@ -381,10 +434,42 @@ function restrictionFor(pathname) {
  * @returns {{access: string, viewport: string, minimum: string, restriction: object|null}}
  */
 export function routeAccess(pathname, viewport) {
-  const resolved = rank(viewport) === -1 ? 'BELOW' : viewport;
+  const recognised = rank(viewport) !== -1;
+  const resolved = recognised ? viewport : 'BELOW';
   const here = rank(resolved);
 
   if (here < rank(MINIMUM_SUPPORTED_VIEWPORT)) {
+    /*
+     * MOBILE-RO-01. THE ONLY BRANCH `READ_ONLY` IS REACHABLE FROM, which is what makes
+     * this extension safe to reason about: every width that previously answered
+     * `UNSUPPORTED` now answers either `READ_ONLY` (approved monitoring route) or
+     * `UNSUPPORTED` (everything else), and no width that previously answered `FULL` or
+     * `RESTRICTED` is touched at all.
+     *
+     * FAILS CLOSED TWICE OVER.
+     *
+     * 1. `activeNavId` returns `null` for a path the table does not recognise, and `null`
+     *    is not in `READ_ONLY_ROUTES`, so an unknown route gates.
+     *
+     * 2. `recognised` IS REQUIRED. An earlier draft omitted it and was caught by the
+     *    existing `routeAccess('/app/dashboard', 'HUGE')` case expecting `UNSUPPORTED`. An
+     *    UNRECOGNISED viewport is coerced to `BELOW` so that it GATES — this function's
+     *    standing discipline is that guessing a wider tier would put the app on screen at
+     *    a width nobody measured. Granting read-only off that coercion inverts it: live
+     *    financial figures on screen at an unknown width, on the assumption it must be a
+     *    phone. An unmeasurable viewport is not a small viewport; it is an unknown one,
+     *    and an unknown one gets the gate.
+     */
+    const navId = activeNavId(pathname);
+    if (recognised && navId !== null && READ_ONLY_ROUTES.includes(navId)) {
+      return {
+        access: ACCESS.READ_ONLY,
+        viewport: resolved,
+        minimum: MINIMUM_SUPPORTED_VIEWPORT,
+        restriction: null,
+      };
+    }
+
     return {
       access: ACCESS.UNSUPPORTED,
       viewport: resolved,
@@ -569,12 +654,37 @@ export function ResponsiveGate({ pathname, children }) {
   // need to be a dependency-tracked value at all.
   const collapsed = useSidebarCollapsed();
 
+  /*
+   * MOBILE-RO-01. Publish the decision to `apiClient`'s request interceptor.
+   *
+   * THE ONLY WRITER of `mobileCapabilities`' module flag. `apiClient.js` is a plain module
+   * and cannot read React context, and making it a hook would mean rewriting every one of
+   * its importers — so the bridge is a flag rather than a provider value.
+   *
+   * In an EFFECT rather than inline in render: setting module state during render is a side
+   * effect in a function React may call speculatively or discard, and a discarded render
+   * must not leave the API client in a mode no mounted tree agrees with.
+   *
+   * Runs on every access change, INCLUDING back to `full` when the window widens — the
+   * refusal must lift the moment the gate says it should, or a user who rotated to
+   * landscape would find their controls visible and still refused.
+   */
+  useEffect(() => {
+    setReadOnlyMode(access === ACCESS.READ_ONLY);
+  }, [access]);
+
   const contextValue = useMemo(
     () => Object.freeze({
       viewport,
       access,
       minimum,
       restriction,
+      /**
+       * MOBILE-RO-01. The single boolean a consumer should branch on, rather than
+       * comparing `access` to a string itself — so a page cannot disagree with the gate
+       * about whether it is read-only. One source for the answer.
+       */
+      readOnly: access === ACCESS.READ_ONLY,
       // The RESOLVED mode. Below laptop width `sidebarModeFor` returns the rail whatever
       // `collapsed` is, so a stored preference cannot re-widen a tablet.
       sidebarMode: sidebarModeFor(viewport, collapsed),
@@ -620,6 +730,26 @@ export function ResponsiveGate({ pathname, children }) {
         {access === ACCESS.RESTRICTED && restriction !== null ? (
           <Alert severity="guidance" variant="strip" title={restriction.title}>
             {restriction.detail}
+          </Alert>
+        ) : null}
+
+        {/* MOBILE-RO-01. The read-only condition is STATED, not implied by absent buttons.
+            A trader who cannot find the pause control must be TOLD the control is withheld
+            at this width — otherwise the reasonable reading is that the strategy is not
+            running, and that is a dangerous thing to conclude wrongly.
+
+            Same `guidance` severity and `strip` variant as the width restriction above:
+            both are standing conditions to be read, not failures to be interrupted by
+            (Requirement 16.2). Rendered here, once, for whichever route is read-only — a
+            page must not render its own copy. */}
+        {access === ACCESS.READ_ONLY ? (
+          <Alert
+            severity="guidance"
+            variant="strip"
+            title={`Monitoring only. Trading controls need a screen at least ${VIEWPORT[MINIMUM_SUPPORTED_VIEWPORT].min}px wide.`}
+          >
+            Figures here are live. Deploying, pausing, stopping and order actions are
+            withheld on this screen size — open the terminal on a tablet or larger to act.
           </Alert>
         ) : null}
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">{children}</div>

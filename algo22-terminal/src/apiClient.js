@@ -1,7 +1,7 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════
+﻿/**
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * CENTRALIZED API CLIENT
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  *
  * Provides a centralized HTTP client with built-in:
  * - Base URL configuration
@@ -14,7 +14,7 @@
  * - In-memory caching
  * - Request ID tracking
  *
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  */
 
 import axios from 'axios';
@@ -23,11 +23,14 @@ import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
 import { carriesLiveSession } from './auth/sessionEvents.js';
 import { resetGlobalDedupCache } from './utils/eventDedupCache.js';
+// MOBILE-RO-01. The read-only refusal, applied in the request interceptor below.
+// Defence in depth only - the server remains the authority. See the module's header.
+import { assertMutationAllowed } from './lib/mobileCapabilities.js';
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * STRUCTURED API ERROR CLASS
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  */
 export class ApiError extends Error {
   constructor(message, config) {
@@ -67,7 +70,7 @@ export class ApiError extends Error {
   /**
    * Get user-friendly error message
    * Probes the normalized APIErrorResponse fields in priority order:
-   *   message (primary) → detail (backward-compat) → error (code fallback)
+   *   message (primary) â†’ detail (backward-compat) â†’ error (code fallback)
    */
   getUserMessage() {
     switch (this.category) {
@@ -93,8 +96,8 @@ export class ApiError extends Error {
    * Log error details for debugging
    */
   log() {
-    console.error('═══════════════════════════════════════════════════════════');
-    console.error(`❌ API ERROR: ${this.category}`);
+    console.error('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
+    console.error(`âŒ API ERROR: ${this.category}`);
     console.error(`   URL: ${this.method} ${this.url}`);
     console.error(`   Status: ${this.status} ${this.statusText || ''}`);
     console.error(`   Request ID: ${this.requestId || 'N/A'}`);
@@ -103,7 +106,7 @@ export class ApiError extends Error {
     if (this.data) {
       console.error(`   Response Data:`, this.data);
     }
-    console.error('═══════════════════════════════════════════════════════════');
+    console.error('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
   }
 
   /**
@@ -537,9 +540,9 @@ const startCleanupInterval = () => {
 startCleanupInterval();
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * AUTH UTILITIES (MUST BE BEFORE AXIOS INTERCEPTORS)
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  */
 
 /**
@@ -638,18 +641,32 @@ const client = axios.create({
  */
 client.interceptors.request.use(
   (config) => {
+    // MOBILE-RO-01. FIRST, BEFORE THE TOKEN IS ATTACHED.
+    //
+    // This is the one place every request crosses, which is why the read-only refusal
+    // lives here rather than in each page: a mutating call that escapes a monitoring
+    // surface is refused locally, by name, instead of travelling to the backend with a
+    // credential attached and coming back 4xx.
+    //
+    // Deliberately BEFORE the `Authorization` header: a request that will not be sent
+    // should not have a bearer token written onto it first.
+    //
+    // NOT a security boundary â€” the server remains the only authority, and nothing here
+    // alters what it authorises. See lib/mobileCapabilities.js.
+    assertMutationAllowed(config.method, config.url);
+
     const token = sessionStorage.getItem("token");
     // Always attach token if present (including dev_bypass for E2E tests)
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
       if (import.meta.env.DEV && import.meta.env.VITE_DEBUG_AUTH === "true") {
-        console.log("🔐 TOKEN ATTACHED");
+        console.log("ðŸ” TOKEN ATTACHED");
       }
     }
     // F-03 REMEDIATION (Phase 7B): API request URL logging is dev-only.
     // Production builds must not emit request URLs to the browser console.
     if (import.meta.env.DEV) {
-      console.log("📡 REQUEST:", config.url);
+      console.log("ðŸ“¡ REQUEST:", config.url);
     }
     // Add request ID for observability
     const requestId = generateRequestId();
@@ -723,7 +740,7 @@ client.interceptors.response.use(
     };
 
     // Create structured error
-    // Priority: message (new normalized field) → detail (legacy string) → axios message
+    // Priority: message (new normalized field) â†’ detail (legacy string) â†’ axios message
     const apiError = new ApiError(
       error.response?.data?.message ||
       (typeof error.response?.data?.detail === 'string' ? error.response.data.detail : null) ||
@@ -744,7 +761,7 @@ client.interceptors.response.use(
       // F-11 REMEDIATION (Phase 7B): Never log auth response body in production.
       // Error body may contain diagnostic info that aids credential theft.
       if (import.meta.env.DEV) {
-        console.error(`🔒 Auth error 401 Unauthorized (dev only):`, status);
+        console.error(`ðŸ”’ Auth error 401 Unauthorized (dev only):`, status);
       }
         sessionStorage.removeItem("token");
         clearApiCache();
@@ -810,8 +827,8 @@ const sanitizeData = (data) => {
  * `logError` used to send EVERY type through `Sentry.captureMessage` at `level: "error"`,
  * which had two consequences in production (observed 2026-11-23):
  *
- *   1. A single browsing session raised ~25 `SLOW_API_REQUEST` events — the threshold is
- *      1000ms and several reads legitimately sit above it — so real faults were buried
+ *   1. A single browsing session raised ~25 `SLOW_API_REQUEST` events â€” the threshold is
+ *      1000ms and several reads legitimately sit above it â€” so real faults were buried
  *      under performance telemetry and the project's event quota paid for it.
  *   2. Every failed request raised TWO events: the response interceptor's
  *      `API_SERVER_ERROR`/`API_CLIENT_ERROR`/`API_NETWORK_ERROR`, and then the verb
@@ -820,7 +837,7 @@ const sanitizeData = (data) => {
  *      interceptor's event is the one carrying status, statusText and response body, so it
  *      is the one worth keeping as an event.
  *
- * These still reach Sentry — as BREADCRUMBS, which cost no quota and are attached as
+ * These still reach Sentry â€” as BREADCRUMBS, which cost no quota and are attached as
  * context to whatever real error follows. For a slow read or a retry immediately before a
  * failure that is strictly more useful than a separate event: it is context ON the failure
  * rather than a rival entry in the issue list.
@@ -870,7 +887,7 @@ const logError = (type, data) => {
   }
 
   if (import.meta.env.PROD) {
-    // In production, send to error tracking service. Telemetry goes here too — this hook is
+    // In production, send to error tracking service. Telemetry goes here too â€” this hook is
     // the app's own sink and has no per-event cost.
     if (typeof window !== 'undefined' && window.__ERROR_TRACKING__) {
       window.__ERROR_TRACKING__(logEntry);
@@ -972,15 +989,15 @@ const retryWithBackoff = async (fn, retries = MAX_RETRIES, attempt = 0, requestI
 };
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * HTTP METHOD HELPERS
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  */
 
 /**
  * GET request helper with caching, deduplication, retry, and circuit breaker
  *
- * `config.cache === false` opts one call out of the 60-second response cache — it is
+ * `config.cache === false` opts one call out of the 60-second response cache â€” it is
  * neither read from nor written to. That exists for endpoints whose whole purpose is to
  * report a value that changes underneath a still-open UI: the deployment preflight
  * (`GET .../deploy/preflight`) is polled every two seconds precisely so a condition that
@@ -1431,9 +1448,9 @@ export const patch = (url, data = {}, config = {}) => {
 };
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * PUBLIC API CLIENT (NO AUTH)
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  *
  * For public endpoints that don't require authentication.
  * Uses native fetch without Authorization header.
@@ -1506,19 +1523,19 @@ export const publicPost = async (url, data = {}) => {
 };
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * CONNECTION TEST FUNCTION
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  *
  * Validates:
  * - Base URL correctness (http://127.0.0.1:8000)
  * - Auth header injection (Authorization: Bearer <token>)
  * - JSON formatting (Content-Type: application/json)
- * - Error handling (401 → logout, 500 → show error)
+ * - Error handling (401 â†’ logout, 500 â†’ show error)
  */
 
 export async function testConnection() {
-  console.log("🧪 Testing API Connection...");
+  console.log("ðŸ§ª Testing API Connection...");
   console.log(`   Base URL: ${API_BASE}`);
   console.log(`   Auth Token: ${getToken() ? 'Present' : 'MISSING'}`);
 
@@ -1528,24 +1545,24 @@ export async function testConnection() {
       symbol: "BTCUSDT"
     });
 
-    console.log("✅ Connection test SUCCESS:");
+    console.log("âœ… Connection test SUCCESS:");
     console.log("   Response:", res);
     return { success: true, data: res };
   } catch (error) {
-    console.error("❌ Connection test FAILED:");
+    console.error("âŒ Connection test FAILED:");
     console.error("   Error:", error.message);
 
     if (error.response) {
       const status = error.response.status;
       if (status === 401) {
-        console.error("   → Auth token invalid or expired");
+        console.error("   â†’ Auth token invalid or expired");
       } else if (status >= 500) {
-        console.error("   → Server error (500+)");
+        console.error("   â†’ Server error (500+)");
       } else {
-        console.error(`   → HTTP ${status}`);
+        console.error(`   â†’ HTTP ${status}`);
       }
     } else if (error.request) {
-      console.error("   → Network error (server unreachable)");
+      console.error("   â†’ Network error (server unreachable)");
     }
 
     return { success: false, error: error.message, status: error.response?.status };
@@ -1553,9 +1570,10 @@ export async function testConnection() {
 }
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  * EXPORT RAW CLIENT FOR ADVANCED USAGE
- * ═══════════════════════════════════════════════════════════════════════════
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
  */
 
 export default client;
+

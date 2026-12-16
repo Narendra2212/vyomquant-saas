@@ -80,6 +80,42 @@ import { TradingEnvironmentBadge } from './TradingEnvironmentBadge';
 export const PAGE_HEADER_HEIGHT_PX = 64;
 
 /**
+ * The mobile-only secondary row's height. REQUIREMENT 2.2, AS AMENDED (MOBILE-RO-02).
+ *
+ * ═══ WHY A SECOND ROW EXISTS ═══
+ *
+ * A 64px single row cannot hold breadcrumb + title + environment chip + subtitle + meta +
+ * actions in the 284px content column a 390px phone gives. Measured: `/app/signal-trace`
+ * needed 628px of header and clipped 344px of it; `/app/trades` 518px; `/app/dashboard`
+ * 423px. The casualty was always the trailing group — the status context a trader most
+ * needs on a phone.
+ *
+ * Two CSS-only fixes were tried first and both measured as regressions (relaxing the
+ * `<h1>`'s `shrink-0` introduced overflow at 320px; letting the trailing group shrink made
+ * four routes worse, signal-trace 344px → 438px). Neither created room; they redistributed
+ * which content was cut. The constraint is structural, so the fix is structural.
+ *
+ * ═══ WHY THE HEIGHT IS UNCONDITIONAL ═══
+ *
+ * This row renders at mobile widths WHETHER OR NOT it has content, exactly as the 64px
+ * block is 64px "not 'about 64px', not '64px when it has a subtitle'".
+ *
+ * That is what makes the amendment safe. `App.jsx`'s `ShellRouteFallback` renders
+ * `<PageHeader title={title} />` with NO `secondary` while a lazy chunk loads. Had this
+ * row's presence depended on content, the fallback would reserve 64px and the resolved
+ * page 104px, shifting every mobile route transition by 40px — the precise defect
+ * Requirement 2.2 exists to prevent, reintroduced by the fix for it.
+ *
+ * Because the fallback renders THE SAME COMPONENT, an unconditional row means the two
+ * geometries match BY CONSTRUCTION rather than by a second measurement someone has to keep
+ * in step. There is no number to synchronise.
+ *
+ * 40px is `token.space.10` (2.5rem). It clears the 24px WCAG 2.2 SC 2.5.8 target floor for
+ * a control placed in it, without taking the vertical room a phone needs for figures.
+ */
+export const PAGE_HEADER_SECONDARY_HEIGHT_PX = 40;
+
+/**
  * Geometry that must not be overridable.
  *
  * Inline rather than a `h-16` utility for two reasons: an inline style beats a utility
@@ -87,6 +123,22 @@ export const PAGE_HEADER_HEIGHT_PX = 64;
  * readable without a stylesheet, so the unit tests and Property P2 can assert the
  * height in jsdom rather than needing a browser.
  */
+/**
+ * MOBILE-RO-02. The secondary row's geometry, mirroring {@link FIXED_BLOCK}'s discipline.
+ *
+ * Same four properties and the same reasons: a fixed `height` with `border-box` so padding
+ * cannot add to it, `overflow: hidden` as the backstop for a long value, and
+ * `flexShrink: 0` because this renders as a sibling flex item in the page's `flex-col`
+ * scroll container and `overflow: hidden` would otherwise let it collapse to 0 on a short
+ * viewport — which would shift the content below it.
+ */
+const SECONDARY_FIXED_BLOCK = Object.freeze({
+  height: `${PAGE_HEADER_SECONDARY_HEIGHT_PX}px`,
+  boxSizing: 'border-box',
+  overflow: 'hidden',
+  flexShrink: 0,
+});
+
 const FIXED_BLOCK = Object.freeze({
   height: `${PAGE_HEADER_HEIGHT_PX}px`,
   // Without this, any vertical padding would be added to the 64px.
@@ -188,6 +240,44 @@ export function PageHeader({
   breadcrumb,
   actions,
   meta,
+  /**
+   * MOBILE-RO-02. Content for the mobile-only secondary row, rendered BELOW the fixed 64px
+   * block and only below `token.breakpoint.tablet` (768px).
+   *
+   * OPT-IN BY DESIGN. The row's HEIGHT is reserved whether or not this is passed — that is
+   * what keeps `ShellRouteFallback` and the resolved page the same height — but its
+   * CONTENT is a page's choice, so a page that passes nothing adds no rendered text and
+   * stays within its `standing-prose` budget.
+   *
+   * An earlier draft re-rendered `meta` here instead. Two guards rejected it and both were
+   * right: `standing-prose` counts RENDERED text via `textContent`, which includes
+   * `display:none` subtrees, so the duplicate counted twice and pushed three pages over
+   * budgets under an active reduction ratchet; and `PageHeader`'s own suite caught
+   * `getByText` becoming ambiguous. `actions` was never duplicated for a sharper reason —
+   * `display:none` hides a subtree from the viewport and the accessibility tree, but React
+   * still mounts it and holds its state, and two live instances of a request-issuing
+   * control is not a cosmetic risk in a trading app.
+   *
+   * ───────────────────────────────────────────────────────────────────────────────────
+   * MOBILE-RO-03. THIS NOW ACCEPTS AN INTERACTIVE CONTROL, narrowing an earlier
+   * "presentational content only" rule that was broader than its own reasoning.
+   *
+   * Both objections above are objections to DUPLICATION, not to interactivity: each is a
+   * statement about what happens when the same node is rendered in two places at once. A
+   * page that renders a control in EXACTLY ONE slot — `meta` at `md` and wider, `secondary`
+   * below it, chosen from `useViewportAccess().viewport` — trips neither. The text is
+   * counted once because it exists once, and there is only ever one mounted instance to
+   * issue a request.
+   *
+   * SO THE RULE IS "RENDERED ONCE", NOT "NOT INTERACTIVE". Passing the same element to both
+   * `meta` and `secondary` is still forbidden, and for the original reasons.
+   *
+   * WHAT BELONGS HERE: reads. The Dashboard's environment and equity-period selectors, a
+   * ledger switch, a filter. Not mutations — the read-only tier withholds writes, and a
+   * control that cannot work must not be presented as though it can.
+   * ───────────────────────────────────────────────────────────────────────────────────
+   */
+  secondary,
   className = '',
   style,
   ...rest
@@ -204,6 +294,7 @@ export function PageHeader({
   const showsEnvironment = environment !== undefined;
 
   return (
+    <>
     <header
       data-ds="page-header"
       className={`flex w-full min-w-0 items-center justify-between gap-4 ${className}`.trim()}
@@ -218,26 +309,134 @@ export function PageHeader({
           {/* Rendered only when there is a title: an empty `<h1>` is a worse accessible
               name than none, and inventing one would be worse still. The block keeps
               its height either way, which is what the route transition depends on. */}
+          {/* `min-w-0` AND shrinkable, which `truncate` REQUIRES to do anything.
+
+              MOBILE-RO-03 follow-up. This was `shrink-0 truncate`, and those two fight:
+              `shrink-0` refuses to give up width, so the ellipsis never engages and the
+              title instead OVERLAPS whatever sits beside it. That was invisible while the
+              trailing control group was also `shrink-0` — both boxes held their size and
+              the header simply overflowed, which the overflow diagnostic caught. Once that
+              group was allowed to shrink, the title became the only rigid box in the row
+              and "Command Center" collided with the Dashboard's environment chips at 390px.
+
+              A collision is not an overflow: nothing extends past the viewport, so
+              `scrollWidth`, `USER-SCROLLABLE-X` and the unclipped-element count all stayed
+              at zero and reported the header as fixed. It took a screenshot to see it. */}
           {hasText(title) ? (
-            <h1 className="shrink-0 truncate text-page font-semibold text-content-primary">{title}</h1>
+            <h1 className="min-w-0 truncate text-page font-semibold text-content-primary">{title}</h1>
           ) : null}
           {showsEnvironment ? (
             <TradingEnvironmentBadge environment={environment} variant="chip" />
           ) : null}
-          {/* Beside the title, never beneath it — see the docblock. */}
+          {/* Beside the title, never beneath it — see the docblock.
+
+              MOBILE-RO-03. WITHHELD BELOW `md`, because at 390px it was competing with the
+              page's own `<h1>`. The row has to hold the title, the environment badge, the
+              subtitle and the page's controls inside a 284px content column, and with every
+              box shrinkable the loser was the title: "Command Center" truncated to "C..".
+              A page whose heading is two characters has lost its orientation, and the
+              subtitle is the cheapest thing in the row to give up — it is descriptive prose
+              ("Capital, exposure and execution across this account"), while the title is
+              the route's accessible name.
+
+              An earlier attempt at this measured as having NO effect and was reverted. That
+              was correct at the time and is worth recording: the trailing control group was
+              still `shrink-0` then, so the width freed by hiding the subtitle was simply
+              taken by that group rather than by the title, and the measurement moved by
+              exactly zero. It works now only because the group shrinks.
+
+              `display: none` keeps the text in `textContent`, so the `standing-prose`
+              budget is unchanged — this hides prose that was already counted rather than
+              adding any. */}
           {hasText(subtitle) ? (
-            <p className="truncate text-body text-content-secondary">{subtitle}</p>
+            <p className="hidden truncate text-body text-content-secondary md:block">{subtitle}</p>
           ) : null}
         </div>
       </div>
 
       {/* One row: `meta` cannot add height because it shares the actions' line, and its
-          line box is shorter than a control's. */}
-      <div className="flex shrink-0 items-center gap-3">
+          line box is shorter than a control's.
+
+          ═══ MOBILE-RO-03. WHY THIS GROUP SCROLLS BELOW `md` ═══
+
+          `shrink-0` alone CLIPPED on every read-only route. Measured at 390px, where the
+          content column is 284px: `/app/signal-trace` overflowed by 344px, `/app/trades`
+          by 234px, `/app/dashboard` by 139px, `/app/strategies` by 65px, and
+          `/app/paper-trading` by 11px. The group never shrank, so whatever did not fit
+          simply left the box.
+
+          THE CONTROLS HERE ARE READS, NOT MUTATIONS, which is what rules out hiding them.
+          An audit of all six read-only routes found: Refresh (re-issues the page's reads),
+          the Dashboard's environment and equity-period selectors, Trade History's ledger
+          switch, and Signal Trace's strategy filter. Not one of them writes. Hiding them
+          below `md` would therefore remove monitoring capability from the exact tier that
+          exists to monitor — a phone user could no longer tell live from paper on the
+          Dashboard, nor filter a signal list — while removing no risk at all, because the
+          mutating controls live in the page's panels and tables rather than up here. The
+          read-only tier withholds writes; it is not supposed to withhold reads.
+
+          SCROLLING RATHER THAN WRAPPING because the 64px `FIXED_BLOCK` is a contract the
+          route transition depends on (Requirement 2.2). Wrapping would push this group onto
+          a second line and make the header taller than the fallback, which is the shift the
+          contract exists to prevent. A contained scroll region changes no geometry.
+
+          NOT A HORIZONTAL-OVERFLOW REGRESSION under Requirement 17.1. That requirement is
+          about the DOCUMENT scrolling sideways; `overflow-x-auto` here creates a nested
+          scroll container, so `document.scrollingElement` stays unscrollable and the
+          `sweep` guard's `USER-SCROLLABLE-X` measurement is unaffected.
+
+          `md:` restores the original box exactly, so tablet and wider render byte-for-byte
+          as before — `shrink-0` returns and the overflow rule goes back to `visible`, which
+          matters because `overflow-x` other than `visible` forces `overflow-y` to compute to
+          `auto`, and a popover opened from a control in here must not be clipped at the
+          widths where there is room for one. */}
+      <div className="flex min-w-0 shrink items-center gap-3 overflow-x-auto md:shrink-0 md:overflow-x-visible">
         {meta ? <div className="text-micro text-content-secondary">{meta}</div> : null}
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
     </header>
+
+    {/*
+      ═══ THE MOBILE SECONDARY ROW — Requirement 2.2 as amended (MOBILE-RO-02) ═══
+
+      `md:hidden`, so it exists only below `token.breakpoint.tablet` (768px) — the same
+      floor `shell/ResponsiveGate` uses for the read-only tier, and Tailwind's `md`
+      resolves to exactly that. Desktop and tablet render byte-for-byte as before: this
+      element is `display: none` for them.
+
+      ITS HEIGHT IS UNCONDITIONAL, which is the whole reason the amendment is safe.
+      `ShellRouteFallback` renders `<PageHeader title={title} />` with no `secondary`, so a
+      content-dependent row would make the fallback 64px and the resolved page 104px and
+      shift every mobile route transition by 40px. Same component, same unconditional
+      geometry, no number to keep in sync. See `PAGE_HEADER_SECONDARY_HEIGHT_PX`.
+
+      Nothing is moved here and nothing is duplicated — see the `secondary` prop's doc for
+      the two guards that rejected the alternative.
+
+      `border-b border-line-subtle` separates it from page content without implying it is
+      part of the scrolling body. `truncate` keeps a long value from reopening the overflow
+      this row exists to close.
+    */}
+    <div
+      data-ds="page-header-secondary"
+      className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-line-subtle md:hidden"
+      style={SECONDARY_FIXED_BLOCK}
+    >
+      {/* `overflow-x-auto` rather than `truncate`, now that this may host a control
+          (MOBILE-RO-03). An ellipsis is the right failure for a sentence and the wrong one
+          for a chip group — a truncated control is one a trader cannot reach, where a
+          scrolled one is merely one they must scroll to. Same argument, and the same
+          mechanism, as the primary row's control group above. */}
+      {secondary ? (
+        <div className="min-w-0 flex-1 overflow-x-auto text-micro text-content-secondary">{secondary}</div>
+      ) : (
+        /* An empty cell, not an absent one: the row's height is reserved either way, and a
+           flex container with no children still resolves to the same box. Rendered
+           explicitly so a reader sees the reservation is deliberate. */
+        <div className="min-w-0 flex-1" aria-hidden="true" />
+      )}
+    </div>
+    </>
   );
 }
 

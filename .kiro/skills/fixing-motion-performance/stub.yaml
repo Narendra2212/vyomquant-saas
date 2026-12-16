@@ -1,0 +1,11 @@
+type: skill
+tier: community
+category: motion-animation
+rank: 3
+upstream: https://github.com/ibelick/skills
+upstream_path: skills/fixing-motion-performance/SKILL.md
+version: latest
+install_default: npx skills add ibelick/skills --skill fixing-motion-performance
+installed_as: fixing-motion-performance
+license: MIT
+note: "verified 2026-12-07; upstream moved from ibelick/ui-skills (now an Astro website with no SKILL.md files) to ibelick/skills. The repo holds other ui-skills (baseline-ui, fixing-accessibility, ...) that other stubs install"
