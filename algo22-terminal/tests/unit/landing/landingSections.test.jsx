@@ -143,21 +143,25 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       mountRouted(<Navbar />);
 
       expect(screen.getByRole('navigation', { name: 'Main Navigation' })).toBeTruthy();
-
       /*
        * ──────────────────────────────────────────────────────────────────────────────
        * BRAND-01 — THE WORDMARK IS AN IMAGE NOW, SO THE TEXT ASSERTION WAS STALE.
        * ──────────────────────────────────────────────────────────────────────────────
        * This read `expect(screen.getAllByText('VyomQuant').length).toBeGreaterThan(0)`
        * and failed with "Unable to find an element with the text: VyomQuant" once the
-       * header lockup became the real mark. There is no longer a text node to find: the
-       * `VQ`-in-a-rounded-square badge and its `<span>VyomQuant</span>` were replaced by
-       * `<VyomQuantLogo height={36} alt="" />`.
+       * header lockup became the real mark: the `VQ`-in-a-rounded-square badge and its
+       * `<span>VyomQuant</span>` were replaced by `<VyomQuantLogo height={36} alt="" />`,
+       * so there is no longer a text node to find.
+       *
+       * `main` already corrected that line to query the brand link by its accessible
+       * name, which is the right instrument and is kept verbatim as the first assertion
+       * below. Everything after it is ADDITIVE — the original fix establishes that a
+       * named home link exists, and these establish what is inside it and where it goes.
        *
        * THE TEST WAS WRONG, NOT THE PRODUCT. Re-adding a visible text wordmark to satisfy
-       * this line would put the brand name on screen twice — once as artwork and once as
-       * text — which is the duplication `brand/VyomQuantLogo`'s `wordmark` prop exists to
-       * avoid, and it would widen the row that LAYOUT-OVF-05 had to narrow to fit 768px.
+       * the old line would put the brand name on screen twice — once as artwork and once
+       * as text — which is the duplication `brand/VyomQuantLogo`'s `wordmark` prop exists
+       * to avoid, and it would widen the row LAYOUT-OVF-05 had to narrow to fit 768px.
        *
        * WHY THE MARK IS NOT QUERYABLE BY ROLE OR BY ALT TEXT. The navbar passes `alt=""`,
        * so `VyomQuantLogo` treats it as decorative and sets `aria-hidden="true"`. That is
@@ -169,15 +173,18 @@ describe('Landing_Surface — each rendered section carries its own content', ()
        * and which `tests/e2e/brandingSmoke.spec.ts` already depends on.
        *
        * What is asserted is therefore the arrangement rather than the markup: a named
-       * home link, with the real branded asset inside it, still decorative.
+       * home link, pointing at `/`, with the real branded asset inside it, still
+       * decorative.
        */
+      // The wordmark is the logo image (alt=""); the brand link carries the name.
       const home = screen.getByRole('link', { name: 'VyomQuant home' });
+      expect(home).toBeTruthy();
       expect(home.getAttribute('href')).toBe('/');
 
       const mark = home.querySelector('img[data-brand="vyomquant-logo"]');
       expect(mark, 'the navbar home link renders no branded mark').toBeTruthy();
-      // The asset, not a placeholder: this is what caught the `VQ`-in-monospace stand-in
-      // surviving in the header after the rest of the app had moved to the real logo.
+      // The asset, not a placeholder: this is what would catch a `VQ`-in-monospace
+      // stand-in reappearing in the header after the rest of the app moved to the logo.
       expect(mark.getAttribute('src')).toContain('/assets/branding/vyomquant-logo');
       // The accessibility semantics the mark is supposed to have. Pinned so a later edit
       // cannot "fix" an unrelated test by giving this image a name and making the one

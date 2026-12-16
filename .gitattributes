@@ -27,3 +27,25 @@ Dockerfile text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# BLOG-07: CloudFront Function sources are uploaded BYTE FOR BYTE (`aws cloudfront
+# update-function --function-code fileb://...`) and the service rejects anything over
+# 10,240 bytes, counting comments. So the working-tree line endings are not cosmetic here:
+# they are part of the artifact's size.
+#
+# Measured on this Windows checkout, where core.autocrlf is true and these files had no
+# attributes at all:
+#
+#     spa-rewrite-v2.js   9,855 bytes with CRLF   9,645 with LF    (210 lines)
+#     spa-404-status.js   3,271 bytes with CRLF   3,211 with LF     (60 lines)
+#
+# A 210-byte swing against 385 bytes of headroom, decided by which OS ran `git clone`. The
+# bad outcome is not a rejected upload -- that is loud and obvious. It is that the size a
+# reviewer measures, the size CI's limit test measures, and the size AWS receives can be
+# three different numbers, so "how much room is left" stops being answerable and the next
+# person to add a branch is budgeting against a figure that was never true for them.
+#
+# Pinning LF makes the uploaded bytes identical everywhere and hands back the 210 bytes.
+# Enforced by a test in algo22-terminal/tests/unit/spa404Status.test.js, because an
+# attribute only takes effect on checkout and would otherwise regress in silence.
+infra/cloudfront/**/*.js text eol=lf

@@ -842,9 +842,15 @@ class TestSettlement:
         return sb, row
 
     def test_settles_the_payers_statement(self):
-        sb, row = self._sb()
+        sb, row = self._sb(amount_minor=85501)
         assert run(CT.settle_statement(sb, {"statement_id": "st1", "user_id": FOLLOWER}, payment_id="pay_1", order_id="order_X"))
         assert row["status"] == "paid" and row["provider_payment_id"] == "pay_1" and row["paid_at"]
+        # 091: the seller's 90% (rounded down to the paisa) is recorded for the payout.
+        assert row["seller_share_minor"] == 76950 and row["platform_fee_minor"] == 8551
+
+    def test_seller_split_is_the_marketplace_rule(self):
+        assert CT.seller_split(100) == (90, 10)
+        assert CT.seller_split(85500) == (76950, 8550)
 
     def test_refuses_another_users_statement(self):
         sb, row = self._sb()
@@ -888,3 +894,15 @@ def test_migration_090_lifts_test_mode_with_coherence_checks():
     assert "amount_minor >= 100 AND charge_currency = 'INR'" in sql
     assert "UNIQUE (provider_order_id)" in sql
     assert (root / "rollback/090_f5_rollback.sql").exists()
+
+
+def test_migration_091_pays_sellers_through_the_creator_payout():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "backend_app/migrations"
+    sql = (root / "091_f5_profit_share_payouts.sql").read_text()
+    assert "CREATE OR REPLACE FUNCTION public.create_creator_payout(" in sql
+    assert "INSERT INTO public.copy_profit_payout_claims (payout_id, statement_id)" in sql
+    assert "DELETE FROM public.copy_profit_payout_claims" in sql
+    assert "UNIQUE (statement_id)" in sql
+    assert (root / "rollback/091_f5_rollback.sql").exists()

@@ -601,6 +601,15 @@ async def pause_overdue(sb: Any, *, now: Optional[datetime] = None) -> int:
     return paused
 
 
+def seller_split(amount_minor: Any) -> Tuple[int, int]:
+    """The seller's share and the platform fee of a paid statement, in paise: the
+    marketplace's own 90/10 split (``money.split_ninety_ten``), so profit share and
+    subscriptions pay sellers by one rule. The weekly creator payout sends the share."""
+    from backend_app.backend.marketplace.money import split_ninety_ten
+
+    return split_ninety_ten(int(amount_minor or 0))
+
+
 async def settle_statement(sb: Any, notes: Mapping[str, Any], *, payment_id: Any, order_id: Any) -> bool:
     """Mark a statement paid from a captured Razorpay payment.
 
@@ -616,7 +625,7 @@ async def settle_statement(sb: Any, notes: Mapping[str, Any], *, payment_id: Any
         return False
     rows = await _rows(
         sb.table("copy_profit_statements")
-        .select("id, follower_id, status, provider_order_id")
+        .select("id, follower_id, status, provider_order_id, amount_minor")
         .eq("id", statement_id)
         .limit(1)
     )
@@ -629,12 +638,16 @@ async def settle_statement(sb: Any, notes: Mapping[str, Any], *, payment_id: Any
     if order_id and row.get("provider_order_id") and str(row["provider_order_id"]) != str(order_id):
         logger.critical("[F5] profit-share payment %s is for a different order than statement %s", payment_id, statement_id)
         return False
+    seller_share, platform_fee = seller_split(row.get("amount_minor"))
     await _rows(
         sb.table("copy_profit_statements")
         .update({
             "status": "paid",
             "paid_at": datetime.now(timezone.utc).isoformat(),
             "provider_payment_id": str(payment_id or ""),
+            # Paid out to the seller by the weekly creator payout (migration 091).
+            "seller_share_minor": seller_share,
+            "platform_fee_minor": platform_fee,
         })
         .eq("id", statement_id)
         .in_("status", list(UNPAID_STATUSES))

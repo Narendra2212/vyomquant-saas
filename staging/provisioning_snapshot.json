@@ -1040,6 +1040,50 @@
       "NEVER"
     ],
     [
+      "copy_profit_payout_claims",
+      "created_at",
+      "timestamp with time zone",
+      "",
+      "NO",
+      "now()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "id",
+      "uuid",
+      "",
+      "NO",
+      "gen_random_uuid()",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "payout_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "statement_id",
+      "uuid",
+      "",
+      "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
       "copy_profit_statements",
       "amount_minor",
       "bigint",
@@ -1206,6 +1250,17 @@
     ],
     [
       "copy_profit_statements",
+      "platform_fee_minor",
+      "bigint",
+      "",
+      "YES",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
       "provider_order_id",
       "text",
       "",
@@ -1243,6 +1298,17 @@
       "uuid",
       "",
       "NO",
+      "",
+      "NO",
+      "",
+      "NEVER"
+    ],
+    [
+      "copy_profit_statements",
+      "seller_share_minor",
+      "bigint",
+      "",
+      "YES",
       "",
       "NO",
       "",
@@ -16894,6 +16960,16 @@
       "FOREIGN KEY (seller_id) REFERENCES auth.users(id) ON DELETE CASCADE"
     ],
     [
+      "copy_profit_payout_claims",
+      "copy_profit_payout_claims_payout_id_fkey",
+      "FOREIGN KEY (payout_id) REFERENCES marketplace_creator_payouts(id) ON DELETE CASCADE"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "copy_profit_payout_claims_statement_id_fkey",
+      "FOREIGN KEY (statement_id) REFERENCES copy_profit_statements(id) ON DELETE RESTRICT"
+    ],
+    [
       "copy_profit_statements",
       "copy_profit_statements_follow_id_fkey",
       "FOREIGN KEY (follow_id) REFERENCES copy_follows(id) ON DELETE CASCADE"
@@ -18276,6 +18352,21 @@
       "copy_listing_settings",
       "copy_listing_settings_pkey",
       "CREATE UNIQUE INDEX copy_listing_settings_pkey ON public.copy_listing_settings USING btree (library_id)"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "copy_profit_payout_claims_pkey",
+      "CREATE UNIQUE INDEX copy_profit_payout_claims_pkey ON public.copy_profit_payout_claims USING btree (id)"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "idx_copy_profit_payout_claims_payout",
+      "CREATE INDEX idx_copy_profit_payout_claims_payout ON public.copy_profit_payout_claims USING btree (payout_id)"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "uq_copy_profit_payout_claim_statement",
+      "CREATE UNIQUE INDEX uq_copy_profit_payout_claim_statement ON public.copy_profit_payout_claims USING btree (statement_id)"
     ],
     [
       "copy_profit_statements",
@@ -20961,6 +21052,15 @@
       "true"
     ],
     [
+      "copy_profit_payout_claims",
+      "copy_profit_payout_claims_service_all",
+      "PERMISSIVE",
+      "service_role",
+      "ALL",
+      "true",
+      "true"
+    ],
+    [
       "copy_profit_statements",
       "copy_profit_statements_party_select",
       "PERMISSIVE",
@@ -22921,6 +23021,11 @@
       "library_id"
     ],
     [
+      "copy_profit_payout_claims",
+      "copy_profit_payout_claims_pkey",
+      "id"
+    ],
+    [
       "copy_profit_statements",
       "copy_profit_statements_pkey",
       "id"
@@ -23834,6 +23939,41 @@
     ],
     [
       "copy_listing_settings",
+      "service_role",
+      "UPDATE"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "DELETE"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "INSERT"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "REFERENCES"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "SELECT"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "TRIGGER"
+    ],
+    [
+      "copy_profit_payout_claims",
+      "service_role",
+      "TRUNCATE"
+    ],
+    [
+      "copy_profit_payout_claims",
       "service_role",
       "UPDATE"
     ],
@@ -29770,6 +29910,11 @@
       "step1"
     ],
     [
+      "migrations/091_f5_profit_share_payouts.sql",
+      "1c4b3db0bc675394a04473df447fa9a69b37e073b568d04cf58c273d4ab6e937",
+      "step1"
+    ],
+    [
       "migrations/add_billing_currency_and_dag_hash.sql",
       "4b2ac2899820d0a43407671ab4b4648af994d98210a66347c6c05a022740719f",
       "step1"
@@ -29898,6 +30043,11 @@
     ],
     [
       "copy_listing_settings",
+      true,
+      false
+    ],
+    [
+      "copy_profit_payout_claims",
       true,
       false
     ],
@@ -30484,6 +30634,10 @@
     ],
     [
       "copy_listing_settings",
+      "postgres"
+    ],
+    [
+      "copy_profit_payout_claims",
       "postgres"
     ],
     [
@@ -31484,6 +31638,12 @@
       "CHECK (((profit_share_pct IS NULL) OR ((profit_share_pct > (0)::numeric) AND (profit_share_pct <= (50)::numeric))))"
     ],
     [
+      "copy_profit_payout_claims",
+      "uq_copy_profit_payout_claim_statement",
+      "u",
+      "UNIQUE (statement_id)"
+    ],
+    [
       "copy_profit_statements",
       "chk_cps_charge",
       "c",
@@ -31503,9 +31663,21 @@
     ],
     [
       "copy_profit_statements",
+      "chk_cps_paid_split",
+      "c",
+      "CHECK (((status <> 'paid'::text) OR (seller_share_minor IS NOT NULL)))"
+    ],
+    [
+      "copy_profit_statements",
       "chk_cps_period",
       "c",
       "CHECK ((period_end >= period_start))"
+    ],
+    [
+      "copy_profit_statements",
+      "chk_cps_split",
+      "c",
+      "CHECK ((((seller_share_minor IS NULL) AND (platform_fee_minor IS NULL)) OR ((seller_share_minor >= 0) AND (platform_fee_minor >= 0) AND ((seller_share_minor + platform_fee_minor) = amount_minor))))"
     ],
     [
       "copy_profit_statements",
