@@ -271,6 +271,42 @@ _BREAKOUT_LIMITS = (
 )
 
 
+def regime_filtered(inner: Callable[..., None]) -> Callable[..., None]:
+    """``inner`` traded only in an up-trend: its entries need the close above a long EMA, and
+    a close crossing below that EMA also exits. Long-only spot cannot profit from a falling
+    market, so this keeps the strategy out of one instead of buying every dip into it."""
+
+    def logic(g: _GraphBuilder, regime: int = 200, **params: Any) -> None:
+        feed = g.feed()
+        trend = _series(g, feed, "ema", {"window": regime, "source": "close"})
+        above = g.node("gt", "LOGIC")
+        g.wire(feed, "close", above, "left")
+        g.wire(trend, "value", above, "right")
+        broke = _cross(g, "cross_below", (feed, "close"), (trend, "value"))
+        real_buy, real_close = g.buy, g.close
+
+        def buy(signal: str, signal_port: str = "out") -> None:
+            both = g.node("and", "LOGIC")
+            g.wire(signal, signal_port, both, "a")
+            g.wire(above, "out", both, "b")
+            real_buy(both)
+
+        def close(signal: str, signal_port: str = "out") -> None:
+            either = g.node("or", "LOGIC")
+            g.wire(signal, signal_port, either, "a")
+            g.wire(broke, "out", either, "b")
+            real_close(either)
+
+        g.buy, g.close = buy, close  # type: ignore[method-assign]
+        try:
+            inner(g, **params)
+        finally:
+            g.buy, g.close = real_buy, real_close  # type: ignore[method-assign]
+
+    logic.__name__ = f"regime_{inner.__name__}"
+    return logic
+
+
 #: The public codename of each entry. A name says nothing about the rules a strategy trades by.
 _CODENAMES: Dict[str, str] = {
     "ema-9-21-btc-1h": "Orion",
