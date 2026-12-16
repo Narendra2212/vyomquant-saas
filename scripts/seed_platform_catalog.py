@@ -328,7 +328,28 @@ class Seeder:
         return evidence
 
     # -- 3. listing ------------------------------------------------------------------
+    def _open_submission(self, strategy_id: str) -> Optional[Dict[str, Any]]:
+        """The strategy's latest submission that is still live (not rejected or withdrawn).
+
+        Looked up by strategy, not by listing: a submitted listing is inactive until it is
+        published, so a resumed run must find its way back through the submission.
+        """
+        rows = _rows(
+            self.svc.table("marketplace_submissions")
+            .select("id,listing_id,submission_state")
+            .eq("source_strategy_id", strategy_id)
+            .order("submitted_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if rows and str(rows[0].get("submission_state", "")).upper() not in {"REJECTED", "WITHDRAWN"}:
+            return rows[0]
+        return None
+
     def listing(self, entry: catalog.PlatformStrategy, strategy_id: str) -> str:
+        open_sub = self._open_submission(strategy_id)
+        if open_sub and open_sub.get("listing_id"):
+            return str(open_sub["listing_id"])
         rows = _rows(
             self.svc.table("library_strategies")
             .select("id,listing_source")
@@ -368,16 +389,9 @@ class Seeder:
 
     # -- 4. submission ---------------------------------------------------------------
     def submission(self, entry, strategy_id: str, listing_id: str, evidence: List[str]) -> Dict:
-        rows = _rows(
-            self.svc.table("marketplace_submissions")
-            .select("id,submission_state")
-            .eq("listing_id", listing_id)
-            .order("submitted_at", desc=True)
-            .limit(1)
-            .execute()
-        )
-        if rows and str(rows[0].get("submission_state", "")).upper() not in {"REJECTED", "WITHDRAWN"}:
-            return rows[0]
+        open_sub = self._open_submission(strategy_id)
+        if open_sub:
+            return open_sub
         res = self.api.call(
             "POST",
             "/api/library/submissions",
@@ -522,6 +536,15 @@ async def _main(args: argparse.Namespace) -> int:
     account = PlatformAccount(
         _env("SUPABASE_URL"), _env("SUPABASE_ANON_KEY"), _env("SUPABASE_SERVICE_ROLE_KEY"), svc
     )
+    # The admin approve/publish actions write their audit record strictly (a failed audit
+    # write rolls the action back), and that record goes through the Redis-backed audit
+    # logger. The API initialises Redis at startup; this one-off process must do the same.
+    from backend_app.backend.redis_manager import get_redis_manager
+
+    manager = await get_redis_manager()
+    if manager is None or not getattr(manager, "_connected", False):
+        raise SeedError("Redis is not reachable: the review step's audit record cannot be written")
+
     user_id = account.ensure(args.email)
     _log(f"platform account {user_id} signed in")
     seeder = Seeder(Api(args.api_base, account.access_token), svc, user_id, args.anchor)

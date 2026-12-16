@@ -231,3 +231,80 @@ def test_the_publish_route_decides_the_source_from_platform_accounts():
     source = (ROOT / "backend_app/routers/library.py").read_text()
     assert 'listing_source = "platform" if _is_platform_account(svc, user_id) else "creator"' in source
     assert '"listing_source": listing_source,' in source
+
+
+class _SeedQuery:
+    def __init__(self, rows):
+        self._rows = rows
+        self._filters = []
+        self._desc = False
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, col, val):
+        self._filters.append((col, val))
+        return self
+
+    def order(self, _col, desc=False):
+        self._desc = desc
+        return self
+
+    def limit(self, _n):
+        return self
+
+    def execute(self):
+        rows = [r for r in self._rows if all(r.get(c) == v for c, v in self._filters)]
+        rows.sort(key=lambda r: r.get("submitted_at", ""), reverse=self._desc)
+
+        class _R:
+            data = rows[:1]
+
+        return _R()
+
+
+class _SeedSvc:
+    def __init__(self, tables):
+        self.tables = tables
+
+    def table(self, name):
+        return _SeedQuery(self.tables.get(name, []))
+
+
+class _NoApi:
+    def call(self, *a, **k):  # pragma: no cover - a resumed run must not get here
+        raise AssertionError(f"resumed run must not call the API: {a}")
+
+
+def _seeder(tables):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import seed_platform_catalog as seed
+
+    return seed.Seeder(_NoApi(), _SeedSvc(tables), "platform-user", date(2026, 11, 30))
+
+
+def test_a_resumed_run_finds_the_submitted_listing_even_though_it_is_inactive():
+    """A submitted listing is inactive until published; the resume goes through the submission."""
+    entry = catalog.CATALOG[0]
+    tables = {
+        "marketplace_submissions": [
+            {"id": "sub-1", "listing_id": "lst-1", "source_strategy_id": "strat-1",
+             "submission_state": "APPROVED", "submitted_at": "2026-12-16T20:35:29Z"},
+        ],
+        "library_strategies": [
+            {"id": "lst-1", "source_strategy_id": "strat-1", "is_active": False},
+        ],
+    }
+    s = _seeder(tables)
+    assert s.listing(entry, "strat-1") == "lst-1"
+    assert s.submission(entry, "strat-1", "lst-1", [])["id"] == "sub-1"
+
+
+def test_a_rejected_submission_is_not_resumed():
+    tables = {
+        "marketplace_submissions": [
+            {"id": "sub-1", "listing_id": "lst-1", "source_strategy_id": "strat-1",
+             "submission_state": "REJECTED", "submitted_at": "2026-12-16T20:35:29Z"},
+        ],
+    }
+    assert _seeder(tables)._open_submission("strat-1") is None
