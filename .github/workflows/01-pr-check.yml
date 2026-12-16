@@ -140,7 +140,21 @@ jobs:
 
     services:
       redis:
-        image: redis:7-alpine
+        # CI-DOCKER-01: AWS's mirror of the Docker Official Images, pinned by digest.
+        #
+        # A SERVICE CONTAINER IS PULLED BEFORE ANY STEP RUNS, so no `docker/login-action`
+        # in `steps:` can authenticate this pull -- it has already happened and failed by
+        # then. On 2026-12-17 every one of these failed with `429 Too Many Requests: too
+        # many failed login attempts for username or IP address` from auth.docker.io.
+        # This repository holds no Docker Hub credentials, so those are not our failed
+        # logins: it is abuse throttling against GitHub's shared runner IP pool.
+        #
+        # The digest is DOCKER HUB'S OWN for this tag, verified by comparing
+        # Docker-Content-Digest from registry-1.docker.io and public.ecr.aws. A manifest
+        # digest is content-addressed, so an identical digest means an identical image:
+        # this changes where the bytes come from, not what they are. Dependabot's `docker`
+        # ecosystem keeps the pin current.
+        image: public.ecr.aws/docker/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -294,7 +308,21 @@ jobs:
 
     services:
       redis:
-        image: redis:7-alpine
+        # CI-DOCKER-01: AWS's mirror of the Docker Official Images, pinned by digest.
+        #
+        # A SERVICE CONTAINER IS PULLED BEFORE ANY STEP RUNS, so no `docker/login-action`
+        # in `steps:` can authenticate this pull -- it has already happened and failed by
+        # then. On 2026-12-17 every one of these failed with `429 Too Many Requests: too
+        # many failed login attempts for username or IP address` from auth.docker.io.
+        # This repository holds no Docker Hub credentials, so those are not our failed
+        # logins: it is abuse throttling against GitHub's shared runner IP pool.
+        #
+        # The digest is DOCKER HUB'S OWN for this tag, verified by comparing
+        # Docker-Content-Digest from registry-1.docker.io and public.ecr.aws. A manifest
+        # digest is content-addressed, so an identical digest means an identical image:
+        # this changes where the bytes come from, not what they are. Dependabot's `docker`
+        # ecosystem keeps the pin current.
+        image: public.ecr.aws/docker/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -392,7 +420,21 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        # CI-DOCKER-01: AWS's mirror of the Docker Official Images, pinned by digest.
+        #
+        # A SERVICE CONTAINER IS PULLED BEFORE ANY STEP RUNS, so no `docker/login-action`
+        # in `steps:` can authenticate this pull -- it has already happened and failed by
+        # then. On 2026-12-17 every one of these failed with `429 Too Many Requests: too
+        # many failed login attempts for username or IP address` from auth.docker.io.
+        # This repository holds no Docker Hub credentials, so those are not our failed
+        # logins: it is abuse throttling against GitHub's shared runner IP pool.
+        #
+        # The digest is DOCKER HUB'S OWN for this tag, verified by comparing
+        # Docker-Content-Digest from registry-1.docker.io and public.ecr.aws. A manifest
+        # digest is content-addressed, so an identical digest means an identical image:
+        # this changes where the bytes come from, not what they are. Dependabot's `docker`
+        # ecosystem keeps the pin current.
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -599,7 +641,21 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        # CI-DOCKER-01: AWS's mirror of the Docker Official Images, pinned by digest.
+        #
+        # A SERVICE CONTAINER IS PULLED BEFORE ANY STEP RUNS, so no `docker/login-action`
+        # in `steps:` can authenticate this pull -- it has already happened and failed by
+        # then. On 2026-12-17 every one of these failed with `429 Too Many Requests: too
+        # many failed login attempts for username or IP address` from auth.docker.io.
+        # This repository holds no Docker Hub credentials, so those are not our failed
+        # logins: it is abuse throttling against GitHub's shared runner IP pool.
+        #
+        # The digest is DOCKER HUB'S OWN for this tag, verified by comparing
+        # Docker-Content-Digest from registry-1.docker.io and public.ecr.aws. A manifest
+        # digest is content-addressed, so an identical digest means an identical image:
+        # this changes where the bytes come from, not what they are. Dependabot's `docker`
+        # ecosystem keeps the pin current.
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

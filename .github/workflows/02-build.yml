@@ -98,8 +98,23 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # CI-DOCKER-01: `docker/setup-buildx-action` was REMOVED, not replaced.
+      #
+      # It provisions a `docker-container` driver builder, which means pulling
+      # `moby/buildkit:buildx-stable-1` from Docker Hub -- and on 2026-12-17 that pull
+      # is what failed this job: `429 Too Many Requests: too many failed login attempts
+      # for username or IP address` from auth.docker.io, against GitHub's shared runner
+      # IP pool.
+      #
+      # Nothing here used it. The build step below is a plain `docker build`, which
+      # uses the daemon's own integrated BuildKit; there is no `build-push-action`, no
+      # `platforms:`, no `cache-from`/`cache-to`, no provenance or SBOM attestation --
+      # the features that actually require the container driver. So the pull that broke
+      # the build was for a tool the build never invoked, and deleting the step removes
+      # the dependency outright rather than finding somewhere else to fetch it from.
+      #
+      # If multi-platform builds or a registry cache backend are ever wanted here, this
+      # step comes back WITH an authenticated pull configured before it.
 
       # CI-02: this used to also tag and push `:latest` alongside the commit-SHA tag.
       # Nothing in the deploy path ever reads it -- scripts/ecs_deploy_and_diagnose.py
