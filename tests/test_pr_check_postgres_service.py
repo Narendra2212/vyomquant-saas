@@ -81,8 +81,12 @@ def test_the_postgres_image_is_pinned_to_a_major_version(db_job):
     let the lane drift to a different major than the one being tested against.
     """
     image = db_job["services"]["postgres"]["image"]
-    assert image.startswith("postgres:"), image
-    tag = image.split(":", 1)[1]
+    # The image may come from Docker Hub (``postgres:17``) or from the official-image
+    # mirror on ECR Public (``public.ecr.aws/docker/library/postgres:17-alpine@sha256:...``),
+    # which CI uses so it never depends on anonymous Docker Hub pulls.
+    reference = image.split("@", 1)[0]
+    repository, _, tag = reference.rpartition(":")
+    assert repository in ("postgres", "public.ecr.aws/docker/library/postgres"), image
     assert tag != "latest", "the postgres image tag must be pinned, not 'latest'"
     assert tag.split("-")[0] == "17", (
         f"production is PostgreSQL 17.x; the service is pinned to {tag}"
