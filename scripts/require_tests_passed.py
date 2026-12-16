@@ -279,6 +279,22 @@ def _gate_one(workflow_name, repo, sha, token, allow_untested, deadline) -> int:
     Factored out of :func:`main` unchanged in behaviour — this is the body the gate
     has always run, now called once per required workflow. Returns 0 to allow and 1
     to refuse.
+
+    CI-05 — EVERY MESSAGE IN HERE NAMES ``workflow_name``, THE ARGUMENT.
+    ====================================================================
+    Three of them used to interpolate the module-level ``WORKFLOW_NAME``, which is
+    ``GATE_WORKFLOW_NAME`` or the literal ``"01 PR Check"``. Since this function is
+    called once per required workflow, that made the gate mis-report itself: a
+    missing ``14 Accessibility`` run printed
+
+        REFUSING: no 01 PR Check run exists for abc12345.
+
+    while ``01 PR Check`` had in fact passed. The verdict was correct and the
+    diagnosis sent the reader to the wrong workflow — the worst kind of log line in
+    a release gate, because it is confidently wrong rather than silent.
+
+    The decision logic is untouched by this: ``decide()`` already received the right
+    name through ``_runs_for``, so only the printed strings were wrong.
     """
     print("")
     print("TEST GATE: %s must have passed for %s" % (workflow_name, sha[:8]))
@@ -314,7 +330,10 @@ def _gate_one(workflow_name, repo, sha, token, allow_untested, deadline) -> int:
                 print("  NO TEST RUN FOUND, but allow_untested was set for this manual run.")
                 print("  Proceeding. This override is recorded here on purpose.")
                 return 0
-            print("  REFUSING: no %s run exists for %s." % (WORKFLOW_NAME, sha[:8]))
+            # `workflow_name`, NOT the module-level `WORKFLOW_NAME` — see CI-05 in this
+            # function's docstring. This is the line that used to send a reader chasing
+            # `01 PR Check` when it was `14 Accessibility` that had no run.
+            print("  REFUSING: no %s run exists for %s." % (workflow_name, sha[:8]))
             print("  Nobody tested this commit, which is not evidence that it works.")
             return 1
 
@@ -341,12 +360,12 @@ def _gate_one(workflow_name, repo, sha, token, allow_untested, deadline) -> int:
             run = run2
 
         if verdict == PASSED:
-            print("  PASSED: %s succeeded for this commit." % WORKFLOW_NAME)
+            print("  PASSED: %s succeeded for this commit." % workflow_name)
             print(describe(run))
             return 0
 
         print("  REFUSING: %s concluded %r for %s."
-              % (WORKFLOW_NAME, run.get("conclusion") if run else None, sha[:8]))
+              % (workflow_name, run.get("conclusion") if run else None, sha[:8]))
         print(describe(run))
         return 1
 
