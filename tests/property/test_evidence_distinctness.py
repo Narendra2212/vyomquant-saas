@@ -1945,9 +1945,29 @@ def test_p39_missing_metric_rejects_and_nothing_is_substituted() -> None:
 # three ways of breaking it and equal to the message on a set with no owner at all.
 
 
+#: The three ways P-40 breaks attribution. Named so the sweep below can force each one.
+_P40_MODES: Tuple[str, ...] = ("foreign_user", "foreign_strategy", "absent")
+
+#: Examples per forced mode in the sweep that follows P-40's unforced run.
+#:
+#: Each forced example adds 1 to exactly one of the three counters, so 12 clears every
+#: non-vacuity floor of 10 from the sweep alone, before the unforced run contributes
+#: anything. Sized like P-36's presence-only geometries: these runs exist to *reach* each
+#: mode, not to explore it -- the 200 unforced examples do the exploring.
+_P40_SWEEP_EXAMPLES: int = 12
+
+
 @st.composite
-def ownership_failures(draw) -> Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]:
+def ownership_failures(
+    draw,
+    *,
+    mode: Optional[str] = None,
+) -> Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]:
     """A well-formed row whose ownership is broken one of three ways, plus its passing twin.
+
+    ``mode`` forces one of the three breaks instead of drawing it, which is what lets the
+    sweep in the test guarantee each mode is reached. Left ``None`` the mode is drawn, as the
+    unforced run wants.
 
     ``owner`` and ``strategy`` are the authenticated strategy owner and the submitted strategy,
     drawn here and handed to ``backtest_conditions`` so the twin genuinely belongs to them - the
@@ -1990,7 +2010,8 @@ def ownership_failures(draw) -> Tuple[Any, Any, Dict[str, Any], Dict[str, Any], 
         identifiers_for_p40().filter(lambda value: value != strategy)
     )
 
-    mode = draw(st.sampled_from(("foreign_user", "foreign_strategy", "absent")))
+    mode = draw(st.sampled_from(_P40_MODES)) if mode is None else mode
+    assert mode in _P40_MODES, f"unknown ownership-failure mode {mode!r}"
     if mode == "foreign_user":
         failing = dict(twin, user_id=foreign_user)
     elif mode == "foreign_strategy":
@@ -2049,11 +2070,8 @@ def test_p40_foreign_owned_reference_is_indistinguishable_from_absent() -> None:
     # secrecy claim is about a different message and must be rewritten.
     canonical_message = EV_PUBLIC_MESSAGES[EV_OWNERSHIP]
 
-    # Three modes drawn uniformly need more than the shared 100 to give each a comfortable
-    # margin over its non-vacuity floor; the rest of the configuration is the shared one.
-    @settings(property_test, max_examples=200)
-    @given(drawn=ownership_failures())
-    def check(drawn: Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]) -> None:
+    def body(drawn: Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]) -> None:
+        """The property itself, run by the unforced run below and by each forced sweep."""
         nonlocal examples, saw_foreign_user, saw_foreign_strategy, saw_absent
         examples += 1
 
@@ -2124,15 +2142,51 @@ def test_p40_foreign_owned_reference_is_indistinguishable_from_absent() -> None:
                     f"reference: {subject!r} (mode={mode})"
                 )
 
+    # Three modes need more than the shared 100 so the unforced run explores each of them
+    # properly; what GUARANTEES each is reached is the sweep below, not this run's luck.
+    @settings(property_test, max_examples=200)
+    @given(drawn=ownership_failures())
+    def check(drawn: Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]) -> None:
+        body(drawn)
+
     check()
+
+    # THE SWEEP. The unforced run above draws its mode from three, which only makes the three
+    # non-vacuity floors below *likely* -- and on 2026-12-15 the ``foreign_strategy`` floor came
+    # in at 8 of 200 against a floor of 10 and took main red, having passed on every run before
+    # it. A uniform draw would put the expectation near 67, so the draw is plainly not uniform:
+    # ``mode`` is the LAST draw in a composite whose two ``.filter()`` calls retry, and Hypothesis
+    # explores a structured byte stream rather than sampling each choice independently.
+    #
+    # This is the same defect P-36 hit and the same remedy: each mode additionally gets its own
+    # run against a generator forced to produce it. The counters accumulate across both runs, so
+    # every floor is cleared by the sweep alone (12 forced examples each against a floor of 10)
+    # and the coverage the floors demand becomes a property of the code and not of the seed.
+    #
+    # See :data:`_P40_SWEEP_EXAMPLES` for the sizing.
+    def sweep_for(forced: str):
+        @settings(property_test, max_examples=_P40_SWEEP_EXAMPLES)
+        @given(drawn=ownership_failures(mode=forced))
+        def sweep(drawn: Tuple[Any, Any, Dict[str, Any], Dict[str, Any], str]) -> None:
+            assert drawn[4] == forced, (
+                f"the generator was asked for mode {forced!r} and produced {drawn[4]!r}, so the "
+                "sweep is not covering the mode it claims to"
+            )
+            body(drawn)
+
+        return sweep
+
+    for forced_mode in _P40_MODES:
+        sweep_for(forced_mode)()
 
     assert examples >= 100, f"the property body ran on only {examples} references"
 
     # NON-VACUITY. The claim is that all three ways of failing ownership are indistinguishable,
     # so all three must be exercised: a run of only ``foreign_user`` draws would never compare a
     # foreign strategy or an absent row against it, and an implementation that leaked on one of
-    # the untested modes would pass. Each mode is one of three sampled uniformly, so a floor well
-    # below a third of the run still guarantees each was seen.
+    # the untested modes would pass. The sweep above puts at least _P40_SWEEP_EXAMPLES behind
+    # each of these floors, so they now assert that the sweep ran rather than that the seed was
+    # kind.
     assert saw_foreign_user >= 10, (
         f"only {saw_foreign_user} of {examples} references broke ownership by a foreign owner, "
         "so that mode of P-40 is barely tested"
