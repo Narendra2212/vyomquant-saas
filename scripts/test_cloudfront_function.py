@@ -62,6 +62,24 @@ CASES = [
     # Canonical redirects retire the reachable .html duplicates.
     ("/home/index.html", "REDIRECT:https://www.vyomquant.in/"),
     ("/download/index.html", "REDIRECT:https://www.vyomquant.in/download"),
+    # Trailing slashes resolve to the same document as the bare path, shell included.
+    ("/app/", "/index.html"),
+    ("/download/", "/download/index.html"),
+    # ENCODED PATHS. A percent-encoded traversal must never be decoded into a document, nor
+    # admitted as a blog article. `/blog/...` still lands on the shell because it is under the
+    # blog prefix -- the SPA answers for it -- while the others are unknown navigation and so
+    # take the mark.
+    ("/%2e%2e/etc/passwd", "/404.html"),
+    ("/blog/%2e%2e%2fadmin", "/index.html"),
+    ("/caf%C3%A9", "/404.html"),
+    # QUERY STRINGS, as the optional third element. Routing is decided by PATH ALONE: a
+    # tracking parameter must not divert a prerendered page to the shell, and a parameter on an
+    # unknown route must not suppress the mark. These expectations were derived by running the
+    # function source itself rather than guessed.
+    ("/", "/home/index.html", "utm_source=x&utm_medium=y"),
+    ("/app/builder", "/index.html", "ref=abc"),
+    ("/blog", "/index.html", "page=2"),
+    ("/nonexistent-xyz", "/404.html", "q=1"),
 ]
 
 
@@ -97,7 +115,18 @@ def main() -> int:
     fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
-        for uri, expected in CASES:
+        for case in CASES:
+            # A case is (uri, expected) or (uri, expected, querystring). The third element
+            # exists because routing must be decided by PATH ALONE: a tracking parameter on a
+            # prerendered page must not divert it to the shell, and `?q=` on an unknown route
+            # must not stop the 404 mark being set.
+            uri, expected = case[0], case[1]
+            query = case[2] if len(case) > 2 else ""
+            querystring = {}
+            for pair in filter(None, query.split("&")):
+                key, _, value = pair.partition("=")
+                querystring[key] = {"value": value}
+            label = f"{uri}?{query}" if query else uri
             # THE FULL EVENT SHAPE IS REQUIRED. A minimal {version, request} payload makes
             # TestFunction answer `ServiceUnavailable: CloudFront encountered an internal
             # error` -- not a validation error naming the missing field, and it survives
@@ -115,7 +144,7 @@ def main() -> int:
                 "request": {
                     "method": "GET",
                     "uri": uri,
-                    "querystring": {},
+                    "querystring": querystring,
                     "headers": {"host": {"value": "www.vyomquant.in"}},
                     "cookies": {},
                 },
@@ -128,7 +157,7 @@ def main() -> int:
             result = json.loads(raw)["TestResult"]
 
             if result.get("FunctionErrorMessage"):
-                failures.append(f"{uri}: function error {result['FunctionErrorMessage']}")
+                failures.append(f"{label}: function error {result['FunctionErrorMessage']}")
                 continue
 
             out = json.loads(result["FunctionOutput"])
@@ -140,14 +169,14 @@ def main() -> int:
                 got = (resp.get("headers", {}).get("location", {}) or {}).get("value")
                 if code == 301 and got == want:
                     passed += 1
-                    print(f"  PASS  {uri:<30} 301 -> {got}")
+                    print(f"  PASS  {label:<34} 301 -> {got}")
                 else:
-                    failures.append(f"{uri}: expected 301 {want}, got {code} {got}")
+                    failures.append(f"{label}: expected 301 {want}, got {code} {got}")
             else:
                 req = out.get("request") or {}
                 got = req.get("uri")
                 if got != expected:
-                    failures.append(f"{uri}: expected {expected}, got {got}")
+                    failures.append(f"{label}: expected {expected}, got {got}")
                     continue
 
                 # The mark that spa-404-status reads. Asserted here, against the real
@@ -164,18 +193,18 @@ def main() -> int:
 
                 if want_mark and got_mark != MARK_VALUE:
                     failures.append(
-                        f"{uri}: rewritten to {expected} but mark {MARK_HEADER} is "
+                        f"{label}: rewritten to {expected} but mark {MARK_HEADER} is "
                         f"{got_mark!r}, expected {MARK_VALUE!r} -- the 404 would stay soft"
                     )
                 elif not want_mark and got_mark is not None:
                     failures.append(
-                        f"{uri}: carries mark {MARK_HEADER}={got_mark!r} but must not -- "
+                        f"{label}: carries mark {MARK_HEADER}={got_mark!r} but must not -- "
                         f"this would turn a working response into a 404"
                     )
                 else:
                     passed += 1
                     note = f"  [{MARK_HEADER}={got_mark}]" if want_mark else ""
-                    print(f"  PASS  {uri:<30} -> {got}{note}")
+                    print(f"  PASS  {label:<34} -> {got}{note}")
     finally:
         os.unlink(path)
 
