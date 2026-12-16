@@ -109,11 +109,42 @@ jobs:
       # the same commit and gated nothing. The newest run for this exact SHA must have
       # concluded `success`; a missing run is a failed gate. `01 PR Check` also triggers on
       # push to main so a merged commit is covered.
-      - name: Require the test workflow to have passed for this commit
+      #
+      # ────────────────────────────────────────────────────────────────────────
+      # CI-05 — THE REQUIRED SET IS NAMED HERE, AND IT IS THREE, NOT FIVE.
+      #
+      # `require_tests_passed.py` defaults to five workflows, which includes the two
+      # browser sweeps. This step did not override that default, and the result was
+      # a DEADLOCK on every backend-only release:
+      #
+      #   `11 Layout` and `14 Accessibility` trigger on `push` to main only under
+      #   `paths: algo22-terminal/**` (or their own workflow file). A commit that
+      #   touches `backend_app/**`, `migrations/**` or `tests/**` and nothing in the
+      #   frontend matches neither path, so NEITHER WORKFLOW RUNS for that SHA.
+      #   The gate then looks for their runs, finds none, and a missing run is
+      #   correctly a refusal — so the backend could never deploy, and the only way
+      #   to clear it would have been `allow_untested`, which exists for dispatching
+      #   an older commit and not for routine releases.
+      #
+      # The fix is to ask this deploy for the gates that CAN report on it. A backend
+      # release is gated on the backend's own evidence: the test suite, the image it
+      # is cut from, and the security scans.
+      #
+      # THE BROWSER SWEEPS ARE NOT DROPPED, THEY ARE SCOPED. `06 Frontend Deploy`
+      # still requires all five, which is the right place for them: it publishes the
+      # documents those sweeps measure. Removing the sweeps' path filters to make
+      # this deploy pass would be the wrong repair — it would run a full browser
+      # sweep on every backend commit to satisfy a gate that does not need it.
+      #
+      # `02 Build` is in this set and `09 Deploy Freshness` is not, for the same
+      # reasons recorded in `06-frontend-deploy.yml`.
+      # ────────────────────────────────────────────────────────────────────────
+      - name: Require every backend quality gate to have passed for this commit
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           ALLOW_UNTESTED: ${{ inputs.allow_untested }}
+          GATE_WORKFLOW_NAMES: '01 PR Check,02 Build,05 Security'
         run: python scripts/require_tests_passed.py
 
       - name: Free Disk Space on GitHub Runner
