@@ -18,6 +18,13 @@ import tempfile
 
 NAME = "spa-rewrite"
 
+#: Must match MARK_HEADER / MARK_VALUE in infra/cloudfront/spa-rewrite-v2.js and
+#: infra/cloudfront/spa-404-status.js. The two functions share no module -- a CloudFront
+#: Function cannot import -- so these strings are kept in step by assertion, not by reuse.
+MARK_HEADER = "x-vq-notfound"
+MARK_VALUE = "1"
+NOT_FOUND_DOCUMENT = "/404.html"
+
 #: uri -> expected resolution. A bare path means "request.uri ends up here"; `REDIRECT:<url>`
 #: means a 301 to that absolute location.
 CASES = [
@@ -137,12 +144,38 @@ def main() -> int:
                 else:
                     failures.append(f"{uri}: expected 301 {want}, got {code} {got}")
             else:
-                got = (out.get("request") or {}).get("uri")
-                if got == expected:
-                    passed += 1
-                    print(f"  PASS  {uri:<30} -> {got}")
-                else:
+                req = out.get("request") or {}
+                got = req.get("uri")
+                if got != expected:
                     failures.append(f"{uri}: expected {expected}, got {got}")
+                    continue
+
+                # The mark that spa-404-status reads. Asserted here, against the real
+                # runtime, because the local suite can only prove the source sets it -- it
+                # cannot prove the runtime keeps a header added in viewer-request.
+                #
+                # Derived from the table rather than listed, so the rule itself is what gets
+                # checked: the mark belongs on a request REWRITTEN to the error document, and
+                # must be absent on a direct request to /404.html. If it leaked onto the
+                # latter, the error page would 404 itself once the viewer-response function
+                # is associated.
+                want_mark = expected == NOT_FOUND_DOCUMENT and uri != NOT_FOUND_DOCUMENT
+                got_mark = (req.get("headers", {}).get(MARK_HEADER, {}) or {}).get("value")
+
+                if want_mark and got_mark != MARK_VALUE:
+                    failures.append(
+                        f"{uri}: rewritten to {expected} but mark {MARK_HEADER} is "
+                        f"{got_mark!r}, expected {MARK_VALUE!r} -- the 404 would stay soft"
+                    )
+                elif not want_mark and got_mark is not None:
+                    failures.append(
+                        f"{uri}: carries mark {MARK_HEADER}={got_mark!r} but must not -- "
+                        f"this would turn a working response into a 404"
+                    )
+                else:
+                    passed += 1
+                    note = f"  [{MARK_HEADER}={got_mark}]" if want_mark else ""
+                    print(f"  PASS  {uri:<30} -> {got}{note}")
     finally:
         os.unlink(path)
 
