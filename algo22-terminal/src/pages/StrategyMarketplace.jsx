@@ -217,6 +217,7 @@ import { SectionHeader } from '../components/ds/SectionHeader';
 import { StatusBadge } from '../components/ds/StatusBadge';
 import { TradingEnvironmentBadge } from '../components/ds/TradingEnvironmentBadge';
 import TrackRecordPanel from '../components/TrackRecordPanel';
+import { ListingDisclosures, PlatformListedBadge } from '../components/marketplace/PlatformListing';
 import { LockedCommand, UpgradePrompt, useAllowance, useFeature } from '../components/gates';
 import { FEATURES, RESOURCES, readRefusal } from '../design/entitlements';
 import { apiErrorMessage } from '../design/apiErrors';
@@ -1302,6 +1303,7 @@ const StrategyMarketplace = () => {
                 <span className="font-semibold text-content-primary">{strat.creator_alias}</span>
               </span>
             )}
+            <PlatformListedBadge listing={strat} />
             {strat.category && (
               // A server-supplied literal, so monospace and the transform both stay.
               <span className="bg-surface-inset border border-line-default px-2 py-0.5 rounded-sm text-micro font-mono uppercase text-content-secondary">
@@ -1467,6 +1469,7 @@ const StrategyMarketplace = () => {
                       {strat.validation_status}
                     </span>
                   )}
+                  <PlatformListedBadge listing={strat} />
                 </div>
                 {/* An `h2`, not a second `h1`: `ds/PageHeader` above owns the page's only
                     `<h1>`, and the listing's name is the heading of a region inside it.
@@ -1730,6 +1733,9 @@ const StrategyMarketplace = () => {
 
             {/* BACKTEST / PAPER / LIVE, visually separated, empty ones omitted */}
             {renderPerformanceSections(strat)}
+
+            {/* 077/092: pairs, exchange, capital, drawdown, risk class, leverage, notices */}
+            <ListingDisclosures disclosures={strat.disclosures} />
 
             {/* F3: the server-computed record from the author's own bot fills. */}
             {hasAuthToken() && strat.id ? <TrackRecordPanel libraryId={strat.id} /> : null}

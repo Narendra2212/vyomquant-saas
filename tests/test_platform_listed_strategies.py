@@ -1,0 +1,233 @@
+"""Migration 092: platform-listed strategies - the catalog, the gate's platform evaluation,
+the listing label and the seeding plan. No database (see the ``_postgres`` sibling for that).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from backend_app.backend import platform_catalog as catalog
+from backend_app.backend.marketplace import eligibility_gate as gate
+from backend_app.backend.marketplace import evidence_validator as ev
+from backend_app.backend.marketplace import listing_projection as projection
+
+ROOT = Path(__file__).resolve().parents[1]
+ANCHOR = date(2026, 11, 30)
+
+
+# ---------------------------------------------------------------------------
+# The catalog
+# ---------------------------------------------------------------------------
+
+
+def test_the_catalog_lists_more_than_thirty_distinct_strategies():
+    assert len(catalog.CATALOG) >= 30
+    assert len({e.slug for e in catalog.CATALOG}) == len(catalog.CATALOG)
+    assert len({e.name for e in catalog.CATALOG}) == len(catalog.CATALOG)
+
+
+def test_every_entry_compiles_and_trades_its_own_market():
+    from backend_app.routers.strategies import _compile_payload, _market_identity
+
+    for entry in catalog.CATALOG:
+        payload = catalog.build_payload(entry)
+        compiled = _compile_payload(payload)
+        assert len(compiled.plan.action_nodes) == 2, entry.slug
+        market = _market_identity(compiled.graph)
+        assert market["symbol"] == entry.symbol, entry.slug
+        assert market["timeframe"] == entry.timeframe, entry.slug
+
+
+def test_every_entry_is_publishable_as_declared():
+    from backend_app.routers.library import PublishStrategyRequest
+
+    for entry in catalog.CATALOG:
+        PublishStrategyRequest(
+            strategy_id="00000000-0000-0000-0000-000000000001",
+            description=entry.description,
+            category=entry.category,
+            difficulty=entry.difficulty,
+            tags=list(entry.tags),
+        )
+        # the disclosures table's own CHECK vocabulary (077)
+        assert entry.risk_classification in {"conservative", "moderate", "aggressive", "speculative"}
+        assert entry.limitations
+        assert "backtest results" in entry.description
+        assert set(entry.risk) == {"position_size_pct", "stop_loss_pct", "take_profit_pct"}
+
+
+def test_the_catalog_carries_no_performance_figures():
+    fields = set(catalog.PlatformStrategy.__dataclass_fields__)
+    assert not fields & {"total_return_pct", "sharpe_ratio", "win_rate", "max_drawdown", "price"}
+
+
+# ---------------------------------------------------------------------------
+# The backtest plan meets the evidence rules it will be judged by
+# ---------------------------------------------------------------------------
+
+
+def test_the_evidence_windows_satisfy_the_validator():
+    windows = catalog.evidence_windows(ANCHOR)
+    assert len(windows) == catalog.EVIDENCE_WINDOW_COUNT >= ev.MIN_CONDITIONS
+    for start, end in windows:
+        assert (end - start).days + 1 >= ev.MIN_WINDOW_DAYS
+    for (_, prev_end), (next_start, _) in zip(windows, windows[1:]):
+        assert next_start == prev_end + timedelta(days=1)  # back to back, no overlap at all
+    assert windows[-1][1] == ANCHOR
+
+
+def test_every_headline_run_fits_the_backtester_bar_cap():
+    from backend_app.backend.backtest_runtime import _BACKTEST_BAR_CAP
+
+    minutes = {"15m": 15, "1h": 60, "4h": 240}
+    for entry in catalog.CATALOG:
+        start, end = catalog.headline_window(entry, ANCHOR)
+        bars = ((end - start).days + 1) * 24 * 60 // minutes[entry.timeframe]
+        assert bars <= _BACKTEST_BAR_CAP, entry.slug
+        assert end == ANCHOR
+
+
+def test_the_seeder_plan_changes_nothing_and_names_every_entry():
+    out = subprocess.run(
+        [sys.executable, "scripts/seed_platform_catalog.py", "--plan"],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+        env={"PATH": "/usr/bin:/bin", "ENV": "testing", "REDIS_URL": "", "PYTHONPATH": str(ROOT)},
+    )
+    assert out.returncode == 0, out.stderr[-2000:]
+    for entry in catalog.CATALOG:
+        assert entry.slug in out.stdout
+
+
+# ---------------------------------------------------------------------------
+# The gate: the platform evaluation is granted by platform_accounts, never by the flag
+# ---------------------------------------------------------------------------
+
+
+class _Resp:
+    def __init__(self, data):
+        self.data = data
+
+
+class _Query:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a, **_k):
+        return self
+
+    def execute(self):
+        return _Resp(self._rows)
+
+
+class _Db:
+    def __init__(self, platform_ids):
+        self.platform_ids = platform_ids
+        self.tables = []
+
+    def table(self, name):
+        self.tables.append(name)
+        assert name == "platform_accounts", name
+        return _Query([{"user_id": i} for i in self.platform_ids])
+
+
+@pytest.fixture
+def stubbed_gate(monkeypatch):
+    live_reads = []
+    monkeypatch.setattr(gate, "_read_strategy", lambda db, sid, cid: {"id": sid, "user_id": cid})
+    monkeypatch.setattr(gate, "_read_versions", lambda db, sid: [])
+    monkeypatch.setattr(gate, "_read_backtests", lambda db, ids, cid: [])
+    monkeypatch.setattr(gate, "_read_open_state", lambda db, sid: ([], False))
+
+    def _live(db, sid, cid):
+        live_reads.append(cid)
+        return []
+
+    monkeypatch.setattr(gate, "_read_live_executions", _live)
+
+    async def _audit(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(gate, "_write_audit", _audit)
+    return live_reads
+
+
+def _codes(verdict):
+    return {o.code for o in verdict.outcomes}
+
+
+def test_a_platform_account_is_evaluated_without_live_history(stubbed_gate):
+    db = _Db(["platform-user"])
+    verdict = asyncio.run(
+        gate.evaluate({"id": "platform-user"}, "s1", [], db, platform_listing=True)
+    )
+    assert gate.MP_LIVE_HISTORY not in _codes(verdict)
+    assert verdict.evaluator_version == gate.PLATFORM_EVALUATOR_VERSION
+    assert stubbed_gate == []  # the live-fill read was not even made
+    # every other criterion still ran
+    assert {gate.MP_OWNERSHIP, gate.MP_TENANT, gate.MP_VERSION_EXISTS, gate.MP_VERSION_VALID,
+            gate.MP_EXECUTION_OK, gate.MP_METRICS_COMPLETE, gate.MP_SUBMISSION_OPEN} <= _codes(verdict)
+
+
+def test_a_creator_asking_for_the_platform_evaluation_gets_the_full_gate(stubbed_gate):
+    db = _Db([])  # the caller is not a platform account
+    verdict = asyncio.run(gate.evaluate({"id": "creator"}, "s1", [], db, platform_listing=True))
+    assert gate.MP_LIVE_HISTORY in _codes(verdict)
+    assert verdict.evaluator_version == gate.EVALUATOR_VERSION
+    assert stubbed_gate == ["creator"]
+
+
+def test_without_the_flag_nothing_changes_even_for_a_platform_account(stubbed_gate):
+    db = _Db(["platform-user"])
+    verdict = asyncio.run(gate.evaluate({"id": "platform-user"}, "s1", [], db))
+    assert gate.MP_LIVE_HISTORY in _codes(verdict)
+    assert verdict.evaluator_version == gate.EVALUATOR_VERSION
+    assert db.tables == []  # platform_accounts is not consulted at all
+
+
+def test_the_submission_route_asks_for_the_platform_evaluation():
+    source = (ROOT / "backend_app/routers/library.py").read_text()
+    assert "caller, strategy_id, backtest_ids, svc, platform_listing=True" in source
+
+
+# ---------------------------------------------------------------------------
+# The label
+# ---------------------------------------------------------------------------
+
+
+def _row(**over):
+    row = {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "x",
+        "price_minor": 49900,
+        "currency": "INR",
+        "author_id": "a",
+    }
+    row.update(over)
+    return row
+
+
+def test_the_projection_labels_platform_listings():
+    assert "listing_source" in projection.PUBLIC_LISTING_FIELDS
+    assert "listing_source" in projection.LISTING_SELECT.split(",")
+    assert projection.project_listing(_row(listing_source="platform"), None, "VyomQuant")["listing_source"] == "platform"
+    assert projection.project_listing(_row(listing_source="creator"), None, "Someone")["listing_source"] == "creator"
+    # a row that predates the column is a creator's
+    assert projection.project_listing(_row(), None, "Someone")["listing_source"] == "creator"
+
+
+def test_the_publish_route_decides_the_source_from_platform_accounts():
+    source = (ROOT / "backend_app/routers/library.py").read_text()
+    assert 'listing_source = "platform" if _is_platform_account(svc, user_id) else "creator"' in source
+    assert '"listing_source": listing_source,' in source

@@ -786,6 +786,7 @@ jobs:
                  tests/test_mkt01_entitlement_tables_postgres.py \
                  tests/test_mkt06_creator_payout_atomic_postgres.py \
                  tests/test_f5_profit_share_payouts_postgres.py \
+                 tests/test_platform_listed_strategies_postgres.py \
                  tests/test_mkt07_listing_eligibility_gates.py \
                  tests/test_money01_referral_commission_idempotence_postgres.py \
                  tests/test_money04_referral_ledger_is_single_currency_postgres.py \

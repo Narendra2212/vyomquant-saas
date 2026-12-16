@@ -217,3 +217,87 @@ unless someone adds it to the legacy `ForwardedValues` whitelist.
 - Do not attach `spa-rewrite` to a wider cache behaviour. Branch 9 would rewrite API paths to
   HTML; `tests/unit/spaRewriteFunction.test.js` demonstrates that explicitly rather than
   implying the function is safe everywhere.
+
+## Publication runbook
+
+Two functions are published, in this order. The order matters: `spa-rewrite` setting a mark
+nobody reads changes nothing, whereas associating the reader first would have it looking for a
+mark that is never set — a no-op either way, but only one order leaves a coherent intermediate
+state.
+
+Configs are passed as **files**, never inline. PowerShell will not pass `\"` through to the AWS
+CLI inside a double-quoted argument, and the inline form in the v2 proposal doc is the shape
+that fails there.
+
+### 1. Re-publish `spa-rewrite` with the mark
+
+```bash
+aws cloudfront describe-function --name spa-rewrite --stage DEVELOPMENT --query ETag --output text
+aws cloudfront update-function --name spa-rewrite --if-match <ETag> \
+  --function-config file://infra/cloudfront/function-config-v2.json \
+  --function-code fileb://infra/cloudfront/spa-rewrite-v2.js
+python scripts/test_cloudfront_function.py DEVELOPMENT    # 26 cases + the mark assertions
+aws cloudfront publish-function --name spa-rewrite --if-match <ETag-from-update>
+```
+
+The harness is the gate, and it now checks the mark header rather than `request.uri` alone. A
+build that rewrites correctly but sets no mark would otherwise pass every case and still leave
+the 404 soft.
+
+`function-config-v2.json` carries the comment `... + notfound mark (v2.1)`. That string is how
+`describe-function` answers "is the marking version live?" — the previous comment ended `(v2)`.
+Checking the comment is cheaper and less ambiguous than diffing the body.
+
+### 2. Create and associate `spa-404-status`
+
+```bash
+aws cloudfront create-function --name spa-404-status \
+  --function-config file://infra/cloudfront/function-config-404-status.json \
+  --function-code fileb://infra/cloudfront/spa-404-status.js
+aws cloudfront publish-function --name spa-404-status --if-match <ETag>
+```
+
+Then associate it as **`viewer-response` on `DefaultCacheBehavior` only**. Every ALB behaviour
+reports `FunctionAssociations` Quantity 0 and must keep reporting it: that association scope is
+the whole of the API-isolation argument, since `CustomErrorResponses` could not be used
+precisely because it cannot be scoped.
+
+`test-function` cannot validate this one. It replays an event the caller invents, so it would
+only confirm that a response the harness built gets a status the harness asked for. The real
+question is whether CloudFront carries the mark into the viewer-response event, and only a live
+request answers that.
+
+### 3. Verify against production
+
+```bash
+curl -sI https://www.vyomquant.in/nonexistent-route | head -20   # expect 404
+curl -sI https://www.vyomquant.in/404.html          | head -20   # expect 200
+curl -sI https://www.vyomquant.in/assets/missing.js | head -5    # expect 403 application/xml
+curl -sI https://www.vyomquant.in/api/dag-tasks/    | head -5    # expect 404 application/json
+```
+
+Read `x-vq-saw-uri`, `x-vq-saw-mark` and `x-vq-origin-status` on the first two. They report
+what the function actually received, which is the only direct evidence of whether the mark
+propagates:
+
+| `x-vq-saw-mark` | Meaning |
+| --- | --- |
+| `1` on `/nonexistent-route`, status 404 | Working as designed. |
+| `(absent)`, status 200 | The mark does not survive to viewer-response. Option A is not viable as built; the soft 404 remains and nothing regressed. Reconsider Option B. |
+| `1`, status still 200 | The mark arrives but the promotion did not apply — a fault in `spa-404-status`, not in the architecture. |
+
+Remove the three diagnostic headers once the answer is recorded. They cost ~600 bytes and name
+internals on every public response.
+
+### Rollback
+
+Rollback is per function and takes effect in roughly a minute.
+
+- **Disown the promotion**: remove the `viewer-response` association. The site returns to the
+  soft 404 immediately; `spa-404-status` can be left published and unassociated.
+- **Return to v1 routing**: `update-function` with
+  `--function-config file://infra/cloudfront/function-config-v1.json` and
+  `--function-code fileb://infra/cloudfront/rollback/spa-rewrite-LIVE-snapshot.js`, then
+  `publish-function` and an invalidation. That snapshot is the blanket `/index.html` rewrite
+  that was live before BLOG-06A, and it **undoes prerendering too** — `/` would serve the empty
+  shell again. It is the lever for a routing emergency, not for a 404 that is merely wrong.

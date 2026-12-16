@@ -1,0 +1,4 @@
+{
+  "Comment": "ROLLBACK v1: blanket SPA rewrite to /index.html",
+  "Runtime": "cloudfront-js-2.0"
+}
