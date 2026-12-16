@@ -4,6 +4,7 @@ the listing label and the seeding plan. No database (see the ``_postgres`` sibli
 
 from __future__ import annotations
 
+import re
 import asyncio
 import subprocess
 import sys
@@ -65,6 +66,23 @@ def test_every_entry_is_publishable_as_declared():
 def test_the_catalog_carries_no_performance_figures():
     fields = set(catalog.PlatformStrategy.__dataclass_fields__)
     assert not fields & {"total_return_pct", "sharpe_ratio", "win_rate", "max_drawdown", "price"}
+
+
+_TECHNIQUE_WORDS = (
+    "ema", "rsi", "macd", "bollinger", "band", "donchian", "channel", "supertrend", "stochastic",
+    "adx", "keltner", "cci", "williams", "aroon", "ichimoku", "tenkan", "kijun", "sar", "hull",
+    "crossover", "cross", "oversold", "overbought", "moving average",
+)
+
+
+def test_no_published_text_names_the_rules_a_strategy_trades_by():
+    names = [e.name for e in catalog.CATALOG]
+    assert len(set(names)) == len(names)
+    for entry in catalog.CATALOG:
+        public = " ".join((entry.name, entry.description, entry.limitations, *entry.tags)).lower()
+        leaked = [w for w in _TECHNIQUE_WORDS if re.search(rf"\b{re.escape(w)}\b", public)]
+        assert not leaked, (entry.slug, leaked)
+        assert entry.technique, entry.slug
 
 
 # ---------------------------------------------------------------------------
