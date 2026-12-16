@@ -86,8 +86,11 @@ INVESTOR_DISCLOSURE = (
     "Platform-listed strategy, built and published by VyomQuant. Every performance figure on "
     "this listing is a backtest on historical Binance spot data, measured by the VyomQuant "
     "backtester with fees and slippage; none is live trading. Backtests do not predict future "
-    "results, and a strategy can lose money. Subscription fees for this listing are paid to "
-    "VyomQuant."
+    "results, and a strategy can lose money. How it was chosen: its settings were picked by a "
+    "search on March 2024 to July 2025 data, and it is listed only because it was also "
+    "profitable on the later period these figures cover, which that search never used; many "
+    "other candidates failed that test and are not listed. Subscription fees for this listing "
+    "are paid to VyomQuant."
 )
 
 

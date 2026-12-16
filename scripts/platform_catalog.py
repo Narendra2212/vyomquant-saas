@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, Callable, Dict, List, Mapping, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from backend_app.backend.strategy_templates import _GraphBuilder, normalise_symbol
 
@@ -44,7 +44,7 @@ __all__ = [
 
 #: Bumped when an entry's graph, market or risk changes, so a re-seed can tell which listings
 #: were measured under an older definition.
-CATALOG_VERSION = "platform-catalog/1.0.0"
+CATALOG_VERSION = "platform-catalog/2.0.0"
 
 #: The creator alias every platform listing shows (``profiles.display_name`` of the platform
 #: account, resolved by ``marketplace/aliases.py`` like any other creator).
@@ -261,6 +261,10 @@ _TREND_LIMITS = (
     "Trend-following: it gives back part of each move before exiting, and can lose "
     "repeatedly in sideways, choppy markets."
 )
+_REGIME_LIMITS = (
+    " It also stays out of the market while price is below its long-term trend, so it can sit "
+    "idle for weeks and will miss the start of a recovery."
+)
 _REVERSION_LIMITS = (
     "Mean reversion: it buys weakness, so in a sustained downtrend it can enter repeatedly "
     "and rely on its stop-loss to cap each loss."
@@ -309,43 +313,24 @@ def regime_filtered(inner: Callable[..., None]) -> Callable[..., None]:
 
 #: The public codename of each entry. A name says nothing about the rules a strategy trades by.
 _CODENAMES: Dict[str, str] = {
-    "ema-9-21-btc-1h": "Orion",
-    "ema-12-26-eth-1h": "Vega",
-    "ema-20-50-sol-15m": "Altair",
-    "rsi-rev-btc-1h": "Rigel",
-    "rsi-rev-eth-15m": "Sirius",
-    "rsi-rev-sol-15m": "Polaris",
-    "rsi-mom-bnb-1h": "Deneb",
-    "donchian-20-btc-1h": "Antares",
-    "donchian-20-sol-1h": "Capella",
-    "donchian-40-eth-1h": "Arcturus",
-    "macd-btc-1h": "Procyon",
-    "macd-eth-1h": "Spica",
-    "macd-xrp-1h": "Aldebaran",
-    "bb-rev-btc-1h": "Betelgeuse",
-    "bb-rev-eth-15m": "Canopus",
-    "bb-rev-bnb-1h": "Achernar",
-    "supertrend-btc-1h": "Bellatrix",
-    "supertrend-sol-15m": "Castor",
-    "supertrend-eth-15m": "Pollux",
-    "stoch-rev-eth-1h": "Regulus",
-    "stoch-rev-xrp-1h": "Mira",
-    "adx-trend-btc-1h": "Electra",
-    "adx-trend-sol-1h": "Alnilam",
-    "keltner-btc-1h": "Mintaka",
-    "keltner-bnb-1h": "Saiph",
-    "cci-rev-eth-1h": "Hadar",
-    "cci-rev-sol-1h": "Shaula",
-    "williams-btc-1h": "Nunki",
-    "aroon-eth-1h": "Alphard",
-    "aroon-xrp-4h": "Mizar",
-    "ichimoku-btc-1h": "Alcor",
-    "ichimoku-sol-1h": "Dubhe",
-    "psar-eth-1h": "Merak",
-    "psar-bnb-4h": "Algol",
-    "hma-55-btc-1h": "Fomalhaut",
-    "hma-55-xrp-1h": "Hamal",
-    "stochrsi-bnb-1h": "Markab",
+    "near-rsimom-4h-f": "Lyra",
+    "near-ema-1h-f": "Draco",
+    "ada-kelt-4h-f": "Cygnus",
+    "near-adx-4h-f": "Perseus",
+    "near-ema-4h-f": "Andromeda",
+    "ada-kelt-4h": "Cassiopeia",
+    "near-donch-1h-f": "Aquila",
+    "near-kelt-1h-f": "Phoenix",
+    "near-ichi-4h-f": "Hydra",
+    "ada-donch-4h-f": "Carina",
+    "doge-donch-4h": "Pegasus",
+    "atom-donch-1h-f": "Centaurus",
+    "ada-rsimom-4h-f": "Corvus",
+    "doge-aroon-4h": "Columba",
+    "eth-wr-1h-f": "Lupus",
+    "ada-donch-1h-f": "Auriga",
+    "bch-adx-4h": "Vela",
+    "sol-rsimom-4h-f": "Pyxis",
 }
 
 _STYLE_PHRASE = {
@@ -367,13 +352,15 @@ def _entry(
     style: str,
     how: str,
     difficulty: str = "intermediate",
+    risk: Optional[Mapping[str, float]] = None,
 ) -> PlatformStrategy:
-    risk, limits, category, risk_class = {
+    style_risk, limits, category, risk_class = {
         "trend": (_TREND_RISK, _TREND_LIMITS, "trend_following", "moderate"),
         "swing": (_SWING_RISK, _TREND_LIMITS, "trend_following", "moderate"),
         "reversion": (_REVERSION_RISK, _REVERSION_LIMITS, "mean_reversion", "moderate"),
         "breakout": (_BREAKOUT_RISK, _BREAKOUT_LIMITS, "momentum", "aggressive"),
     }[style]
+    risk = dict(risk) if risk is not None else style_risk
     base = symbol.split("/")[0]
     return PlatformStrategy(
         slug=slug,
@@ -395,7 +382,7 @@ def _entry(
         logic=logic,
         params=dict(params),
         risk_classification=risk_class,
-        limitations=limits,
+        limitations=limits + (_REGIME_LIMITS if logic.__name__.startswith("regime_") else ""),
         technique=f"{technique}: {how}",
     )
 
@@ -420,43 +407,24 @@ _SRSI_HOW = "Buys when Stochastic RSI %K leaves oversold and exits when it falls
 
 
 CATALOG: Tuple[PlatformStrategy, ...] = (
-    _entry("ema-9-21-btc-1h", "EMA 9/21 crossover", ema_cross, {"fast": 9, "slow": 21}, "BTC/USDT", "1h", style="trend", how=_EMA_HOW, difficulty="beginner"),
-    _entry("ema-12-26-eth-1h", "EMA 12/26 crossover", ema_cross, {"fast": 12, "slow": 26}, "ETH/USDT", "1h", style="trend", how=_EMA_HOW, difficulty="beginner"),
-    _entry("ema-20-50-sol-15m", "EMA 20/50 intraday trend", ema_cross, {"fast": 20, "slow": 50}, "SOL/USDT", "15m", style="trend", how=_EMA_HOW, difficulty="beginner"),
-    _entry("rsi-rev-btc-1h", "RSI 7 mean reversion", rsi_reversion, {"window": 7, "low": 30.0, "high": 65.0}, "BTC/USDT", "1h", style="reversion", how=_RSI_REV_HOW, difficulty="beginner"),
-    _entry("rsi-rev-eth-15m", "RSI 14 mean reversion", rsi_reversion, {"window": 14, "low": 30.0, "high": 65.0}, "ETH/USDT", "15m", style="reversion", how=_RSI_REV_HOW, difficulty="beginner"),
-    _entry("rsi-rev-sol-15m", "RSI 7 scalp reversion", rsi_reversion, {"window": 7, "low": 25.0, "high": 70.0}, "SOL/USDT", "15m", style="reversion", how=_RSI_REV_HOW),
-    _entry("rsi-mom-bnb-1h", "RSI momentum", rsi_momentum, {"window": 14, "enter": 55.0, "leave": 45.0}, "BNB/USDT", "1h", style="trend", how=_RSI_MOM_HOW),
-    _entry("donchian-20-btc-1h", "Donchian 20 breakout", donchian_breakout, {"window": 20}, "BTC/USDT", "1h", style="breakout", how=_DONCH_HOW),
-    _entry("donchian-20-sol-1h", "Donchian 20 breakout", donchian_breakout, {"window": 20}, "SOL/USDT", "1h", style="breakout", how=_DONCH_HOW),
-    _entry("donchian-40-eth-1h", "Donchian 40 breakout", donchian_breakout, {"window": 40}, "ETH/USDT", "1h", style="breakout", how=_DONCH_HOW, difficulty="advanced"),
-    _entry("macd-btc-1h", "MACD signal cross", macd_cross, {"fast": 12, "slow": 26, "signal": 9}, "BTC/USDT", "1h", style="trend", how=_MACD_HOW),
-    _entry("macd-eth-1h", "MACD signal cross", macd_cross, {"fast": 12, "slow": 26, "signal": 9}, "ETH/USDT", "1h", style="trend", how=_MACD_HOW),
-    _entry("macd-xrp-1h", "MACD signal cross", macd_cross, {"fast": 12, "slow": 26, "signal": 9}, "XRP/USDT", "1h", style="trend", how=_MACD_HOW),
-    _entry("bb-rev-btc-1h", "Bollinger band reversion", bollinger_reversion, {"window": 20, "num_std": 2.0}, "BTC/USDT", "1h", style="reversion", how=_BB_HOW),
-    _entry("bb-rev-eth-15m", "Bollinger band scalp", bollinger_reversion, {"window": 20, "num_std": 2.0}, "ETH/USDT", "15m", style="reversion", how=_BB_HOW),
-    _entry("bb-rev-bnb-1h", "Bollinger band reversion", bollinger_reversion, {"window": 20, "num_std": 2.0}, "BNB/USDT", "1h", style="reversion", how=_BB_HOW),
-    _entry("supertrend-btc-1h", "Supertrend 7/1.5", supertrend_flip, {"window": 7, "multiplier": 1.5}, "BTC/USDT", "1h", style="trend", how=_ST_HOW),
-    _entry("supertrend-sol-15m", "Supertrend 10/2", supertrend_flip, {"window": 10, "multiplier": 2.0}, "SOL/USDT", "15m", style="trend", how=_ST_HOW),
-    _entry("supertrend-eth-15m", "Supertrend 10/2", supertrend_flip, {"window": 10, "multiplier": 2.0}, "ETH/USDT", "15m", style="trend", how=_ST_HOW),
-    _entry("stoch-rev-eth-1h", "Stochastic reversal", stochastic_reversal, {"k_window": 14, "low": 20.0, "high": 80.0}, "ETH/USDT", "1h", style="reversion", how=_STOCH_HOW),
-    _entry("stoch-rev-xrp-1h", "Stochastic reversal", stochastic_reversal, {"k_window": 14, "low": 20.0, "high": 80.0}, "XRP/USDT", "1h", style="reversion", how=_STOCH_HOW),
-    _entry("adx-trend-btc-1h", "ADX-filtered EMA trend", adx_trend, {"fast": 12, "slow": 26, "adx_floor": 20.0}, "BTC/USDT", "1h", style="trend", how=_ADX_HOW, difficulty="advanced"),
-    _entry("adx-trend-sol-1h", "ADX-filtered EMA trend", adx_trend, {"fast": 12, "slow": 26, "adx_floor": 20.0}, "SOL/USDT", "1h", style="trend", how=_ADX_HOW, difficulty="advanced"),
-    _entry("keltner-btc-1h", "Keltner channel breakout", keltner_breakout, {"window": 20, "multiplier": 2.0}, "BTC/USDT", "1h", style="breakout", how=_KC_HOW),
-    _entry("keltner-bnb-1h", "Keltner channel breakout", keltner_breakout, {"window": 20, "multiplier": 2.0}, "BNB/USDT", "1h", style="breakout", how=_KC_HOW),
-    _entry("cci-rev-eth-1h", "CCI reversal", cci_reversal, {"window": 20, "level": 100.0}, "ETH/USDT", "1h", style="reversion", how=_CCI_HOW),
-    _entry("cci-rev-sol-1h", "CCI reversal", cci_reversal, {"window": 20, "level": 100.0}, "SOL/USDT", "1h", style="reversion", how=_CCI_HOW),
-    _entry("williams-btc-1h", "Williams %R reversal", williams_reversal, {"window": 14}, "BTC/USDT", "1h", style="reversion", how=_WR_HOW),
-    _entry("aroon-eth-1h", "Aroon trend cross", aroon_cross, {"window": 25}, "ETH/USDT", "1h", style="trend", how=_AROON_HOW),
-    _entry("aroon-xrp-4h", "Aroon trend cross", aroon_cross, {"window": 14}, "XRP/USDT", "4h", style="swing", how=_AROON_HOW),
-    _entry("ichimoku-btc-1h", "Ichimoku TK cross", ichimoku_tk, {"tenkan": 9, "kijun": 26}, "BTC/USDT", "1h", style="trend", how=_ICHI_HOW, difficulty="advanced"),
-    _entry("ichimoku-sol-1h", "Ichimoku TK cross", ichimoku_tk, {"tenkan": 9, "kijun": 26}, "SOL/USDT", "1h", style="trend", how=_ICHI_HOW, difficulty="advanced"),
-    _entry("psar-eth-1h", "Parabolic SAR flip", psar_flip, {"step": 0.02, "max_step": 0.2}, "ETH/USDT", "1h", style="trend", how=_PSAR_HOW),
-    _entry("psar-bnb-4h", "Parabolic SAR flip", psar_flip, {"step": 0.02, "max_step": 0.2}, "BNB/USDT", "4h", style="swing", how=_PSAR_HOW),
-    _entry("hma-55-btc-1h", "Hull MA 55 trend", hma_trend, {"window": 55}, "BTC/USDT", "1h", style="trend", how=_HMA_HOW),
-    _entry("hma-55-xrp-1h", "Hull MA 55 trend", hma_trend, {"window": 55}, "XRP/USDT", "1h", style="trend", how=_HMA_HOW),
-    _entry("stochrsi-bnb-1h", "Stochastic RSI reversal", stoch_rsi_cross, {"window": 14}, "BNB/USDT", "1h", style="reversion", how=_SRSI_HOW),
+    _entry("near-rsimom-4h-f", "Trend-filtered RSI momentum", regime_filtered(rsi_momentum), {"window": 21, "enter": 55.0, "leave": 48.0, "regime": 120}, "NEAR/USDT", "4h", style="swing", how=_RSI_MOM_HOW),
+    _entry("near-ema-1h-f", "Trend-filtered EMA crossover", regime_filtered(ema_cross), {"fast": 50, "slow": 100, "regime": 480}, "NEAR/USDT", "1h", style="trend", how=_EMA_HOW),
+    _entry("ada-kelt-4h-f", "Trend-filtered Keltner breakout", regime_filtered(keltner_breakout), {"window": 20, "multiplier": 2.0, "regime": 120}, "ADA/USDT", "4h", style="breakout", how=_KC_HOW),
+    _entry("near-adx-4h-f", "Trend-filtered ADX-filtered EMA trend", regime_filtered(adx_trend), {"fast": 12, "slow": 26, "adx_floor": 20.0, "regime": 120}, "NEAR/USDT", "4h", style="swing", how=_ADX_HOW),
+    _entry("near-ema-4h-f", "Trend-filtered EMA crossover", regime_filtered(ema_cross), {"fast": 10, "slow": 30, "regime": 120}, "NEAR/USDT", "4h", style="swing", how=_EMA_HOW),
+    _entry("ada-kelt-4h", "Keltner breakout", keltner_breakout, {"window": 20, "multiplier": 2.0}, "ADA/USDT", "4h", style="breakout", how=_KC_HOW, risk={"position_size_pct": 0.1, "stop_loss_pct": 0.06, "take_profit_pct": 0.18}),
+    _entry("near-donch-1h-f", "Trend-filtered Donchian breakout", regime_filtered(donchian_breakout), {"window": 100, "regime": 480}, "NEAR/USDT", "1h", style="breakout", how=_DONCH_HOW),
+    _entry("near-kelt-1h-f", "Trend-filtered Keltner breakout", regime_filtered(keltner_breakout), {"window": 50, "multiplier": 2.0, "regime": 480}, "NEAR/USDT", "1h", style="breakout", how=_KC_HOW),
+    _entry("near-ichi-4h-f", "Trend-filtered Ichimoku TK cross", regime_filtered(ichimoku_tk), {"tenkan": 7, "kijun": 22, "regime": 120}, "NEAR/USDT", "4h", style="swing", how=_ICHI_HOW),
+    _entry("ada-donch-4h-f", "Trend-filtered Donchian breakout", regime_filtered(donchian_breakout), {"window": 55, "regime": 120}, "ADA/USDT", "4h", style="breakout", how=_DONCH_HOW),
+    _entry("doge-donch-4h", "Donchian breakout", donchian_breakout, {"window": 55}, "DOGE/USDT", "4h", style="breakout", how=_DONCH_HOW, risk={"position_size_pct": 0.1, "stop_loss_pct": 0.06, "take_profit_pct": 0.18}),
+    _entry("atom-donch-1h-f", "Trend-filtered Donchian breakout", regime_filtered(donchian_breakout), {"window": 100, "regime": 480}, "ATOM/USDT", "1h", style="breakout", how=_DONCH_HOW),
+    _entry("ada-rsimom-4h-f", "Trend-filtered RSI momentum", regime_filtered(rsi_momentum), {"window": 21, "enter": 55.0, "leave": 48.0, "regime": 120}, "ADA/USDT", "4h", style="swing", how=_RSI_MOM_HOW),
+    _entry("doge-aroon-4h", "Aroon cross", aroon_cross, {"window": 50}, "DOGE/USDT", "4h", style="swing", how=_AROON_HOW, risk={"position_size_pct": 0.1, "stop_loss_pct": 0.06, "take_profit_pct": 0.18}),
+    _entry("eth-wr-1h-f", "Trend-filtered Williams %R reversal", regime_filtered(williams_reversal), {"window": 50, "regime": 480}, "ETH/USDT", "1h", style="reversion", how=_WR_HOW),
+    _entry("ada-donch-1h-f", "Trend-filtered Donchian breakout", regime_filtered(donchian_breakout), {"window": 55, "regime": 480}, "ADA/USDT", "1h", style="breakout", how=_DONCH_HOW),
+    _entry("bch-adx-4h", "ADX-filtered EMA trend", adx_trend, {"fast": 20, "slow": 50, "adx_floor": 25.0}, "BCH/USDT", "4h", style="swing", how=_ADX_HOW),
+    _entry("sol-rsimom-4h-f", "Trend-filtered RSI momentum", regime_filtered(rsi_momentum), {"window": 21, "enter": 55.0, "leave": 48.0, "regime": 200}, "SOL/USDT", "4h", style="swing", how=_RSI_MOM_HOW),
 )
 
 _BY_SLUG: Dict[str, PlatformStrategy] = {e.slug: e for e in CATALOG}
