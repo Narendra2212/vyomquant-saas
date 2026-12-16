@@ -4,6 +4,7 @@ the listing label and the seeding plan. No database (see the ``_postgres`` sibli
 
 from __future__ import annotations
 
+import re
 import asyncio
 import subprocess
 import sys
@@ -65,6 +66,23 @@ def test_every_entry_is_publishable_as_declared():
 def test_the_catalog_carries_no_performance_figures():
     fields = set(catalog.PlatformStrategy.__dataclass_fields__)
     assert not fields & {"total_return_pct", "sharpe_ratio", "win_rate", "max_drawdown", "price"}
+
+
+_TECHNIQUE_WORDS = (
+    "ema", "rsi", "macd", "bollinger", "band", "donchian", "channel", "supertrend", "stochastic",
+    "adx", "keltner", "cci", "williams", "aroon", "ichimoku", "tenkan", "kijun", "sar", "hull",
+    "crossover", "cross", "oversold", "overbought", "moving average",
+)
+
+
+def test_no_published_text_names_the_rules_a_strategy_trades_by():
+    names = [e.name for e in catalog.CATALOG]
+    assert len(set(names)) == len(names)
+    for entry in catalog.CATALOG:
+        public = " ".join((entry.name, entry.description, entry.limitations, *entry.tags)).lower()
+        leaked = [w for w in _TECHNIQUE_WORDS if re.search(rf"\b{re.escape(w)}\b", public)]
+        assert not leaked, (entry.slug, leaked)
+        assert entry.technique, entry.slug
 
 
 # ---------------------------------------------------------------------------
@@ -233,11 +251,20 @@ def test_the_publish_route_decides_the_source_from_platform_accounts():
     assert '"listing_source": listing_source,' in source
 
 
+class _OneOf:
+    def __init__(self, vals):
+        self.vals = set(vals)
+
+    def __eq__(self, other):
+        return other in self.vals
+
+
 class _SeedQuery:
     def __init__(self, rows):
         self._rows = rows
         self._filters = []
         self._desc = False
+        self._limit = None
 
     def select(self, *_a, **_k):
         return self
@@ -250,15 +277,21 @@ class _SeedQuery:
         self._desc = desc
         return self
 
-    def limit(self, _n):
+    def in_(self, col, vals):
+        self._filters.append((col, _OneOf(vals)))
+        return self
+
+    def limit(self, n):
+        self._limit = n
         return self
 
     def execute(self):
-        rows = [r for r in self._rows if all(r.get(c) == v for c, v in self._filters)]
+        rows = [r for r in self._rows if all(v == r.get(c) for c, v in self._filters)]
         rows.sort(key=lambda r: r.get("submitted_at", ""), reverse=self._desc)
+        kept = rows[: self._limit]
 
         class _R:
-            data = rows[:1]
+            data = kept
 
         return _R()
 
@@ -308,3 +341,34 @@ def test_a_rejected_submission_is_not_resumed():
         ],
     }
     assert _seeder(tables)._open_submission("strat-1") is None
+
+
+def test_retiring_unpublishes_only_published_listings_that_left_the_catalog(monkeypatch):
+    from backend_app.backend.marketplace import submission_service as subs
+
+    calls = []
+
+    async def fake_action(admin, submission_id, action, reason=None, *, supabase):
+        calls.append((submission_id, action, reason))
+        return {}
+
+    monkeypatch.setattr(subs, "apply_admin_action", fake_action)
+    kept = catalog.CATALOG[0].name
+    tables = {
+        "library_strategies": [
+            {"id": "keep", "name": kept, "listing_source": "platform", "author_id": "platform-user"},
+            {"id": "old", "name": "Old strategy", "listing_source": "platform", "author_id": "platform-user"},
+            {"id": "draft", "name": "Never published", "listing_source": "platform", "author_id": "platform-user"},
+            {"id": "other", "name": "A creator's", "listing_source": "creator", "author_id": "someone"},
+        ],
+        "marketplace_submissions": [
+            {"id": "s-keep", "listing_id": "keep", "submission_state": "PUBLISHED"},
+            {"id": "s-old", "listing_id": "old", "submission_state": "PUBLISHED"},
+            {"id": "s-draft", "listing_id": "draft", "submission_state": "APPROVED"},
+            {"id": "s-other", "listing_id": "other", "submission_state": "PUBLISHED"},
+        ],
+    }
+    retired = asyncio.run(_seeder(tables).retire_stale([kept]))
+    assert retired == ["old"]
+    assert [(c[0], c[1]) for c in calls] == [("s-old", subs.SubmissionAction.UNPUBLISH)]
+    assert calls[0][2]

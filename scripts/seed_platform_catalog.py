@@ -91,6 +91,12 @@ INVESTOR_DISCLOSURE = (
 )
 
 
+RETIRE_REASON = (
+    "Retired from the platform catalog: replaced by strategies whose settings were chosen on "
+    "earlier data and that were also profitable on the later data their listings show."
+)
+
+
 class SeedError(RuntimeError):
     pass
 
@@ -506,6 +512,43 @@ class Seeder:
             }
         ).execute()
 
+    # -- 8. retire ------------------------------------------------------------------
+    async def retire_stale(self, keep_names: List[str]) -> List[str]:
+        """Unpublish every published platform listing whose strategy left the catalog.
+
+        Goes through the same audited admin action as publishing. An unpublished listing
+        still serves anyone holding a paid, unexpired subscription (entitlement_resolver);
+        it only leaves the marketplace for new buyers.
+        """
+        from backend_app.backend.marketplace import submission_service as subs
+
+        listings = _rows(
+            self.svc.table("library_strategies")
+            .select("id, name")
+            .eq("listing_source", "platform")
+            .eq("author_id", self.user_id)
+            .execute()
+        )
+        retired = []
+        for row in listings:
+            if row.get("name") in keep_names:
+                continue
+            open_rows = _rows(
+                self.svc.table("marketplace_submissions")
+                .select("id, submission_state")
+                .eq("listing_id", row["id"])
+                .in_("submission_state", ["PUBLISHED", "SUSPENDED"])
+                .execute()
+            )
+            for sub in open_rows:
+                await subs.apply_admin_action(
+                    {"id": self.user_id}, sub["id"], subs.SubmissionAction.UNPUBLISH,
+                    RETIRE_REASON, supabase=self.svc,
+                )
+                retired.append(str(row["id"]))
+                _log(f"retired listing {row['id']} ({row.get('name')})")
+        return retired
+
     # -- all of it -------------------------------------------------------------------
     async def run(self, entry: catalog.PlatformStrategy) -> Dict[str, Any]:
         created = self.strategy(entry)
@@ -565,6 +608,18 @@ async def _main(args: argparse.Namespace) -> int:
         _log(f"browse cache not invalidated: {exc}")
 
     _log(f"published {len(done)} of {len(entries)}; failed: {failed or 'none'}")
+    if args.retire_stale:
+        if failed or args.only:
+            _log("retire skipped: it runs only after a full, clean seed of the catalog")
+        else:
+            retired = await seeder.retire_stale([e.name for e in catalog.CATALOG])
+            _log(f"retired {len(retired)} listing(s) no longer in the catalog")
+            try:
+                from backend_app.routers.library import _invalidate_browse_cache
+
+                await _invalidate_browse_cache("platform catalog retire")
+            except Exception as exc:  # noqa: BLE001
+                _log(f"browse cache not invalidated: {exc}")
     return 0 if not failed else 1
 
 
@@ -575,6 +630,8 @@ def main() -> int:
     p.add_argument("--anchor", type=date.fromisoformat, default=DEFAULT_ANCHOR)
     p.add_argument("--only", action="append", default=[])
     p.add_argument("--plan", action="store_true", help="print the plan and change nothing")
+    p.add_argument("--retire-stale", action="store_true",
+                   help="after a clean full seed, unpublish platform listings no longer in the catalog")
     return asyncio.run(_main(p.parse_args()))
 
 

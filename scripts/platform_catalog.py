@@ -247,6 +247,9 @@ class PlatformStrategy:
     params: Mapping[str, Any] = field(default_factory=dict)
     risk_classification: str = "moderate"
     limitations: str = ""
+    #: The indicator technique, for maintainers only. Never published: a listing's name and
+    #: description say what market and risk a strategy trades, not the rules it trades by.
+    technique: str = ""
 
 
 _TREND_RISK = {"position_size_pct": 0.1, "stop_loss_pct": 0.03, "take_profit_pct": 0.08}
@@ -255,8 +258,8 @@ _REVERSION_RISK = {"position_size_pct": 0.1, "stop_loss_pct": 0.025, "take_profi
 _BREAKOUT_RISK = {"position_size_pct": 0.1, "stop_loss_pct": 0.035, "take_profit_pct": 0.09}
 
 _TREND_LIMITS = (
-    "Trend-following: it gives back part of each move before exiting, and loses repeatedly "
-    "in sideways markets where crosses whipsaw."
+    "Trend-following: it gives back part of each move before exiting, and can lose "
+    "repeatedly in sideways, choppy markets."
 )
 _REVERSION_LIMITS = (
     "Mean reversion: it buys weakness, so in a sustained downtrend it can enter repeatedly "
@@ -268,9 +271,94 @@ _BREAKOUT_LIMITS = (
 )
 
 
+def regime_filtered(inner: Callable[..., None]) -> Callable[..., None]:
+    """``inner`` traded only in an up-trend: its entries need the close above a long EMA, and
+    a close crossing below that EMA also exits. Long-only spot cannot profit from a falling
+    market, so this keeps the strategy out of one instead of buying every dip into it."""
+
+    def logic(g: _GraphBuilder, regime: int = 200, **params: Any) -> None:
+        feed = g.feed()
+        trend = _series(g, feed, "ema", {"window": regime, "source": "close"})
+        above = g.node("gt", "LOGIC")
+        g.wire(feed, "close", above, "left")
+        g.wire(trend, "value", above, "right")
+        broke = _cross(g, "cross_below", (feed, "close"), (trend, "value"))
+        real_buy, real_close = g.buy, g.close
+
+        def buy(signal: str, signal_port: str = "out") -> None:
+            both = g.node("and", "LOGIC")
+            g.wire(signal, signal_port, both, "a")
+            g.wire(above, "out", both, "b")
+            real_buy(both)
+
+        def close(signal: str, signal_port: str = "out") -> None:
+            either = g.node("or", "LOGIC")
+            g.wire(signal, signal_port, either, "a")
+            g.wire(broke, "out", either, "b")
+            real_close(either)
+
+        g.buy, g.close = buy, close  # type: ignore[method-assign]
+        try:
+            inner(g, **params)
+        finally:
+            g.buy, g.close = real_buy, real_close  # type: ignore[method-assign]
+
+    logic.__name__ = f"regime_{inner.__name__}"
+    return logic
+
+
+#: The public codename of each entry. A name says nothing about the rules a strategy trades by.
+_CODENAMES: Dict[str, str] = {
+    "ema-9-21-btc-1h": "Orion",
+    "ema-12-26-eth-1h": "Vega",
+    "ema-20-50-sol-15m": "Altair",
+    "rsi-rev-btc-1h": "Rigel",
+    "rsi-rev-eth-15m": "Sirius",
+    "rsi-rev-sol-15m": "Polaris",
+    "rsi-mom-bnb-1h": "Deneb",
+    "donchian-20-btc-1h": "Antares",
+    "donchian-20-sol-1h": "Capella",
+    "donchian-40-eth-1h": "Arcturus",
+    "macd-btc-1h": "Procyon",
+    "macd-eth-1h": "Spica",
+    "macd-xrp-1h": "Aldebaran",
+    "bb-rev-btc-1h": "Betelgeuse",
+    "bb-rev-eth-15m": "Canopus",
+    "bb-rev-bnb-1h": "Achernar",
+    "supertrend-btc-1h": "Bellatrix",
+    "supertrend-sol-15m": "Castor",
+    "supertrend-eth-15m": "Pollux",
+    "stoch-rev-eth-1h": "Regulus",
+    "stoch-rev-xrp-1h": "Mira",
+    "adx-trend-btc-1h": "Electra",
+    "adx-trend-sol-1h": "Alnilam",
+    "keltner-btc-1h": "Mintaka",
+    "keltner-bnb-1h": "Saiph",
+    "cci-rev-eth-1h": "Hadar",
+    "cci-rev-sol-1h": "Shaula",
+    "williams-btc-1h": "Nunki",
+    "aroon-eth-1h": "Alphard",
+    "aroon-xrp-4h": "Mizar",
+    "ichimoku-btc-1h": "Alcor",
+    "ichimoku-sol-1h": "Dubhe",
+    "psar-eth-1h": "Merak",
+    "psar-bnb-4h": "Algol",
+    "hma-55-btc-1h": "Fomalhaut",
+    "hma-55-xrp-1h": "Hamal",
+    "stochrsi-bnb-1h": "Markab",
+}
+
+_STYLE_PHRASE = {
+    "trend": "trend-following",
+    "swing": "swing trend-following",
+    "reversion": "mean-reversion",
+    "breakout": "breakout",
+}
+
+
 def _entry(
     slug: str,
-    name: str,
+    technique: str,
     logic: Callable[..., None],
     params: Mapping[str, Any],
     symbol: str,
@@ -289,9 +377,11 @@ def _entry(
     base = symbol.split("/")[0]
     return PlatformStrategy(
         slug=slug,
-        name=f"{name} · {symbol} {timeframe}",
+        name=f"VyomQuant {_CODENAMES[slug]} · {symbol} {timeframe}",
         description=(
-            f"{how} Trades {symbol} spot on the {timeframe} chart, long only, sized at 10% of "
+            f"A systematic {_STYLE_PHRASE[style]} strategy, built and run by VyomQuant. Its entry "
+            "and exit rules are proprietary: subscribers run it on VyomQuant's servers and never "
+            f"receive its logic. Trades {symbol} spot on the {timeframe} chart, long only, sized at 10% of "
             f"equity per entry with a {risk['stop_loss_pct'] * 100:g}% stop-loss and a "
             f"{risk['take_profit_pct'] * 100:g}% take-profit. Published by VyomQuant; the "
             "figures shown are backtest results on historical data, not live trading."
@@ -306,6 +396,7 @@ def _entry(
         params=dict(params),
         risk_classification=risk_class,
         limitations=limits,
+        technique=f"{technique}: {how}",
     )
 
 
