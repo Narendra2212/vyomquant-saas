@@ -117,7 +117,23 @@ const NUMERIC_FORMATS = Object.freeze(['currency', 'percent', 'number', 'integer
 export function tierClasses(tier) {
   switch (tier) {
     case 1:
-      return 'text-figure font-semibold';
+      /*
+       * MOBILE-RO-04. ONE STEP DOWN THE SCALE ON A PHONE, `--text-figure` from `sm` up.
+       *
+       * At `--text-figure`, "128,450.75 USDT" measures 202px. A 320px viewport leaves a
+       * 180px cell even with one figure per row, so the glyphs spilled past the box and
+       * were painted over the next cell's figure. Measured: Portfolio value over by 22px,
+       * Total P&L by 5px, after the Dashboard's tier-1 grid had already gone single-column.
+       *
+       * THE ALTERNATIVE WAS TRUNCATION, AND IT IS NOT AVAILABLE HERE. This is the tier the
+       * account's money is reported in, and an ellipsised balance is a misread balance —
+       * worse than a smaller one, because nothing on screen says a digit is missing.
+       *
+       * `sm:` (640px) rather than `md:` deliberately: the whole phone range gets the
+       * smaller figure, and every width that was already comfortable keeps the size it
+       * had, so tablet, laptop and desktop render exactly as before.
+       */
+      return 'text-title font-semibold sm:text-figure';
     case 3:
       return 'text-body font-medium';
     case 2:
