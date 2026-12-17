@@ -59,7 +59,7 @@ export default function Hero() {
               Build crypto strategies you can see.
             </h1>
 
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-content-secondary sm:text-xl">
+            <p className="mt-6 text-lg leading-relaxed text-content-secondary sm:text-xl">
               Test them on paper first. Connect an exchange only when you decide to.
             </p>
 

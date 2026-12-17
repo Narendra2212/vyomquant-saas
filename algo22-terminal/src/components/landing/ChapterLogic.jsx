@@ -87,7 +87,7 @@ export default function ChapterLogic() {
         </div>
       </div>
 
-      <div className="mt-8 grid gap-5 lg:grid-cols-3">
+      <div className="mt-8 grid items-start gap-5 lg:grid-cols-3">
         <div className="lg:col-span-1">
           <Pillar
             icon={Boxes}
@@ -97,7 +97,7 @@ export default function ChapterLogic() {
             tone={TONES.brand}
           />
         </div>
-        <div className="grid gap-5 lg:col-span-2 sm:grid-cols-2">
+        <div className="grid items-start gap-5 sm:grid-cols-2 lg:col-span-2">
           <Fact
             icon={Brain}
             title="Machine learning as a node"

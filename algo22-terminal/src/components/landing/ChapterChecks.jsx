@@ -59,7 +59,7 @@ export default function ChapterChecks() {
             RSI 14 <span aria-hidden="true">→</span>
             <span className="sr-only">to</span> Buy (market)
           </p>
-          <p className="mt-1 font-mono text-micro text-content-muted">
+          <p className="mt-1 font-mono text-micro text-content-secondary">
             Scalar series <span aria-hidden="true">→</span>
             <span className="sr-only">to</span> Signal
           </p>
@@ -83,7 +83,7 @@ export default function ChapterChecks() {
               {RESEARCH_PASSES.map(({ name, detail }, index) => (
                 <li key={name} className="rounded-lg border border-line-default bg-surface-raised p-3.5">
                   <div className="flex items-center gap-2.5">
-                    <span className="font-mono text-micro text-content-muted">0{index + 1}</span>
+                    <span className="font-mono text-micro text-content-secondary">0{index + 1}</span>
                     <span className="text-body font-bold text-content-primary">{name}</span>
                   </div>
                   <p className="mt-1 pl-7 text-sm leading-relaxed text-content-secondary">{detail}</p>

@@ -15,16 +15,20 @@ import { ChevronRight } from 'lucide-react'
 
 /** The builder's five lanes, in order, with the hues `design/semantic.js` STAGE_BANDS gives them. */
 export const LANES = [
-  { id: 'data', label: 'Market data', lit: 'border-status-neutral text-status-neutral' },
-  { id: 'transform', label: 'Transform', lit: 'border-brand text-brand' },
-  { id: 'logic', label: 'Logic', lit: 'border-status-warning text-status-warning' },
-  { id: 'model', label: 'Model', lit: 'border-status-neutral text-status-neutral' },
-  { id: 'action', label: 'Action', lit: 'border-status-live text-status-live' },
+  { id: 'data', label: 'Market data', lit: 'border-status-neutral' },
+  { id: 'transform', label: 'Transform', lit: 'border-brand' },
+  { id: 'logic', label: 'Logic', lit: 'border-status-warning' },
+  { id: 'model', label: 'Model', lit: 'border-status-neutral' },
+  { id: 'action', label: 'Action', lit: 'border-status-live' },
 ]
 
 /**
  * The still crop. Decorative for assistive technology: the chapter heading already names the
  * subject, and a list of five lane names read before every heading would be noise.
+ *
+ * The lit lane is marked by its stage-hue top edge and weight, not by dimming the others:
+ * `content-muted` on `surface-raised` measured 3.01:1 at this size, under the 4.5:1 minimum,
+ * and hue text at 10px is no better, so both states use text tokens that pass.
  */
 export function LaneCrop({ lit = [] }) {
   return (
@@ -35,7 +39,9 @@ export function LaneCrop({ lit = [] }) {
           <li
             key={lane.id}
             className={`rounded-md border-t-2 bg-surface-raised px-2.5 py-1 font-mono text-micro ${
-              on ? `${lane.lit} font-semibold` : 'border-line-default text-content-muted'
+              on
+                ? `${lane.lit} font-semibold text-content-primary`
+                : 'border-line-default text-content-secondary'
             }`}
           >
             {lane.label}

@@ -108,7 +108,7 @@ export default function HowItWorks() {
               <span className={`inline-flex h-12 w-12 items-center justify-center rounded-xl border ${tone.ring} ${tone.wash}`}>
                 <Icon className={`h-5 w-5 ${tone.icon}`} aria-hidden="true" />
               </span>
-              <span className="font-mono text-small font-bold tracking-wider text-content-muted">
+              <span className="font-mono text-small font-bold tracking-wider text-content-secondary">
                 0{index + 1}
               </span>
             </div>
@@ -143,13 +143,13 @@ export default function HowItWorks() {
         {STAGES.map((stage, index) => (
           <li key={stage.label} className="min-w-0 rounded-xl border border-line-default bg-surface-panel/60 p-4">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-micro text-content-muted" aria-hidden="true">
+              <span className="font-mono text-micro text-content-secondary" aria-hidden="true">
                 {index + 1}
               </span>
               <p className="text-body font-bold uppercase tracking-wide text-content-primary">{stage.label}</p>
             </div>
             <p className="mt-2 text-small leading-relaxed text-content-secondary">{stage.detail}</p>
-            <p className="mt-2.5 font-mono text-micro uppercase tracking-wide text-content-muted">
+            <p className="mt-2.5 font-mono text-micro uppercase tracking-wide text-content-secondary">
               {stage.availableOn === null ? 'All plans' : `${stage.availableOn}+`}
             </p>
           </li>
@@ -177,7 +177,7 @@ export default function HowItWorks() {
                   key={state}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line-default bg-surface-raised px-3.5 py-2.5"
                 >
-                  <span className="font-mono text-micro text-content-muted" aria-hidden="true">
+                  <span className="font-mono text-micro text-content-secondary" aria-hidden="true">
                     {index + 1}
                   </span>
                   <span className="font-mono text-small font-bold uppercase tracking-wider text-brand">{state}</span>
@@ -217,7 +217,10 @@ export default function HowItWorks() {
                 </li>
               ))}
             </ul>
-            <p className="mt-4 rounded-lg border border-status-warning/25 bg-status-warning-wash p-3 text-sm leading-relaxed text-status-warning">
+            {/* `content-primary` on the wash, not `status-warning`: amber text on an amber wash
+                measured 4.07:1 in the light theme. The border and wash keep the warning reading,
+                as `DownloadSection`'s badge does (A11Y-03). */}
+            <p className="mt-4 rounded-lg border border-status-warning/25 bg-status-warning-wash p-3 text-sm leading-relaxed text-content-primary">
               Limits are evaluated in the execution path. A breach stops the strategy rather than
               appearing in a report afterwards.
             </p>

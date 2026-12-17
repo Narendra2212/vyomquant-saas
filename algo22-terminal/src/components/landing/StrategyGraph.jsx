@@ -24,8 +24,8 @@
  *
  * HOW IT RENDERS
  * --------------
- * At md and up, an SVG drawn in a fixed viewBox. Below md, the same graph as a stacked list of
- * lanes, because a 1000-unit-wide diagram is unreadable at 390px. Both are in the DOM; CSS shows
+ * From 1024px up, an SVG drawn in a fixed viewBox. Below that, the same graph as a stacked list of
+ * lanes, because a 1000-unit-wide diagram scales its labels below legibility at 768px. Both are in the DOM; CSS shows
  * one. The SVG carries a plain-language description for assistive technology.
  *
  * Still by design. The self-wiring motion is Phase 2 and must leave this exact final state.
@@ -109,7 +109,7 @@ export default function StrategyGraph() {
   return (
     <div>
       <svg
-        className="hidden h-auto w-full md:block"
+        className="hidden h-auto w-full lg:block"
         viewBox="0 0 1000 500"
         role="img"
         aria-label={DESCRIPTION}
@@ -138,10 +138,10 @@ export default function StrategyGraph() {
 
         <text
           x="760"
-          y="276"
+          y="200"
           textAnchor="middle"
           className="text-small"
-          fill="var(--color-content-muted)"
+          fill="var(--color-content-secondary)"
         >
           not used
         </text>
@@ -215,8 +215,8 @@ export default function StrategyGraph() {
         ))}
       </svg>
 
-      {/* Below md: the same strategy, lane by lane. */}
-      <ol className="grid gap-2 md:hidden">
+      {/* Below lg: the same strategy, lane by lane. */}
+      <ol className="grid gap-2 lg:hidden">
         {STACK.map(({ lane, items, hue }) => (
           <li
             key={lane}

@@ -300,7 +300,7 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       // "Limit buy · trailing stop") wrapped to two lines in a 184px column and left the row
       // visibly ragged. The detail each one lost moved to the line beneath it.
       // Phase 1a: the frame is the D9 strategy in the builder's real lanes. Each lane name is
-      // drawn twice (the SVG from 768px up, the stacked list below it), hence `getAllByText`.
+      // drawn twice (the SVG from 1024px up, the stacked list below it), hence `getAllByText`.
       ['Market data', 'Transform', 'Logic', 'Model', 'Action'].forEach((lane) =>
         expect(screen.getAllByText(lane).length, `the ${lane} lane is missing`).toBeGreaterThan(0),
       );

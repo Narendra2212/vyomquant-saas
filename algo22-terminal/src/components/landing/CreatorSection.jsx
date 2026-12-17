@@ -101,7 +101,7 @@ export default function CreatorSection() {
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-wash">
                         <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
                       </span>
-                      <span className="font-mono text-small font-bold tabular-nums text-content-muted">
+                      <span className="font-mono text-small font-bold tabular-nums text-content-secondary">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                     </div>
