@@ -247,7 +247,7 @@ import {
   validationSummary,
 } from '../lib/graphValidation';
 import { strategiesApi } from '../api/modules/strategies';
-import { NodeCard, handleOffset } from '../components/builder/NodeCard';
+import { NodeCard } from '../components/builder/NodeCard';
 import {
   REFUSAL_HEADLINE_PREFIX,
   REFUSAL_HINT_PREFIX,
@@ -997,7 +997,7 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
       id={id}
       data={data}
       selected={selected}
-      renderInputPort={(port, index, total, color) => {
+      renderInputPort={(port, index, total, color, top) => {
         const verdict = drag ? drag.verdictFor(id, port.port) : null;
         const dimmed = drag !== null && (verdict === null || !verdict.legal);
         const reason = verdict && verdict.message ? verdict.message : 'not compatible with the connection being dragged';
@@ -1015,7 +1015,7 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
             data-port-type={port.type}
             data-port-legal={drag === null ? undefined : String(!dimmed)}
             style={{
-              top: handleOffset(index, total),
+              top,
               background: dimmed ? token.content.muted : color,
               opacity: dimmed ? 0.3 : 1,
               border: `1px solid ${token.surface.panel}`,
@@ -1025,7 +1025,7 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
           />
         );
       }}
-      renderOutputPort={(port, index, total, color) => (
+      renderOutputPort={(port, index, total, color, top) => (
         <Handle
           key={`out-${port.port}`}
           id={port.port}
@@ -1036,7 +1036,7 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
           data-port-name={port.port}
           data-port-type={port.type}
           style={{
-            top: handleOffset(index, total),
+            top,
             background: color,
             border: `1px solid ${token.surface.panel}`,
             width: '0.625rem',
@@ -1049,46 +1049,185 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
 });
 
 /**
- * A block's input and output port types, as chips (Requirement 4.14).
+ * A block's input and output ports, as chips (Requirement 4.14).
  *
- * The direction and the type are both spelled out in text, and the port's own name is in the
- * `title`, so nothing here depends on colour.
+ * The direction, the port's name and its type are all spelled out in text, so nothing here
+ * depends on colour.
  */
 const PortChips = ({ ports, direction }) => {
   if (!Array.isArray(ports) || ports.length === 0) return null;
   const label = direction === 'in' ? 'in' : 'out';
+  /*
+    Phase 3 (B2): each chip names its port — `close · PRICE_SERIES` — where it used to say only
+    `out PRICE_SERIES`, so a block with five outputs read as five copies of the same chip. The
+    name is the registry's own `port` field. The direction moved from every chip to one label in
+    front of the list, so it is still in the text, once.
+  */
   return (
-    <ul
-      aria-label={direction === 'in' ? 'Input port types' : 'Output port types'}
-      style={{ display: 'flex', flexWrap: 'wrap', gap: 4, listStyle: 'none', margin: '4px 0 0', padding: 0 }}
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, margin: '4px 0 0' }}>
+      <span className="text-micro" style={{ color: token.content.secondary, flex: 'none', minWidth: '1.75em' }}>
+        {label}
+      </span>
+      <ul
+        aria-label={direction === 'in' ? 'Input ports' : 'Output ports'}
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 4, listStyle: 'none', margin: 0, padding: 0, minWidth: 0 }}
+      >
+        {ports.map((port) => (
+          <li
+            key={`${label}-${port.port}`}
+            className="text-micro"
+            data-testid="port-chip"
+            data-port-direction={label}
+            data-port-name={port.port}
+            data-port-type={port.type}
+            title={`${direction === 'in' ? 'Input' : 'Output'} port "${port.port}": ${port.type}${port.required ? ', required' : ''}${port.variadic ? ', accepts several connections' : ''}`}
+            style={{
+              border: `1px solid ${token.line.default}`,
+              borderRadius: '0.25rem',
+              padding: '1px 4px',
+              color: token.content.secondary,
+              // Requirement 3.1 — monospace KEPT: the port name and the type are the registry's
+              // own literals, and the author compares the type against the other end of the
+              // connection. `token.font.mono` is what `StageLaneStrip` and `ds/Chart` resolve to.
+              fontFamily: token.font.mono,
+              background: token.surface.raised,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {port.port} · {port.type}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+/**
+ * One palette entry, as a compact row (Phase 3, B1).
+ *
+ * The old entry printed the full description and every port chip, so at 1440x900 the palette
+ * showed about two blocks. The row keeps what a scan needs — name, `block_id`, how many ports
+ * each side — and the description and the named ports are one click away behind a disclosure.
+ * They stay in the DOM (`hidden`), so nothing the entry said was deleted, only folded.
+ *
+ * The row's main area is the keyboard path to a block (Q3): a button that adds it at the centre
+ * of the canvas. Drag still works from anywhere on the row. In review mode the button is
+ * `aria-disabled` and refuses, as a drop does. It also refuses while the deployed version is
+ * locked; a drop does NOT check that lock today (the drag source and `handleDrop` read review
+ * mode only), which is recorded as an open question rather than changed here.
+ */
+const PaletteBlockRow = ({ block, reviewMode, addLocked, expanded, onToggle, onAdd }) => {
+  const name = block.display_name || block.block_id;
+  const inputCount = Array.isArray(block.inputs) ? block.inputs.length : 0;
+  const outputCount = Array.isArray(block.outputs) ? block.outputs.length : 0;
+  const summary = [
+    inputCount > 0 ? `in ${inputCount}` : null,
+    outputCount > 0 ? `out ${outputCount}` : null,
+  ].filter(Boolean).join(' · ');
+  const detailsId = `palette-block-details-${block.block_id}`;
+  const add = () => {
+    if (!addLocked) onAdd();
+  };
+  return (
+    /*
+      Task 24.7: the drag SOURCE is off in review mode too, not merely inside a collapsed track.
+      `display: none` on the palette track already makes these unreachable by pointer, and that
+      is exactly the kind of "hidden, not off" guarantee that stops holding the moment a layout
+      changes — so the attribute goes false and `dragstart` is cancelled.
+    */
+    <div
+      draggable={!reviewMode}
+      data-testid="palette-block"
+      data-block-id={block.block_id}
+      data-category={block.category}
+      onDragStart={(e) => {
+        if (reviewMode) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer.setData(DRAG_BLOCK_ID_MIME, block.block_id);
+        e.dataTransfer.effectAllowed = 'move';
+      }}
+      style={{
+        background: token.surface.inset,
+        border: `1px solid ${token.line.default}`,
+        borderRadius: '0.375rem',
+        cursor: reviewMode ? 'not-allowed' : 'grab',
+      }}
     >
-      {ports.map((port) => (
-        <li
-          key={`${label}-${port.port}`}
-          className="text-micro"
-          data-testid="port-chip"
-          data-port-direction={label}
-          data-port-name={port.port}
-          data-port-type={port.type}
-          title={`${direction === 'in' ? 'Input' : 'Output'} port "${port.port}": ${port.type}${port.required ? ', required' : ''}${port.variadic ? ', accepts several connections' : ''}`}
+      <div style={{ display: 'flex', alignItems: 'stretch', minWidth: 0 }}>
+        <div
+          role="button"
+          tabIndex={0}
+          data-testid="palette-block-add"
+          aria-disabled={addLocked ? 'true' : undefined}
+          aria-label={`${name} (${block.block_id}), add to canvas`}
+          title={addLocked ? 'Blocks cannot be added while the canvas is read-only.' : 'Press Enter to add to the canvas, or drag'}
+          onClick={add}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              add();
+            }
+          }}
+          style={{ flex: 1, minWidth: 0, padding: '4px 4px 4px 10px', borderRadius: '0.375rem' }}
+        >
+          <div
+            className="text-small"
+            style={{ fontWeight: 600, color: token.content.primary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {name}
+          </div>
+          {/* Requirement 3.1 — monospace KEPT on the `block_id`: it is the identifier the drag
+              payload carries and the one string that must match the registry exactly. The port
+              summary beside it is prose and takes the row's family. */}
+          <div
+            className="text-micro"
+            style={{ display: 'flex', gap: 6, color: token.content.secondary, minWidth: 0 }}
+          >
+            <span style={{ fontFamily: token.font.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              {block.block_id}
+            </span>
+            {summary ? <span data-testid="palette-block-ports" style={{ flex: 'none' }}>{summary}</span> : null}
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="palette-block-toggle"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          aria-label={`Details for ${name}`}
+          onClick={onToggle}
           style={{
-            border: `1px solid ${token.line.default}`,
-            borderRadius: '0.25rem',
-            padding: '1px 4px',
+            flex: 'none',
+            width: 28,
+            minHeight: 28,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'transparent',
+            border: 'none',
+            borderRadius: '0.375rem',
             color: token.content.secondary,
-            // Requirement 3.1 — monospace KEPT, and spelled as the token rather than as the bare
-            // generic family: a chip reads `in SERIES` or `out FRAME`, where the type name is the
-            // registry's own literal and the author compares it against the type on the other end
-            // of the connection. `token.font.mono` is what `StageLaneStrip` above and `ds/Chart`
-            // already resolve to, so the kept cases on this page are one decision, not two.
-            fontFamily: token.font.mono,
-            background: token.surface.raised,
+            cursor: 'pointer',
           }}
         >
-          {label} {port.type}
-        </li>
-      ))}
-    </ul>
+          {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        </button>
+      </div>
+      <div
+        id={detailsId}
+        hidden={!expanded}
+        data-testid="palette-block-details"
+        style={{ padding: '0 10px 8px' }}
+      >
+        {block.description ? (
+          <div className="text-micro" style={{ color: token.content.secondary }}>{block.description}</div>
+        ) : null}
+        <PortChips ports={block.inputs} direction="in" />
+        <PortChips ports={block.outputs} direction="out" />
+      </div>
+    </div>
   );
 };
 
@@ -1786,7 +1925,7 @@ function StrategyBuilderCanvas({
     [onBacktestProp, navigate],
   );
 
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const { zoomIn, zoomOut, fitView, screenToFlowPosition } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
 
   /* ── Task 24.7: the tablet review mode (§11.6, Requirements 17.4, 15.3) ─────────────────
@@ -2446,12 +2585,39 @@ function StrategyBuilderCanvas({
   }, [nodes]);
 
   /**
-   * Create a node from the dropped block id.
+   * Create a node from a block id, at a flow position. The one insertion path: a drop and the
+   * palette's keyboard "add" both end here, so they create the same node, and review mode refuses
+   * both here. (The keyboard row also refuses while the deployed version is locked; see
+   * `PaletteBlockRow`.)
    *
    * The descriptor comes from the registry — the only place block shape is read from — and a
    * block id the registry does not publish creates nothing at all. Inventing a node for it
    * would produce a strategy the engine cannot run.
+   *
+   * @returns {object|null} The node created, or `null` when nothing was added.
    */
+  const insertBlock = useCallback((blockId, position) => {
+    if (reviewMode) return null;
+    const descriptor = getDescriptor(blockId);
+    if (!descriptor) {
+      setCanvasNotice(
+        `The block registry publishes no descriptor for '${blockId}', so no block was added. ` +
+          'Reload the palette and try again.',
+      );
+      return null;
+    }
+
+    const newNode = createNodeFromDescriptor(descriptor, { id: mintNodeId(), position });
+
+    setCanvasNotice(null);
+    const next = [...nodes, newNode];
+    setNodes(next);
+    pushState({ nodes: next, edges });
+    setSelectedNodeId(newNode.id);
+    return newNode;
+  }, [nodes, edges, mintNodeId, pushState, reviewMode]);
+
+  /** Create a node from the dropped block id, where it was dropped. */
   const handleDrop = useCallback((event) => {
     event.preventDefault();
     if (reviewMode) return;
@@ -2459,29 +2625,44 @@ function StrategyBuilderCanvas({
     const blockId = event.dataTransfer.getData(DRAG_BLOCK_ID_MIME);
     if (!blockId || !bounds) return;
 
-    const descriptor = getDescriptor(blockId);
-    if (!descriptor) {
-      setCanvasNotice(
-        `The block registry publishes no descriptor for '${blockId}', so no block was added. ` +
-          'Reload the palette and try again.',
-      );
-      return;
-    }
-
-    const newNode = createNodeFromDescriptor(descriptor, {
-      id: mintNodeId(),
-      position: {
-        x: event.clientX - bounds.left - 85,
-        y: event.clientY - bounds.top - 25,
-      },
+    insertBlock(blockId, {
+      x: event.clientX - bounds.left - 85,
+      y: event.clientY - bounds.top - 25,
     });
+  }, [insertBlock, reviewMode]);
 
-    setCanvasNotice(null);
-    const next = [...nodes, newNode];
-    setNodes(next);
-    pushState({ nodes: next, edges });
-    setSelectedNodeId(newNode.id);
-  }, [nodes, edges, mintNodeId, pushState, reviewMode]);
+  /*
+    Phase 3 (B3, Q3 approved): the keyboard path to a block. Drag was the only way to add one,
+    which left keyboard and switch users without a builder. Enter or Space on a palette row adds
+    the block at the centre of what the canvas is showing — converted through the viewport, so it
+    lands in view at any pan or zoom — and a second add of the same spot steps down and right
+    instead of stacking exactly on the first. Review mode refuses here as it does on a drop.
+  */
+  const [paletteAddStatus, setPaletteAddStatus] = useState('');
+  const [expandedPaletteBlocks, setExpandedPaletteBlocks] = useState({});
+  const handleAddBlock = useCallback((blockId) => {
+    if (reviewMode) return;
+    const bounds = reactFlowWrapper.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const centre = screenToFlowPosition({
+      x: bounds.left + bounds.width / 2,
+      y: bounds.top + bounds.height / 2,
+    });
+    let position = { x: centre.x - 85, y: centre.y - 25 };
+    const occupied = (point) => nodes.some((node) =>
+      Math.abs((node.position?.x ?? NaN) - point.x) < 4 && Math.abs((node.position?.y ?? NaN) - point.y) < 4);
+    for (let step = 0; step < 50 && occupied(position); step += 1) {
+      position = { x: position.x + 24, y: position.y + 24 };
+    }
+    const created = insertBlock(blockId, position);
+    // Cleared first so a second add of the same block is announced again: a live region whose
+    // text does not change is not re-read.
+    setPaletteAddStatus('');
+    if (created) {
+      const message = `Added ${created.data?.label || blockId} to the canvas.`;
+      window.requestAnimationFrame(() => setPaletteAddStatus(message));
+    }
+  }, [insertBlock, nodes, reviewMode, screenToFlowPosition]);
 
   /**
    * CI-01: paste a copy of a saved custom indicator's blocks to the right of the canvas.
@@ -2816,12 +2997,25 @@ function StrategyBuilderCanvas({
       }
       switch (e.key) {
         case 'Delete':
-        case 'Backspace':
+        case 'Backspace': {
+          /*
+            A key typed INTO a field edits the field. Without this, Backspace in the palette
+            search or in an inspector parameter deleted the selected node — and the keyboard
+            "add block" path (Phase 3a) selects the node it adds, then the author tabs back to
+            the search to look for the next one.
+          */
+          const target = e.target;
+          const editing = target instanceof Element && (
+            target.isContentEditable ||
+            target.closest('input, textarea, select, [contenteditable="true"]') !== null
+          );
+          if (editing) break;
           if (selectedNodeId && !reviewMode) {
             e.preventDefault();
             handleDeleteNode();
           }
           break;
+        }
         case 'Escape':
           setSelectedNodeId(null);
           break;
@@ -3664,11 +3858,11 @@ function StrategyBuilderCanvas({
         {/* Requirement 3.1 — monospace DROPPED: this is the eyebrow naming the section, not the
             identifier. The identifier is the `Tag2` on the next line, which is where the family
             belongs. Requirement 3.3 — `uppercase` STAYS: one word. */}
-        <div className="text-micro" style={{ color: token.content.muted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: '8px' }}>
+        <div className="text-micro" style={{ color: token.content.secondary, letterSpacing: 1, textTransform: 'uppercase', marginBottom: '8px' }}>
           Block
         </div>
         <Tag2>{selectedNode.data.block_id}</Tag2>
-        <div className="text-micro" style={{ color: token.content.muted, marginTop: '4px' }}>
+        <div className="text-micro" style={{ color: token.content.secondary, marginTop: '4px' }}>
           {selectedNode.data.category}
         </div>
         <PortChips ports={selectedNode.data.inputs} direction="in" />
@@ -4414,7 +4608,7 @@ function StrategyBuilderCanvas({
               <label
                 htmlFor="palette-search"
                 className="text-micro"
-                style={{ color: token.content.muted, letterSpacing: 1, textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}
+                style={{ color: token.content.secondary, letterSpacing: 1, textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}
               >
                 Search blocks
               </label>
@@ -4452,7 +4646,7 @@ function StrategyBuilderCanvas({
                 id="palette-search-result-count"
                 role="status"
                 className="text-micro"
-                style={{ color: token.content.muted, margin: '6px 0 0' }}
+                style={{ color: token.content.secondary, margin: '6px 0 0' }}
               >
                 {registry.isReady
                   ? `${totalMatches} block${totalMatches === 1 ? '' : 's'}`
@@ -4460,6 +4654,7 @@ function StrategyBuilderCanvas({
                     ? 'Loading the block registry…'
                     : '0 blocks'}
               </p>
+              <p role="status" className="sr-only" data-testid="palette-add-status">{paletteAddStatus}</p>
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
@@ -4522,7 +4717,7 @@ function StrategyBuilderCanvas({
                       </button>
 
                       {!isCollapsed && (
-                        <div id={sectionId} style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
+                        <div id={sectionId} style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '4px' }}>
                           {section.matches.map((block) => (
                             /*
                               Task 24.7: the drag SOURCE is off in review mode too, not merely
@@ -4531,44 +4726,18 @@ function StrategyBuilderCanvas({
                               "hidden, not off" guarantee that stops holding the moment a layout
                               changes — so the attribute goes false and `dragstart` is cancelled.
                             */
-                            <div
+                            <PaletteBlockRow
                               key={block.block_id}
-                              draggable={!reviewMode}
-                              data-testid="palette-block"
-                              data-block-id={block.block_id}
-                              data-category={block.category}
-                              onDragStart={(e) => {
-                                if (reviewMode) {
-                                  e.preventDefault();
-                                  return;
-                                }
-                                e.dataTransfer.setData(DRAG_BLOCK_ID_MIME, block.block_id);
-                                e.dataTransfer.effectAllowed = 'move';
-                              }}
-                              style={{
-                                background: token.surface.inset,
-                                border: `1px solid ${token.line.default}`,
-                                borderRadius: '0.375rem',
-                                padding: '8px 10px',
-                                cursor: reviewMode ? 'not-allowed' : 'grab',
-                              }}
-                            >
-                              <div className="text-small" style={{ fontWeight: 600, color: token.content.primary }}>
-                                {block.display_name || block.block_id}
-                              </div>
-                              {/* Requirement 3.1 — monospace KEPT: `block_id` is the identifier
-                                  the drag payload carries and the one string that must match the
-                                  registry exactly. The display name above it and the description
-                                  below it are prose and carry no family. */}
-                              <div className="text-micro" style={{ color: token.content.muted, fontFamily: token.font.mono }}>
-                                {block.block_id}
-                              </div>
-                              {block.description ? (
-                                <div className="text-micro" style={{ color: token.content.muted }}>{block.description}</div>
-                              ) : null}
-                              <PortChips ports={block.inputs} direction="in" />
-                              <PortChips ports={block.outputs} direction="out" />
-                            </div>
+                              block={block}
+                              reviewMode={reviewMode}
+                              addLocked={reviewMode || deployedLock.locked}
+                              expanded={Boolean(expandedPaletteBlocks[block.block_id])}
+                              onToggle={() => setExpandedPaletteBlocks((current) => ({
+                                ...current,
+                                [block.block_id]: !current[block.block_id],
+                              }))}
+                              onAdd={() => handleAddBlock(block.block_id)}
+                            />
                           ))}
                         </div>
                       )}

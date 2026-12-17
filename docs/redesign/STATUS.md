@@ -28,6 +28,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Phase 2, step 2: the self-wiring graph merged (PR #577, 2026-12-17).
 - [ ] Phase 2, step 3: the builder showcase (`#build`) at the top of the Logic chapter (PR open).
 - [ ] Phase 3: the builder and app shell.
+- [ ] Phase 3, step 2 (3a, PR open): compact palette rows with details behind a disclosure (9 rows visible at 1440x900, was 2), named port chips (`close · PRICE_SERIES`), named handle rows on canvas nodes with 2+ ports on a side, and Enter/Space on a row adds the block at the canvas centre. Screenshots are in `phase3/3a/`. Deferred: `NodePreview.jsx` muted text (one axe node, dark theme), to 3c.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
