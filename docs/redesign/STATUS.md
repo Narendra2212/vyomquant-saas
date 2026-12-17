@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Identity step** (before Phase 1). Phase 0 was approved on 2026-12-17; its PR is #569. The extra skills are installed. The grill-me interview is in progress.
+**Phase 1 (landing): plan written, waiting for owner approval** (`phase1-plan.md`, `inventory/landing.md`). The identity step is complete: direction B written in C's voice (`IDENTITY.md`, D1–D11). Phase 0 (#569) and the identity step are both approved.
 
 ## Done
 
@@ -13,18 +13,21 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Comparison with 5 of 6 competitors from their public pages (Cryptohopper refused automated fetch).
 - [x] `AUDIT.md`: comparison table, where we are stronger and weaker, ranked fixes F1–F14.
 - [x] Phase 0 approved by the owner (2026-12-17).
+- [x] Identity step: grill-me interview (2 rounds) and 3 directions; the owner chose B with C's voice (2026-12-17).
 - [x] Extra skills reviewed and installed, project-only, under `.claude/skills/` (see "Installed skills").
 
 ## Pending
 
 - [ ] Seeded test account for `/app/*`: `TEST_BASE_URL` plus an `A11Y_STORAGE_STATE` file. Until it exists, every `/app/*` page is **unverified**.
-- [ ] Identity step: a grill-me interview, 3 directions, then `IDENTITY.md`.
-- [ ] Phase 1, the landing page. Write `inventory/landing.md` before any edit. Then an ADR for the landing motion and gradient exception, with the steering file updated.
+- [x] `inventory/landing.md` and `phase1-plan.md` written (2026-12-17).
+- [ ] Phase 1, the landing page: blocked on plan questions Q1–Q4 in `phase1-plan.md`. Then an ADR for the landing motion and gradient exception, with the steering file updated.
 - [ ] Phase 2: the builder showcase (`#build`).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
+
+- 2026-12-17: F8 was answered by identity decision D2. First-time visitors to `/` get the dark theme; a saved choice wins; `/app` is unchanged.
 
 - 2026-12-17: Phase 0 measures production (`app.vyomquant.in`) for screenshots and real-network LCP. Later PRs compare against a local `vite preview` of `main` measured the same way.
 - 2026-12-17: Playwright in this container runs through a throwaway override config that points at `/opt/pw-browsers/chromium`. The repo pins 1.59.1, which needs Chromium build 1217, but the container has 1243. The override is not committed. Recreate it when resuming (see the next section).
@@ -52,9 +55,8 @@ All are MIT-licensed. Each upstream licence is copied as `LICENSE.upstream` next
 ## Open questions for the owner
 
 1. **F5 `/wizard` signed out** shows the error page. The fix may touch the route guard, which is out of UI scope. Is it in scope, and if so, which behaviour do you want (redirect to `/signin`)?
-2. **F8 first-visit theme.** Should `/` default to dark for first-time visitors even when the OS is light? A saved choice would still win.
-3. The steering file's baseline numbers (4,333 tests) are out of date: the real count is 4,746 tests, 14 skipped. Update them in the Phase 1 PR?
-4. Should competitor research retry Cryptohopper manually, or leave it out?
+2. The steering file's baseline numbers (4,333 tests) are out of date: the real count is 4,746 tests, 14 skipped. Update them in the Phase 1 PR?
+3. Should competitor research retry Cryptohopper manually, or leave it out?
 
 ## How to re-run the baseline
 
