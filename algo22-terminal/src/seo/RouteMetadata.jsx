@@ -33,9 +33,11 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import {
+  OG_LOCALE,
   canonicalUrlFor,
   isPrivatePath,
   pageMetaFor,
+  shareImageFor,
 } from './canonical.js';
 
 /** index.html's build-time values, captured once so they can be restored. */
@@ -129,6 +131,35 @@ export function applyRouteMetadata(pathname) {
   setMeta('property', 'og:description', description);
   setMeta('property', 'twitter:title', title);
   setMeta('property', 'twitter:description', description);
+
+  /*
+   * THE SHARE IMAGE, AND WHY IT IS SET HERE RATHER THAN LEFT TO index.html.
+   *
+   * `index.html` already carries a correct absolute `og:image`, so this is not fixing a
+   * broken card today -- all nine public pages share one accurate brand image. What it
+   * fixes is that the image was the ONE part of the card no route could influence, while
+   * `og:title`, `og:description` and `og:url` were all per-route. The blog's frontmatter
+   * schema already declares `image` and `imageAlt` per article, so the first published
+   * article would have had a title and description of its own beside a brand image it
+   * could not replace.
+   *
+   * Set unconditionally, including on unknown and private paths -- see `shareImageFor`
+   * for why that differs from the canonical's deliberate `null`.
+   */
+  const share = shareImageFor(pathname);
+  setMeta('property', 'og:image', share.url);
+  setMeta('property', 'og:image:alt', share.alt);
+  setMeta('property', 'twitter:image', share.url);
+  setMeta('property', 'twitter:image:alt', share.alt);
+
+  /*
+   * `og:locale` was absent entirely, and an absent locale is not a neutral one: Open Graph
+   * consumers fall back to `en_US`. This product is operated by an Indian company, prices
+   * in rupees and states Indian legal terms, so the inherited default was wrong rather
+   * than merely missing. Written once per navigation alongside everything else so the tag
+   * cannot drift out of the set that is maintained.
+   */
+  setMeta('property', 'og:locale', OG_LOCALE);
 
   /*
    * `noindex` on the private areas, and ONLY on an affirmative match.

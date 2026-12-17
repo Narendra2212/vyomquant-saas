@@ -43,6 +43,9 @@ import RouteMetadata, {
 } from '../../src/seo/RouteMetadata.jsx';
 import {
   CANONICAL_ORIGIN,
+  DEFAULT_SHARE_IMAGE,
+  DEFAULT_SHARE_IMAGE_ALT,
+  OG_LOCALE,
   PRIVATE_PATH_PREFIXES,
   PUBLIC_PAGES,
   SITEMAP_PAGES,
@@ -52,6 +55,7 @@ import {
   isPrivatePath,
   normalisePath,
   pageMetaFor,
+  shareImageFor,
 } from '../../src/seo/canonical.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -553,5 +557,106 @@ describe('RouteMetadata mounted in a router', () => {
     const { container } = render(<Harness initialEntries={['/']} />);
     // The component itself must contribute no DOM; only the route's own element shows.
     expect(container.querySelector('h1').textContent).toBe('home');
+  });
+});
+
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * SEO-01. The share card, and the locale that was never declared.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('the share image', () => {
+  it('is absolute, because a relative og:image is not reliably resolved', () => {
+    // Several Open Graph consumers do not resolve a relative og:image against the
+    // document, and the failure is a blank card rather than an error anyone sees.
+    for (const page of PUBLIC_PAGES) {
+      const { url } = shareImageFor(page.path);
+      expect(url.startsWith(`${CANONICAL_ORIGIN}/`)).toBe(true);
+    }
+  });
+
+  it('points at an asset that actually exists in public/', () => {
+    // The reason no per-route images were invented: there is exactly one social preview
+    // asset, so nine bespoke `image:` entries would have produced nine broken cards.
+    const file = path.join(PUBLIC_DIR, DEFAULT_SHARE_IMAGE.replace(/^\//, ''));
+    expect(fs.existsSync(file), `${DEFAULT_SHARE_IMAGE} is declared but missing`).toBe(true);
+    expect(fs.statSync(file).size).toBeGreaterThan(10_000);
+  });
+
+  it('is returned for an unknown path and a private route too, unlike the canonical', () => {
+    // Deliberately different from canonicalUrlFor's null. A canonical asserts which URL is
+    // authoritative; a share image is only what renders when the link is pasted somewhere.
+    // Blanking it would empty the card on exactly the pages people share while reporting a
+    // problem.
+    for (const p of ['/definitely-not-a-route', '/app/dashboard', '/admin']) {
+      const { url, alt } = shareImageFor(p);
+      expect(url).toBe(`${CANONICAL_ORIGIN}${DEFAULT_SHARE_IMAGE}`);
+      expect(alt).toBe(DEFAULT_SHARE_IMAGE_ALT);
+      expect(canonicalUrlFor(p)).toBeNull();
+    }
+  });
+
+  it('carries alt text, so the card is described rather than silent', () => {
+    const { alt } = shareImageFor('/');
+    expect(alt.trim().length).toBeGreaterThan(10);
+  });
+
+  it('lets a page override the image, but only with its alt text', () => {
+    // The override path the blog needs: its frontmatter schema already declares `image`
+    // and `imageAlt`, and requires them as a pair for the same reason.
+    const overridden = PUBLIC_PAGES.filter((p) => p.image);
+    for (const page of overridden) {
+      expect(page.imageAlt, `${page.path} sets image without imageAlt`).toBeTruthy();
+      const file = path.join(PUBLIC_DIR, page.image.replace(/^\//, ''));
+      expect(fs.existsSync(file), `${page.path} points at missing ${page.image}`).toBe(true);
+    }
+  });
+});
+
+describe('og:locale', () => {
+  it('is a language_TERRITORY pair, not a bare language', () => {
+    // `<html lang="en">` declares the language. og:locale declares language AND territory,
+    // and with it absent the consumer default is en_US -- wrong for a rupee-priced product
+    // operated by an Indian company, rather than merely missing.
+    expect(OG_LOCALE).toMatch(/^[a-z]{2}_[A-Z]{2}$/);
+  });
+
+  it('is declared in index.html too, for a crawler that runs no JavaScript', () => {
+    expect(INDEX_HTML).toMatch(
+      new RegExp(`<meta property="og:locale" content="${OG_LOCALE}"`),
+    );
+  });
+
+  it('does not change the document language declaration', () => {
+    // Guards against someone "fixing" the pair by making them agree: these are different
+    // claims and lang must stay territory-free.
+    expect(INDEX_HTML).toMatch(/<html lang="en"/);
+  });
+});
+
+describe('applyRouteMetadata writes the card per route', () => {
+  it('sets og:image, twitter:image and their alts', () => {
+    applyRouteMetadata('/download');
+    const expected = `${CANONICAL_ORIGIN}${DEFAULT_SHARE_IMAGE}`;
+    expect(head('meta[property="og:image"]').getAttribute('content')).toBe(expected);
+    expect(head('meta[property="twitter:image"]').getAttribute('content')).toBe(expected);
+    expect(head('meta[property="og:image:alt"]').getAttribute('content'))
+      .toBe(DEFAULT_SHARE_IMAGE_ALT);
+    expect(head('meta[property="twitter:image:alt"]').getAttribute('content'))
+      .toBe(DEFAULT_SHARE_IMAGE_ALT);
+  });
+
+  it('sets og:locale', () => {
+    applyRouteMetadata('/');
+    expect(head('meta[property="og:locale"]').getAttribute('content')).toBe(OG_LOCALE);
+  });
+
+  it('keeps the image on a 404 while removing the canonical', () => {
+    applyRouteMetadata('/definitely-not-a-route');
+    expect(head('link[rel="canonical"]')).toBeNull();
+    expect(head('meta[property="og:url"]')).toBeNull();
+    // The card still renders; it just makes no claim about which URL is authoritative.
+    expect(head('meta[property="og:image"]').getAttribute('content'))
+      .toBe(`${CANONICAL_ORIGIN}${DEFAULT_SHARE_IMAGE}`);
   });
 });
