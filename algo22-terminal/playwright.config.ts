@@ -148,5 +148,30 @@ export default defineConfig({
     url: 'http://localhost:1420',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
+    env: {
+      /*
+       * SAME-ORIGIN API FOR TESTS, so fixtures can be served by `page.route`.
+       *
+       * `src/config.js` falls through to a localhost API port under `npm run dev`, because
+       * dev is not https and so has no served origin to take — and that file's own comment
+       * notes there is no vite proxy to bridge it. The page's CSP then refuses the call,
+       * naming `connect-src 'self'` and the product domain.
+       *
+       * CSP is enforced in the renderer BEFORE the request is issued, while `page.route`
+       * intercepts at the network stack. A blocked request can therefore never be mocked,
+       * which is why `dashboardPopulated.spec.ts` rendered the disconnected state while
+       * reporting its fixture as served.
+       *
+       * `VITE_API_URL` is the override `config.js` already honours, and `/` makes every
+       * call same-origin and relative — which `'self'` covers. NOTHING ABOUT THE CSP IS
+       * RELAXED. The policy is a real security control and the origin-first design behind
+       * it is correct; this only stops dev from addressing a port that policy was never
+       * going to admit.
+       *
+       * Specs that want the DISCONNECTED state still get it: with nothing listening, a
+       * same-origin `/api/*` call fails exactly as before unless a test mocks it.
+       */
+      VITE_API_URL: '/',
+    },
   },
 });
