@@ -59,7 +59,12 @@ const MATRIX: Array<{ scenario: DashboardScenario; widths: readonly number[] }> 
   { scenario: 'paperTrading', widths: [390, 1280] },
 ];
 
-test.describe.configure({ mode: 'serial', timeout: 900_000 });
+// PARALLEL, NOT SERIAL. Under serial the first failure ABANDONS the rest: the run that
+// found the 768px extreme-value defect reported "1 failed, 7 did not run", so eight cells
+// had no result at all and the matrix hid as much as it showed. Each test builds its own
+// fixture object, installs its own route handler and gets its own page, so there is no
+// shared mutable state to serialise for.
+test.describe.configure({ mode: 'parallel', timeout: 900_000 });
 
 for (const { scenario, widths } of MATRIX) {
   for (const width of widths) {

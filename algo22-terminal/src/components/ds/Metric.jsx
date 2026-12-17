@@ -132,6 +132,10 @@ export function tierClasses(tier) {
        * `sm:` (640px) rather than `md:` deliberately: the whole phone range gets the
        * smaller figure, and every width that was already comfortable keeps the size it
        * had, so tablet, laptop and desktop render exactly as before.
+       *
+       * This handles the VIEWPORT axis only. The MAGNITUDE axis — a figure that is long
+       * whatever the viewport — is {@link figureClassesFor}, because a breakpoint cannot
+       * know how many digits arrived.
        */
       return 'text-title font-semibold sm:text-figure';
     case 3:
@@ -140,6 +144,66 @@ export function tierClasses(tier) {
     default:
       return 'text-title font-semibold';
   }
+}
+
+/**
+ * The type scale for a FIGURE, chosen from how long the rendered figure actually is.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * WHY A BREAKPOINT CANNOT DO THIS
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * {@link tierClasses} answers the VIEWPORT question: a tier-1 figure is a step smaller on a
+ * phone than it is from `sm` up. That is all a media query can know. It cannot know how many
+ * digits the server sent, and the overflow this fixes is a function of BOTH.
+ *
+ * Measured, with the Dashboard's tier-1 grid already single-column below `sm`:
+ *
+ *   "128,450.75"         10 chars, `--text-figure`  → 202px.  Fits a 306px tablet cell.
+ *   "98,765,432,109.87"  17 chars, `--text-figure`  → 320px.  OVERFLOWS a 306px cell by 14px.
+ *
+ * Both are tier 1, both at the same viewport, and one of them does not fit. No `sm:`/`md:`
+ * rule can separate them, because the difference is the value.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * WHAT THIS DELIBERATELY DOES NOT DO
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * It does not truncate, ellipsise, abbreviate to "98.7B", drop decimal places, or clip with
+ * `overflow: hidden`. This is the tier an account's money is reported in: every one of those
+ * renders a DIFFERENT NUMBER from the one the server sent, and none of them tells the reader
+ * a digit is missing. A smaller figure is still the exact figure.
+ *
+ * It also does not shrink ORDINARY figures. A value inside the budget keeps the full
+ * `--text-figure` step at every width it already had it, so the page's visual hierarchy is
+ * unchanged for the values a trader sees every day — only an unusually long one gives up
+ * glyph size, and only as much as it needs to.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * THE THRESHOLDS ARE DERIVED, NOT PICKED
+ * ─────────────────────────────────────────────────────────────────────────────────────
+ * The figures are `font-mono tabular-nums`, so every glyph is the same width and a character
+ * count IS a width. At `--text-figure` the advance measures ~18.8px (320px / 17 chars), so a
+ * 306px cell holds ~16 characters; 14 is that bound with headroom for the comma a longer
+ * number adds. The second threshold follows the same arithmetic one step down.
+ *
+ * Each band also keeps its own `sm:` step, so the viewport axis survives inside the
+ * magnitude axis rather than being replaced by it.
+ *
+ * @param {1|2|3} tier The declared tier.
+ * @param {boolean} numeric Whether the resolved format is a numeric one.
+ * @param {string|null|undefined} text The RENDERED figure, after `formatFigure`.
+ * @returns {string}
+ */
+export function figureClassesFor(tier, numeric, text) {
+  // Only tier 1 carries a figure big enough to overflow its cell; 2 and 3 are already
+  // within budget at every width, so they are returned untouched.
+  if (tier !== 1 || !numeric || typeof text !== 'string') return tierClasses(tier);
+
+  const length = text.length;
+  // ~16 characters is the 306px budget at `--text-figure`; 20 is the same bound one step
+  // down. Beyond that the figure takes the body step and still reads as an exact number.
+  if (length > 20) return 'text-micro font-semibold sm:text-body';
+  if (length > 14) return 'text-body font-semibold sm:text-title';
+  return tierClasses(1);
 }
 
 /** Label scale per tier. A tier-1 figure earns a slightly larger label than a row of tier-3s. */
@@ -432,7 +496,9 @@ export function Metric({
   // over three lines on Live Trading's attribution row ("Momentum / Breakout · / v4").
   // It stays semibold and keeps its `data-metric-tier`, so the row still reads as the
   // page's first tier — only the glyph size of words changes, never that of a figure.
-  const valueClasses = !numeric && resolvedTier === 1 ? tierClasses(2) : tierClasses(resolvedTier);
+  const valueClasses = !numeric && resolvedTier === 1
+    ? tierClasses(2)
+    : figureClassesFor(resolvedTier, numeric, formatted);
   const figureClasses = [
     valueClasses,
     numeric ? 'font-mono tabular-nums' : '',
