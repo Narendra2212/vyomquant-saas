@@ -193,13 +193,10 @@ const COMPARISON = [
   // costs. The model is scripts/unit_economics.py; these must equal subscription_engine.py.
   { label: 'Active strategies', values: [1, 3, 10, 25, 'Custom'] },
   { label: 'Paper strategies', values: [1, 1, 2, 5, 'Custom'] },
-  // LIVE-DISC-01: the count is enforced, but the WORD "live" promises something the platform
-  // does not currently do. `VYOMQUANT_LIVE_SANDBOX_ONLY=true` in production makes
-  // `core/live_execution_gate.assert_sandbox_only_policy` refuse every venue write that is not
-  // proven to address an exchange testnet, so a Trader subscriber who buys "3 live strategies"
-  // and connects real keys has every order refused. The qualifier is on the row because this
-  // table is the last thing read before a purchase.
-  { label: 'Live strategies', values: [0, 1, 3, 10, 'Custom'], note: 'sandbox venues today' },
+  // LIVE-DISC-01: production runs `VYOMQUANT_LIVE_SANDBOX_ONLY=false`, so a live strategy
+  // places real orders with real funds. The qualifier is on the row because this table is the
+  // last thing read before a purchase.
+  { label: 'Live strategies', values: [0, 1, 3, 10, 'Custom'], note: 'real funds' },
   { label: 'Exchange connections', values: [1, 2, 5, 8, 'Custom'] },
   { label: 'Trading accounts', values: [1, 1, 3, 5, 'Custom'] },
   { label: 'Backtests', values: [10, 100, 300, 1000, 'Custom'], monthly: true },
@@ -985,18 +982,21 @@ export default function Pricing() {
                         className="px-5 py-3 text-body font-medium text-content-secondary"
                       >
                         {row.label}
+                        {/* `content-secondary`, not `content-muted`: muted measured 3.27:1 on the
+                            dark panel at 10px, under 4.5:1. Phase 1a opens `/` dark (IDENTITY.md
+                            D2), which is when the a11y sweep first measured these three. */}
                         {row.monthly ? (
-                          <span className="ml-1.5 text-micro text-content-muted">/ month</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">/ month</span>
                         ) : null}
                         {row.perStrategy ? (
-                          <span className="ml-1.5 text-micro text-content-muted">per strategy</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">per strategy</span>
                         ) : null}
                         {/* A free-text qualifier for a row whose NUMBER is enforced but whose
                             label would otherwise overstate what the figure buys. Kept as a
                             sibling span so the row label remains its own text node and
                             `getNodeText` still matches it exactly, as it does for `/ month`. */}
                         {row.note ? (
-                          <span className="ml-1.5 text-micro text-content-muted">{row.note}</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">{row.note}</span>
                         ) : null}
                       </th>
                       {row.values.map((value, index) => (
@@ -1047,21 +1047,20 @@ export default function Pricing() {
                 they are deployed.
               </p>
               {/* LIVE-DISC-01. The capacity table above is accurate to the row — every figure
-                  matches `core/subscription_engine.PLAN_LIMITS`. What it could not say is that
-                  the live-strategy allowance currently buys sandbox execution: production runs
-                  `VYOMQUANT_LIVE_SANDBOX_ONLY=true`, and `live_execution_gate` refuses any order
-                  that is not proven to address a venue testnet.
+                  matches `core/subscription_engine.PLAN_LIMITS`. What it cannot say is where a
+                  live order goes: production runs `VYOMQUANT_LIVE_SANDBOX_ONLY=false`, so live
+                  orders are real orders with real funds, while no venue has completed production
+                  certification.
 
-                  `FAQ.jsx` already states this honestly ("no venue has completed full production
-                  certification yet"), but it does so inside an accordion near the foot of the
+                  `FAQ.jsx` states this too, but it does so inside an accordion near the foot of the
                   page, whereas the decision to pay is taken here. A disclosure a buyer has to go
                   looking for is not a disclosure. */}
               <p className="mt-3 text-body text-content-secondary">
-                Live execution reaches exchange sandbox endpoints today. No venue has completed
-                production certification yet, so promoting a strategy to live places its orders
-                against the venue&rsquo;s testnet rather than against real funds. Binance, Bybit
-                and OKX have measured sandbox routing, and each exchange&rsquo;s certification
-                level is shown in the Exchange Manager before you connect it.
+                Live execution places real orders, with real funds, on the exchange account you
+                connect. No venue has completed production certification yet, so check each
+                exchange&rsquo;s certification level in the Exchange Manager before you connect
+                it, and run every strategy on paper first. Binance, Bybit and OKX also have
+                measured sandbox routing you can practise against.
               </p>
             </div>
           </div>

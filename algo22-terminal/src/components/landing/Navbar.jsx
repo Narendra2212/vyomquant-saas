@@ -36,13 +36,26 @@ import { ArrowRight, Menu, X } from 'lucide-react'
 import SocialMediaLinks from '../brand/SocialMediaLinks'
 import VyomQuantLogo from '../brand/VyomQuantLogo'
 
+/**
+ * The page's bands, in order (direction B, docs/redesign/phase1-plan.md). Every `href` must
+ * resolve on `/`; `landingSections.test.jsx` › `resolves every in-page scroll target` holds that.
+ *
+ * Seven buttons plus Download do not fit beside the brand and the two account controls below
+ * 1024px, so from 768px to 1023px the burger menu carries them and only the account controls
+ * stay in the bar. That band used to fit five buttons (LAYOUT-OVF-05, below).
+ */
 const SECTIONS = [
-  { label: 'Platform', href: '#platform' },
-  { label: 'How it works', href: '#workflow' },
+  { label: 'Market data', href: '#market-data' },
+  { label: 'Logic', href: '#logic' },
+  { label: 'Checks', href: '#checks' },
+  { label: 'Paper then live', href: '#paper-live' },
   { label: 'Marketplace', href: '#marketplace' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'FAQ', href: '#faq' },
 ]
+
+/** D8: the desktop app is offered from the nav and the footer only, as a route, never a file. */
+const DOWNLOAD = { label: 'Download', to: '/download' }
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false)
@@ -128,17 +141,23 @@ export default function Navbar() {
               NOT shrinking the CTA. `shrink-0` on that group is deliberate -- "Start free"
               wrapping or compressing is a worse outcome than slightly tighter link spacing.
             */}
-            <div className="hidden items-center gap-5 md:flex lg:gap-7">
+            <div className="hidden items-center gap-4 lg:flex xl:gap-6">
               {SECTIONS.map(({ label, href }) => (
                 <button
                   key={label}
                   type="button"
                   onClick={() => goToSection(href)}
-                  className="text-sm font-medium text-content-secondary transition-colors duration-150 hover:text-content-primary"
+                  className="whitespace-nowrap text-sm font-medium text-content-secondary transition-colors duration-150 hover:text-content-primary"
                 >
                   {label}
                 </button>
               ))}
+              <Link
+                to={DOWNLOAD.to}
+                className="text-sm font-medium text-content-secondary transition-colors duration-150 hover:text-content-primary"
+              >
+                {DOWNLOAD.label}
+              </Link>
             </div>
 
             <div className="hidden shrink-0 items-center gap-3 md:flex">
@@ -159,7 +178,7 @@ export default function Navbar() {
 
             <button
               type="button"
-              className="rounded-lg p-2 text-content-primary md:hidden"
+              className="rounded-lg p-2 text-content-primary lg:hidden"
               onClick={() => setMenuOpen((open) => !open)}
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={menuOpen}
@@ -171,7 +190,7 @@ export default function Navbar() {
       </nav>
 
       {menuOpen && (
-        <div className="fixed inset-0 z-40 overflow-y-auto bg-surface-canvas px-6 pb-10 pt-24 md:hidden">
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-surface-canvas px-6 pb-10 pt-24 lg:hidden">
           <div className="flex flex-col gap-1">
             {SECTIONS.map(({ label, href }) => (
               <button
@@ -183,6 +202,13 @@ export default function Navbar() {
                 {label}
               </button>
             ))}
+            <Link
+              to={DOWNLOAD.to}
+              onClick={() => setMenuOpen(false)}
+              className="border-b border-line-subtle py-4 text-left text-xl font-bold text-content-primary"
+            >
+              {DOWNLOAD.label}
+            </Link>
           </div>
 
           <div className="mt-8 flex flex-col gap-3">

@@ -435,7 +435,18 @@ export function PageHeader({
     */}
     <div
       data-ds="page-header-secondary"
-      className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-line-subtle md:hidden"
+      /* `lg:hidden`, RAISED FROM `md:hidden` (MOBILE-RO-05).
+      
+         At `md:` this row vanished at exactly 768px while the page's controls moved back
+         into the 64px row — and they do not fit there until about 820px. The visible result
+         was the LIVE badge drawn on top of the environment chip group in a 52px-wide band,
+         which the fixture matrix reported as clean for the whole of this work because the
+         probe only tested overlap against the `<h1>`.
+      
+         The height stays UNCONDITIONAL below the breakpoint, which is what keeps
+         `ShellRouteFallback` and the resolved page the same height; raising the breakpoint
+         moves where the row stops existing, not whether its geometry is predictable. */
+      className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-line-subtle lg:hidden"
       style={SECONDARY_FIXED_BLOCK}
     >
       {/* `overflow-x-auto` rather than `truncate`, now that this may host a control

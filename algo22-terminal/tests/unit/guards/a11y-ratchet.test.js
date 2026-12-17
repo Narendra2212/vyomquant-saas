@@ -208,10 +208,13 @@ const IN_SCOPE_PAGES = Object.freeze([
   'src/components/landing/LandingPage.jsx',
   'src/components/landing/Navbar.jsx',
   'src/components/landing/Hero.jsx',
-  'src/components/landing/ProofStrip.jsx',
+  // Phase 1a: `ProofStrip`, `TrustSection` and `ProductTour` were dissolved into the three
+  // chapters below and deleted; their lines follow their content, one for one, so the count
+  // is unchanged. `HowItWorks.jsx` is chapter 5 and keeps its line.
+  'src/components/landing/ChapterMarketData.jsx',
+  'src/components/landing/ChapterLogic.jsx',
+  'src/components/landing/ChapterChecks.jsx',
   'src/components/landing/HowItWorks.jsx',
-  'src/components/landing/TrustSection.jsx',
-  'src/components/landing/ProductTour.jsx',
   'src/components/landing/MarketplaceSection.jsx',
   'src/components/landing/SecuritySection.jsx',
   'src/components/landing/DownloadSection.jsx',

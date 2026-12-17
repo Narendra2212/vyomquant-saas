@@ -8,17 +8,16 @@
  * ("Every figure below is enforced by the platform, not just advertised"). That claim survived
  * checking.
  *
- * What the table could not say is what the live-strategy allowance currently BUYS. Production runs
- * `VYOMQUANT_LIVE_SANDBOX_ONLY=true`, and `core/live_execution_gate.assert_sandbox_only_policy`
- * refuses every venue write that is not proven to address an exchange testnet
- * (`LiveExecutionRefused: LIVE_SANDBOX_ONLY`). `PLAN_FEATURES` grants `live_trading` from TRADER
- * upward, so the ladder sells it from ₹499/month.
+ * What the table cannot say on its own is what the live-strategy allowance BUYS. Until
+ * 2026-12, production ran `VYOMQUANT_LIVE_SANDBOX_ONLY=true` and these disclosures said live
+ * orders reached exchange testnets. Production now runs `VYOMQUANT_LIVE_SANDBOX_ONLY=false` with
+ * `VYOMQUANT_ENABLE_LIVE_TRADING=true`, so a promoted strategy places real orders with real funds,
+ * and the disclosures now say that. `PLAN_FEATURES` grants `live_trading` from TRADER upward, so
+ * the ladder sells it from ₹499/month.
  *
- * The failure a customer meets: subscribe to Trader, connect real exchange keys, promote a
- * strategy, and every order is refused. Nothing on the surface where the money is committed said
- * so. `FAQ.jsx` was already honest — "no venue has completed full production certification yet" —
- * but it says it inside an accordion near the foot of the page, and a disclosure a buyer has to go
- * looking for is not a disclosure.
+ * The obligation is unchanged: a visitor at the point where money is committed is told where a
+ * live order goes. `FAQ.jsx` says it too, but inside an accordion near the foot of the page, and
+ * a disclosure a buyer has to go looking for is not a disclosure.
  *
  * WHY THESE ASSERTIONS AND NOT A SNAPSHOT
  * ---------------------------------------
@@ -28,9 +27,8 @@
  *
  * WHEN THIS FILE SHOULD CHANGE
  * ----------------------------
- * When a venue reaches production certification and `VYOMQUANT_LIVE_SANDBOX_ONLY` is unset, these
- * disclosures become false and should be rewritten in the same commit that flips the flag — which
- * is the point of asserting them here rather than trusting a copy review.
+ * If production returns to `VYOMQUANT_LIVE_SANDBOX_ONLY=true`, or a venue completes production
+ * certification, these disclosures must be rewritten in the same change that alters that state.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -41,8 +39,8 @@ import Pricing from '../../src/components/landing/Pricing';
 import HowItWorks from '../../src/components/landing/HowItWorks';
 import { api } from '../../src/api';
 
-/** Matches sandbox/testnet wording without pinning a sentence. */
-const SANDBOX = /sandbox|testnet/i;
+/** Matches real-funds wording without pinning a sentence. */
+const REAL_FUNDS = /real funds/i;
 
 describe('LIVE-DISC-01: the live-strategy allowance says where the order goes', () => {
   beforeEach(() => {
@@ -61,14 +59,14 @@ describe('LIVE-DISC-01: the live-strategy allowance says where the order goes', 
 
   const pricingText = (container) => container.querySelector('#pricing').textContent;
 
-  it('discloses on the pricing surface that live execution reaches a sandbox', async () => {
+  it('discloses on the pricing surface that live execution uses real funds', async () => {
     const { container } = renderPricing();
     await waitFor(() => expect(screen.getByText('₹499')).toBeDefined());
 
     expect(
-      SANDBOX.test(pricingText(container)),
+      REAL_FUNDS.test(pricingText(container)),
       'the pricing section sells a live-strategy allowance without saying that live orders '
-        + 'currently reach an exchange testnet',
+        + 'are placed with real funds',
     ).toBe(true);
   });
 
@@ -109,8 +107,8 @@ describe('LIVE-DISC-01: the live-strategy allowance says where the order goes', 
 
     expect(screen.getByText('Go live when ready')).toBeDefined();
     expect(
-      SANDBOX.test(container.textContent),
-      'step four promises going live without saying the order reaches a sandbox',
+      REAL_FUNDS.test(container.textContent),
+      'step four promises going live without saying the order uses real funds',
     ).toBe(true);
   });
 });

@@ -653,10 +653,12 @@ describe('Landing Page & Pricing — the published plan contract', () => {
         // `not.toBeNull()` is what asks the question. Every id below is a scroll target `Navbar`
         // or `Footer` offers, so a missing one is a control that silently does nothing.
         for (const anchor of [
-          '#platform',
-          '#workflow',
-          '#workflow-full',
-          '#tour',
+          // Phase 1a: the four chapters that replaced `#platform`, `#workflow`,
+          // `#workflow-full` and `#tour` (docs/redesign/phase1-plan.md).
+          '#market-data',
+          '#logic',
+          '#checks',
+          '#paper-live',
           '#marketplace',
           '#creators',
           '#security',
@@ -670,7 +672,9 @@ describe('Landing Page & Pricing — the published plan contract', () => {
       });
     });
 
-    it('leads with the Build / Trade / Earn positioning', async () => {
+    it('leads with the approved headline and the paper-first subline', async () => {
+      // Phase 1a (IDENTITY.md D6, approved by the owner). "Build It. Trade It. Earn From It."
+      // read as an earnings outcome on a trading product's first screen; it is held absent.
       render(
         <MemoryRouter>
           <LandingPage />
@@ -678,12 +682,10 @@ describe('Landing Page & Pricing — the published plan contract', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Build It\. Trade It\./)).toBeDefined();
+        expect(screen.getByText('Build crypto strategies you can see.')).toBeDefined();
       });
-      expect(screen.getByText('Earn From It.')).toBeDefined();
-      expect(
-        screen.getByText(/Build your own systematic trading strategies, automate them/),
-      ).toBeDefined();
+      expect(screen.getByText(/Test them on paper first/)).toBeDefined();
+      expect(screen.queryByText(/Earn From It/)).toBeNull();
     });
 
     it('offers the marketplace and the creator economy as first-class sections', async () => {
@@ -696,7 +698,7 @@ describe('Landing Page & Pricing — the published plan contract', () => {
       await waitFor(() => {
         expect(screen.getByText(/Don’t Build Everything From Scratch\./)).toBeDefined();
       });
-      expect(screen.getByText('Turn Your Strategy Into Recurring Income')).toBeDefined();
+      expect(screen.getByText('Publish a strategy. Subscribers pay for it.')).toBeDefined();
       expect(screen.getByText('From Idea to Trading System')).toBeDefined();
 
       // The split is stated as a published commercial term. No earnings figure is claimed.

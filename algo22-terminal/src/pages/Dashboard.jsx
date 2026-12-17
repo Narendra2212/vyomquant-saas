@@ -1918,6 +1918,20 @@ export default function Dashboard() {
    * drift apart about where the row changes.
    */
   const { viewport } = useViewportAccess();
+  /*
+   * MOBILE-RO-05. NOW THE WHOLE NARROW RANGE, not just the phone.
+   *
+   * This was `viewport === 'BELOW'`, which handed the selectors back to the 64px row at
+   * exactly 768px — and they do not fit there until about 820px, so the LIVE badge was
+   * painted over the environment chip group across that 52px band. `TABLET` is included so
+   * the selectors stay in the secondary row until `lg`, matching the `lg:hidden` the row
+   * itself now carries. Laptop and desktop are unaffected.
+   *
+   * The name changed with the meaning: it is no longer "is this a phone".
+   */
+  const isNarrow = viewport === 'BELOW' || viewport === 'TABLET';
+  // The read-only tier is still strictly below tablet — a capability question, not a layout
+  // one — so controls are withheld on that, never on `isNarrow`.
   const isPhone = viewport === 'BELOW';
 
   /*
@@ -2251,8 +2265,8 @@ export default function Dashboard() {
         title="Command Center"
         subtitle="Capital, exposure and execution across this account"
         environment={panelEnvironment}
-        meta={isPhone ? undefined : headerSelectors}
-        secondary={isPhone ? headerSelectors : undefined}
+        meta={isNarrow ? undefined : headerSelectors}
+        secondary={isNarrow ? headerSelectors : undefined}
         /* MOBILE-RO-03. ICON-ONLY BELOW `md`, and still the same control doing the same
            thing. The word "Refresh" costs about 60px of a 284px row, and with the selectors
            moved to the secondary row this was the last box still squeezing the `<h1>` —
@@ -2558,7 +2572,23 @@ export default function Dashboard() {
              returns at the width that fits it. The figures, their order and their
              tier-1 container are unchanged — Requirement 3.4 and Property 4 (task 19.5)
              both key off this single `data-page-tier="1"` element, not its columns. */
-          className="grid grid-cols-2 gap-4 xl:grid-cols-4"
+          /* MOBILE-RO-04. ONE FIGURE PER ROW ON A PHONE.
+             
+             `grid-cols-2` here gave each cell 117px at 390px, and a tier-1 currency figure
+             needs up to 202px: "Portfolio value 128,450.75 USDT" overflowed its own box by
+             85px, "Total P&L" by 68px and "Today's P&L" by 51px, so each was painted over
+             its neighbour. The boxes tiled correctly — it was the GLYPHS that collided,
+             which is why no width or overflow metric reported it and why every empty-state
+             screenshot looked fine: an unpopulated cell renders "—" and fits anything.
+             
+             NOT SOLVED BY `truncate`. An ellipsised balance is a misread balance, and this
+             is the tier the account's money is reported in. The cell gets the width instead.
+             
+             `sm:` restores the two-up reading at 640px, where 2×~290px cells hold a figure
+             comfortably, so only the phone pays for this. The `xl:grid-cols-4` reading and
+             the `data-page-tier="1"` container are untouched — Requirement 3.4 and Property
+             4 key off that element, not its column count. */
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
         >
           {TIER_ONE.map(({ key, label }) => {
             const { format, precision } = TIER_ONE_FORMAT[key];

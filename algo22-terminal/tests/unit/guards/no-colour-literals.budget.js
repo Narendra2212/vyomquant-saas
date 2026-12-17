@@ -1253,12 +1253,16 @@ export const OUT_OF_SCOPE_COLOUR_LITERAL_BUDGET = Object.freeze({
   // token utilities — `bg-surface-canvas`, `bg-surface-panel` and the `shadow-raised` /
   // `shadow-overlay` steps, which is what Requirement 1.5's "no coloured glows" asks for.
   'components/landing/Hero.jsx': 0,
-  // Was `components/landing/ScreenshotsSection.jsx`. The file was RENAMED to `ProductTour.jsx`
-  // in the same change — the page carries no product screenshots and has settled on carrying
-  // none, so the old name promised something deliberately absent. The entry follows the path:
-  // `names only files that still exist` fails on the old spelling and `accounts for every file
-  // that still carries a colour literal` would not notice the new one.
-  'components/landing/ProductTour.jsx': 0,
+  // Was `components/landing/ProductTour.jsx` (itself renamed from `ScreenshotsSection.jsx`).
+  // Phase 1a of the redesign dissolved the tour into the chapters below and deleted the file,
+  // so the entry follows its content: each chapter, and the hero graph that every chapter
+  // crops, is held at `0`. The graph is drawn in SVG, where a hand-typed fill or stroke is the
+  // easiest literal to slip in; it uses `var(--color-…)` for every one.
+  'components/landing/StrategyGraph.jsx': 0,
+  'components/landing/chapterParts.jsx': 0,
+  'components/landing/ChapterMarketData.jsx': 0,
+  'components/landing/ChapterLogic.jsx': 0,
+  'components/landing/ChapterChecks.jsx': 0,
   // Retained deliberately, unlike the seven unreferenced landing components deleted
   // alongside this entry's removal: this file is `no-placeholders.test.js`'s non-vacuity
   // fixture. See the header on the file itself.

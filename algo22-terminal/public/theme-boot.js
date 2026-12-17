@@ -70,7 +70,25 @@
     return 'dark';
   }
 
-  var theme = stored() || preferred();
+  // IDENTITY.md D2: the landing page at `/` opens dark for a first-time visitor
+  // even on a light OS, because the product's identity is dark and the page has
+  // no theme control of its own. A saved choice still wins, and every other
+  // route still follows the system. `design/theme.jsx` re-resolves when the visitor
+  // moves to or away from `/` without a reload (see `syncToRoute`).
+  //
+  // Not in the desktop app: Tauri loads index.html at `/` and the router sends it
+  // straight to `/signin` without mounting the landing page, so the rule would
+  // make every launch dark. The check mirrors `runtime/desktop.js` isDesktopApp.
+  function landing() {
+    try {
+      if (window.__TAURI_INTERNALS__ || window.__TAURI__) return false;
+      return window.location.pathname === '/';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  var theme = stored() || (landing() ? 'dark' : preferred());
 
   // Dark is the default and is expressed by the ABSENCE of the attribute, so the
   // @theme block in tokens.css stays the baseline and no attribute is needed for
