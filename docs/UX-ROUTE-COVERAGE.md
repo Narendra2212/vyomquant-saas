@@ -76,7 +76,7 @@ the tree.
 | Path | Component | Mobile read-only | Status |
 |---|---|---|---|
 | `/app` | → `/app/dashboard` | n/a | Not started |
-| `/app/dashboard` | `Dashboard` | READ_ONLY | Partially complete — header done, body not |
+| `/app/dashboard` | `Dashboard` | READ_ONLY | **Partially complete** — header and tier 1 verified against populated data at 10 viewports (34/34 cells); tier 2 panels, tables and charts have no mobile IA and are not assertion-backed. See `DASHBOARD-POPULATED-VISUAL-QA.md`. |
 | `/app/live-trading` | `LiveTrading` | READ_ONLY | Partially complete — header done, body not |
 | `/app/paper-trading` | `PaperTrading` | READ_ONLY | Partially complete — header done, body not |
 | `/app/strategies` | `Strategies` | READ_ONLY | Partially complete — header done, body not |
