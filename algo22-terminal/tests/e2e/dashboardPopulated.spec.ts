@@ -74,7 +74,7 @@ for (const { scenario, widths } of MATRIX) {
      * have caught a populated-layout defect is how the disconnected screenshots came to be
      * trusted in the first place.
      */
-    test.fixme(`dashboard ${scenario} @ ${width}px (@diag)`, async ({ page }) => {
+    test(`dashboard ${scenario} @ ${width}px (@diag)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1400 });
 
       /*
@@ -143,18 +143,77 @@ for (const { scenario, widths } of MATRIX) {
           }
         }
 
+        /*
+         * OVERLAPPING MONEY. The first populated run of this spec PASSED while
+         * "128,450.75" and "1,284.50" were drawn on top of each other and a "USDT" unit
+         * spilled outside its panel — because the only overlap check was against the <h1>.
+         *
+         * Two figures sharing pixels is the worst defect this page can have: a trader does
+         * not see a broken layout, they see a number, and they cannot tell it is the wrong
+         * one. It is also completely invisible to width metrics, since neither box extends
+         * past the viewport.
+         *
+         * So every `ds/Metric` value is compared against every other. Pairs are counted
+         * once, and an element is skipped if it CONTAINS the other, because a wrapper
+         * legitimately encloses its own child.
+         */
+        /*
+         * `data-metric-tier` is `ds/Metric`'s own marker (Metric.jsx line 428). An earlier
+         * draft guessed `[data-ds="metric"]`, matched NOTHING, and reported
+         * "metric-collisions 0" on a page where two figures were visibly overlapping — a
+         * probe that passes because it found nothing is worse than no probe, so the count
+         * is logged and asserted non-zero below.
+         */
+        const valueNodes = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-metric-tier]'),
+        ).filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+
+        /*
+         * THE RIGHT MEASUREMENT, arrived at after two wrong ones.
+         *
+         * Comparing metric BOXES for intersection found nothing, because `data-metric-tier`
+         * sits on the container and the containers tile neatly in the grid. What actually
+         * collides is the TEXT: a currency figure at tier-1 size does not fit a ~134px
+         * `grid-cols-2` cell at 390px, so it spills past its own box and is painted over
+         * the neighbouring cell's figure. The boxes never intersect; the glyphs do.
+         *
+         * `scrollWidth > clientWidth` is therefore the detector — the element's content is
+         * wider than the element. That is true of exactly the figures seen overlapping and
+         * false of the ones that fit.
+         *
+         * Deliberately NOT using `truncate` as the escape hatch here: an ellipsised balance
+         * is a misread balance. A figure that does not fit needs a smaller type scale or a
+         * single-column grid, not a shortened number.
+         */
+        const collisions: string[] = [];
+        for (const el of valueNodes) {
+          if (el.scrollWidth <= el.clientWidth + 1) continue;
+          if (el.clientWidth === 0) continue;
+          collisions.push(
+            `${(el.textContent ?? '').trim().slice(0, 30)} `
+              + `[box ${el.clientWidth}px, content ${el.scrollWidth}px, over by ${el.scrollWidth - el.clientWidth}px]`,
+          );
+        }
+
         return {
           reachableScrollX: reachable,
           overlapsTitle,
           titleText: h1?.textContent ?? null,
           headerHeight: (document.querySelector('[data-ds="page-header"]') as HTMLElement | null)?.offsetHeight ?? null,
+          metricCount: valueNodes.length,
+          collisions: collisions.slice(0, 8),
         };
       });
 
       console.log(
         `  ${scenario} @ ${width}px — scrollX ${probe.reachableScrollX}, `
-          + `title-overlaps ${probe.overlapsTitle}, header ${probe.headerHeight}px, title "${probe.titleText}"`,
+          + `title-overlaps ${probe.overlapsTitle}, metrics ${probe.metricCount}, `
+          + `metric-collisions ${probe.collisions.length}, header ${probe.headerHeight}px`,
       );
+      for (const c of probe.collisions) console.log(`      COLLISION  ${c}`);
 
       await page.screenshot({ path: `test-results/populated/${scenario}-${width}.png`, fullPage: false });
 
@@ -180,6 +239,18 @@ for (const { scenario, widths } of MATRIX) {
       expect(probe.headerHeight, 'PageHeader primary block stays 64px').toBe(64);
       // Nothing may sit on top of the route's accessible name.
       expect(probe.overlapsTitle, 'nothing may overlap the <h1>').toBe(0);
+      /*
+       * THE PROBE MUST HAVE FOUND SOMETHING. Asserted before the collision check, because a
+       * selector that matches nothing reports zero collisions and passes — which is exactly
+       * what the first version of this did on a page with two figures drawn on top of each
+       * other. `freshAccount` is exempt: it legitimately renders no populated metrics.
+       */
+      if (scenario !== 'freshAccount') {
+        expect(probe.metricCount, 'metric probe must actually match elements').toBeGreaterThan(0);
+      }
+      // And no two financial figures may share pixels. See the probe for why this matters
+      // more than the rest: a trader reads the number, not the layout.
+      expect(probe.collisions, 'no two metric figures may overlap').toEqual([]);
     });
   }
 }
