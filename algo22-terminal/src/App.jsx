@@ -887,6 +887,19 @@ function ShellGrid({ toasts, removeToast }) {
             overflowY: 'auto',
             scrollbarGutter: 'stable',
             /*
+              The containing block for every `position: absolute` descendant. Without it,
+              an absolute element with no positioned ancestor resolves against the initial
+              containing block: it is placed at its static position, which can lie below
+              the fold of this scrolling column, and it extends the DOCUMENT rather than
+              this element's scroll area. Tailwind's `sr-only` is exactly that element —
+              measured: `/app/live-trading` scrolled the document by 398px at 1280x800,
+              `/app/profile` by 233px at 1024x768, `/app/dashboard` and `/app/billing` at
+              1024 too. An audit of all shell routes at 1440/1280/1024/768 found no
+              visible absolute element anchored to the viewport, so this moves only
+              visually hidden text.
+            */
+            position: 'relative',
+            /*
               UX-D3. The consent banner is `position: fixed` at the bottom of the viewport,
               so it is out of flow and used to sit ON TOP of this column's last ~100px on
               every authenticated route — measured at 1440x900. The only people who see it
