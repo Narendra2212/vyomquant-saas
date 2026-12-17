@@ -116,19 +116,122 @@ function checkIndexHtml(html, label) {
     warning(`${label}: meta description`, `only ${description[1].length} characters`);
   } else pass(`${label}: meta description`, `${description[1].length} characters`);
 
-  const ld = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/i);
-  if (ld === null) {
+  /*
+   * EVERY BLOCK, NOT JUST THE FIRST.
+   *
+   * This read `html.match(/ld\+json/)` once and validated that single block. With one
+   * block that was the whole picture; there are now three (SoftwareApplication,
+   * Organization, WebSite) and the first match is whichever happens to appear earliest in
+   * the file. A syntax error in the second or third -- which makes the entire block
+   * invisible to a crawler, silently, with no console error on the page -- passed.
+   */
+  const ldBlocks = [
+    ...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g),
+  ].map((m) => m[1]);
+
+  if (ldBlocks.length === 0) {
     warning(`${label}: structured data`, 'no JSON-LD block found');
-  } else {
+    return;
+  }
+
+  const entities = [];
+  ldBlocks.forEach((raw, index) => {
+    let parsed;
     try {
-      const parsed = JSON.parse(ld[1]);
-      if (parsed.url === undefined) {
-        warning(`${label}: structured data url`, 'JSON-LD declares no "url"');
-      } else if (parsed.url !== `${CANONICAL_ORIGIN}/`) {
-        critical(`${label}: structured data url`, `expected "${CANONICAL_ORIGIN}/", found "${parsed.url}"`);
-      } else pass(`${label}: structured data url`, parsed.url);
+      parsed = JSON.parse(raw);
     } catch (error) {
-      critical(`${label}: structured data`, `JSON-LD does not parse: ${error.message}`);
+      critical(
+        `${label}: structured data block ${index + 1}`,
+        `invalid JSON, so this entity is invisible to crawlers: ${error.message}`,
+      );
+      return;
+    }
+    // A @graph wrapper is equally valid markup; flatten it so the checks below apply
+    // either way rather than silently skipping a graph-shaped document.
+    const nodes = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+    for (const node of nodes) entities.push(node);
+  });
+
+  if (entities.length === 0) return;
+  pass(`${label}: structured data parses`, `${entities.length} entit(y|ies) across ${ldBlocks.length} block(s)`);
+
+  /*
+   * THE CANONICAL URL CHECK, kept from the original: a structured-data `url` naming a
+   * different host than the canonical splits the entity in a knowledge graph.
+   */
+  for (const node of entities) {
+    if (node.url === undefined) continue;
+    if (node.url !== `${CANONICAL_ORIGIN}/`) {
+      critical(
+        `${label}: structured data url`,
+        `${node['@type']} declares "${node.url}", expected "${CANONICAL_ORIGIN}/"`,
+      );
+    }
+  }
+  pass(`${label}: structured data url`, `${CANONICAL_ORIGIN}/`);
+
+  /*
+   * EVERY @id REFERENCE MUST RESOLVE TO AN ENTITY ON THE PAGE.
+   *
+   * `publisher: { "@id": "...#organization" }` is a reference, and a reference to an id
+   * nothing declares is a dangling pointer: the relationship simply does not exist in the
+   * merged graph, and no tool reports it. This is the specific failure mode of describing
+   * entities in separate blocks instead of nesting them, so it is checked rather than
+   * trusted.
+   */
+  const declaredIds = new Set(entities.map((n) => n['@id']).filter(Boolean));
+  const dangling = [];
+  for (const node of entities) {
+    for (const [key, value] of Object.entries(node)) {
+      const ref = value && typeof value === 'object' && !Array.isArray(value)
+        ? value['@id'] : undefined;
+      if (ref !== undefined && !declaredIds.has(ref)) {
+        dangling.push(`${node['@type']}.${key} -> ${ref}`);
+      }
+    }
+  }
+  if (dangling.length > 0) {
+    for (const d of dangling) {
+      critical(`${label}: dangling @id reference`,
+        `${d} names an entity no block on this page declares`);
+    }
+  } else if (declaredIds.size > 0) {
+    pass(`${label}: @id references resolve`, `${declaredIds.size} entity id(s)`);
+  }
+
+  /*
+   * NO RATING WITHOUT REVIEWS TO BACK IT.
+   *
+   * SoftwareApplication earns Google's software rich result only WITH a rating, which is
+   * exactly the pressure that produces invented ones. A fabricated aggregateRating is a
+   * structured-data policy violation that risks a manual action against the whole site,
+   * and it lies to the people it reaches. This fails the build rather than leaving the
+   * decision to whoever is in a hurry.
+   */
+  for (const node of entities) {
+    if (node.aggregateRating === undefined && node.review === undefined) continue;
+    critical(
+      `${label}: unverifiable rating`,
+      `${node['@type']} declares ${node.aggregateRating ? 'aggregateRating' : 'review'}; `
+      + 'VyomQuant publishes no collected reviews, so any value here is fabricated. '
+      + 'Remove it, or wire it to a real review source and update this check.',
+    );
+  }
+
+  /*
+   * A SearchAction must name a real, fetchable search URL. Declaring a template that 404s
+   * or silently renders the SPA shell is worse than declaring none.
+   */
+  for (const node of entities) {
+    const action = node.potentialAction;
+    const actions = Array.isArray(action) ? action : action ? [action] : [];
+    for (const a of actions) {
+      if (a['@type'] !== 'SearchAction') continue;
+      warning(
+        `${label}: SearchAction declared`,
+        'confirm the declared target URL actually returns results for an arbitrary query; '
+        + 'this project had no server-side search route when the entity was written',
+      );
     }
   }
 

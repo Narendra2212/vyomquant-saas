@@ -260,6 +260,7 @@
     {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
+      "@id": "https://www.vyomquant.in/#software",
       "name": "VyomQuant",
       "url": "https://www.vyomquant.in/",
       "operatingSystem": "Web",
@@ -271,9 +272,32 @@
         "priceCurrency": "INR",
         "description": "Free plan — visual strategy builder, vectorbt backtesting, paper trading and one active strategy."
       },
-      "description": "Algorithmic crypto trading platform: visual strategy graph design, vectorbt backtesting, paper trading and automated execution on your own exchange account."
+      "description": "Algorithmic crypto trading platform: visual strategy graph design, vectorbt backtesting, paper trading and automated execution on your own exchange account.",
+      "publisher": { "@id": "https://www.vyomquant.in/#organization" }
     }
   </script>
+  <!-- SEO-02 — the publisher link, as a REFERENCE rather than a nested object.
+
+       The note on the Organization block below rejected putting the company inside this
+       one, and that reasoning still holds: `sameAs` is a statement about the company's
+       identity across the web, not about the application, and nesting it would file a
+       social profile list under a product node. But with no link at all these were two
+       unconnected entities on one page, and nothing said which company publishes the
+       software -- a crawler was left to infer it from them merely being adjacent.
+
+       `@id` is what resolves that. Both blocks now carry a stable `@id`, and this
+       `publisher` names the Organization by reference. Google merges every JSON-LD block
+       on a page into one graph, so a reference resolves exactly as a nested object would
+       while leaving each entity described in the one place it belongs. No duplication: the
+       company's properties appear once.
+
+       NO `aggregateRating`, AND NO `review`. SoftwareApplication is only eligible for
+       Google's software rich result WITH a rating, so the temptation is to add one -- and
+       the only honest value is none, because VyomQuant has no collected reviews. A
+       fabricated rating is both a lie to users and a structured-data policy violation that
+       risks a manual action on the whole site. Accurate markup without a rich result beats
+       invalid markup with one. `scripts/validate-seo.mjs` fails the build if a rating ever
+       appears without a reviews source to back it. -->
   <!-- BRAND-01 — Organization, with `sameAs` carrying the five official profiles.
 
        A SECOND `ld+json` BLOCK RATHER THAN A `publisher` KEY INSIDE THE FIRST. The block
@@ -303,6 +327,7 @@
     {
       "@context": "https://schema.org",
       "@type": "Organization",
+      "@id": "https://www.vyomquant.in/#organization",
       "name": "VyomQuant",
       "legalName": "Aerora Dynamics Private Limited",
       "url": "https://www.vyomquant.in/",
@@ -316,6 +341,35 @@
         "https://www.reddit.com/user/vyomquant/",
         "https://www.linkedin.com/company/vyomquant/"
       ]
+    }
+  </script>
+  <!-- SEO-02 — WebSite, the third entity the other two hang off.
+
+       WHAT IT ADDS. `Organization` is the company and `SoftwareApplication` is the product;
+       neither of them is the SITE. Without a `WebSite` node there is no entity for
+       site-level properties to attach to, and the publisher of the site is left implicit.
+
+       NO `SearchAction`, AND THAT IS A MEASURED DECISION RATHER THAN AN OMISSION. A
+       `SearchAction` declares a URL template a crawler may submit a query to, and this site
+       has none: `App.jsx` registers no `/search` route and no route reads a `?q=`
+       parameter. The blog's `ArticleSearch.jsx` filters an in-memory index in the browser,
+       so there is no address that returns results for an arbitrary term. Declaring a
+       template anyway is the common version of this mistake -- it advertises an endpoint
+       that 404s or silently renders the shell, which is worse than declaring nothing. Add
+       it when a real search URL exists, and not before.
+
+       `inLanguage` matches `<html lang="en">`; `og:locale` separately carries the territory
+       (en_IN) because language and territory are different claims. -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "@id": "https://www.vyomquant.in/#website",
+      "name": "VyomQuant",
+      "url": "https://www.vyomquant.in/",
+      "inLanguage": "en",
+      "description": "Algorithmic crypto trading platform: visual strategy graph design, vectorbt backtesting, paper trading and automated execution on your own exchange account.",
+      "publisher": { "@id": "https://www.vyomquant.in/#organization" }
     }
   </script>
 
