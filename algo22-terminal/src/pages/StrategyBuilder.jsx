@@ -166,7 +166,11 @@ import { DeployConfirmation } from '../components/deploy/DeployConfirmation';
 */
 import {
   DeployedLockNotice,
+  LOCAL_CHECK_NOTE,
   ValidationSurface,
+  provenanceRail,
+  surfaceIcon,
+  surfaceRole,
   surfaceTreatment,
 } from '../components/builder/validationSurfaces';
 /*
@@ -1337,7 +1341,7 @@ const SEVERITY_COLOUR = {
  * list is keyboard-navigable and each entry is a way to reach the thing it is complaining
  * about. Severity is spelled out in text and in `data-severity`, never colour alone.
  */
-const ValidationIssueRow = ({ issue, onFocus }) => {
+const ValidationIssueRow = ({ issue, onFocus, nodeLabel = null }) => {
   const severity = issue.severity;
   /*
     `token.content.secondary` for a severity word this build does not know — NOT the hue
@@ -1348,7 +1352,11 @@ const ValidationIssueRow = ({ issue, onFocus }) => {
     true, which is that the row is being shown and its severity is unclassified.
   */
   const colour = SEVERITY_COLOUR[severity] || token.content.secondary;
-  const target = issue.edge_id ? `connection ${issue.edge_id}` : issue.node_id ? `block ${issue.node_id}` : 'the whole strategy';
+  const target = issue.edge_id
+    ? `connection ${issue.edge_id}`
+    : issue.node_id
+      ? (nodeLabel ? `${nodeLabel} (${issue.node_id})` : `block ${issue.node_id}`)
+      : 'the whole strategy';
   /*
     Requirements 3.1 and 3.3 across this row, which holds three of the pages 14 monospace sites
     and one of its 13 uppercase sites, and resolves them four different ways:
@@ -1474,7 +1482,16 @@ const RefusedConnectionRow = ({ issue }) => {
  * record of it is the client-side refusal that stopped it, and `§9.3` asks for that record to
  * outlive the transient callout that announced it.
  */
-const ValidationIssuePanel = ({ markers, stale, refusals, onFocusNode, onFocusEdge }) => {
+const ValidationIssuePanel = ({
+  markers,
+  stale,
+  refusals,
+  onFocusNode,
+  onFocusEdge,
+  nodeLabels = {},
+  collapsed,
+  onCollapsedChange,
+}) => {
   /*
     `useState` runs BEFORE the early-return guard below, on purpose: React's Rules of
     Hooks require every hook to execute on every render of this component, and the guard
@@ -1494,9 +1511,12 @@ const ValidationIssuePanel = ({ markers, stale, refusals, onFocusNode, onFocusEd
     author who has not opened it can still see the total at a glance without the list
     itself claiming any canvas space.
   */
-  const [collapsed, setCollapsed] = useState(true);
-
+  /*
+    Phase 3c: the collapse is the page's, not this panel's, so the validation summary line in
+    the header can open the list. Still collapsed by default — the page's state starts `true`.
+  */
   if (markers.issues.length === 0 && refusals.length === 0) return null;
+  const setCollapsed = (update) => onCollapsedChange(typeof update === 'function' ? update(collapsed) : update);
   const nodeMarkers = Object.values(markers.nodes);
   const edgeMarkers = Object.values(markers.edges);
 
@@ -1642,15 +1662,19 @@ const ValidationIssuePanel = ({ markers, stale, refusals, onFocusNode, onFocusEd
             // so the shortest form of this heading is five words and the usual one is more. The
             // second reason is the stronger one: `marker.id` is a node id, and all-caps rendered
             // it in a case the canvas, the payload and the backend report never use.
-            style={{ color: token.content.muted, margin: '4px 0 0' }}
+            style={{ color: token.content.secondary, margin: '4px 0 0' }}
           >
-            Block {marker.id} — {markerLabel(marker)}
+            {/* Phase 3c (B6): the block's name on the canvas, then the id the report keys it by,
+                so a row says WHERE as well as what. A node the canvas no longer holds (a stale
+                report) keeps the bare id rather than borrowing a label it does not have. */}
+            {nodeLabels[marker.id] ? `${nodeLabels[marker.id]} (${marker.id})` : `Block ${marker.id}`} — {markerLabel(marker)}
           </h4>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {marker.issues.map((issue, index) => (
               <ValidationIssueRow
                 key={`${marker.id}-${issue.code}-${index}`}
                 issue={issue}
+                nodeLabel={nodeLabels[marker.id]}
                 onFocus={() => onFocusNode(marker.id)}
               />
             ))}
@@ -1685,6 +1709,140 @@ const ValidationIssuePanel = ({ markers, stale, refusals, onFocusNode, onFocusEd
         </section>
       ))}
       </div>
+    </div>
+  );
+};
+
+/**
+ * The validation summary line (Phase 3c, B6).
+ *
+ * Replaces the two full-width banners — the local advisory ("6 errors: Node has no incoming
+ * connections") and "Validation unavailable" — which together pushed the canvas down about
+ * 120px whenever a graph had an issue, which mid-edit is most of the time. This is one line in
+ * the header's refusal row, which is always there, so an issue appearing moves nothing.
+ *
+ * It says WHAT (the counts and the first message, verbatim), WHERE (the block's name on the
+ * canvas) and offers the jump: "Go to <block>" selects the block, centres the canvas on it and
+ * moves focus to the inspector; pressed again it steps to the next block with an issue. "Show
+ * list" opens the issue panel when there is a report to list.
+ *
+ * One source at a time, as before: the backend's verdict when it applies to this graph, the
+ * local advisory check otherwise — never both (design.md, advisory vs authority). A local
+ * verdict still carries {@link LOCAL_CHECK_NOTE} verbatim, once for the whole line.
+ */
+const ValidationSummaryLine = ({
+  provenance,
+  errorCount,
+  warningCount,
+  firstMessage,
+  targets,
+  onGoTo,
+  onShowList,
+  unavailable,
+  localNoteShown,
+}) => {
+  const [cursor, setCursor] = useState(0);
+  const signature = targets.map((target) => target.id).join('\u0000');
+  const [seenSignature, setSeenSignature] = useState(signature);
+  if (seenSignature !== signature) {
+    // The set of blocks with issues changed: start again from the first.
+    setSeenSignature(signature);
+    setCursor(0);
+  }
+  const hasIssues = errorCount + warningCount > 0;
+  if (!hasIssues && !unavailable) return null;
+
+  const surface = errorCount > 0 ? 'error' : 'warning';
+  const IssueIcon = surfaceIcon(surface);
+  const issueFg = statusToken(surfaceTreatment(surface).tokenState).fg;
+  const UnavailableIcon = surfaceIcon('warning');
+  const warningFg = statusToken(surfaceTreatment('warning').tokenState).fg;
+  const index = targets.length === 0 ? 0 : cursor % targets.length;
+  const next = targets[index] || null;
+  const linkStyle = {
+    background: 'transparent',
+    border: 'none',
+    padding: 0,
+    cursor: 'pointer',
+    color: token.brand.base,
+    textDecoration: 'underline',
+    textUnderlineOffset: 2,
+    font: 'inherit',
+  };
+
+  return (
+    <div
+      data-testid="validation-summary"
+      data-provenance={provenance}
+      className="text-micro"
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'baseline',
+        columnGap: 12,
+        rowGap: 2,
+        minWidth: 0,
+        flex: '1 1 24rem',
+        paddingLeft: 8,
+        borderLeft: `2px ${provenanceRail(provenance)} ${hasIssues ? issueFg : warningFg}`,
+        color: token.content.secondary,
+      }}
+    >
+      {hasIssues ? (
+        <span
+          role={surfaceRole(surface)}
+          data-testid={provenance === 'local' ? 'local-advisory' : 'confirmed-verdict'}
+          data-surface={surface}
+          data-error-count={errorCount}
+          data-warning-count={warningCount}
+          style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 }}
+        >
+          <IssueIcon size={12} aria-hidden="true" style={{ color: issueFg, alignSelf: 'center' }} />
+          <span style={{ color: issueFg, fontWeight: 700 }}>
+            {errorCount > 0 ? `${errorCount} error${errorCount === 1 ? '' : 's'}` : null}
+            {errorCount > 0 && warningCount > 0 ? ' · ' : null}
+            {warningCount > 0 ? `${warningCount} warning${warningCount === 1 ? '' : 's'}` : null}
+          </span>
+          {firstMessage ? <span style={{ color: token.content.primary }}>— {firstMessage}</span> : null}
+          {localNoteShown ? <span data-ds="validation-provenance-note">{LOCAL_CHECK_NOTE}</span> : null}
+        </span>
+      ) : null}
+      {hasIssues && next ? (
+        <button
+          type="button"
+          data-testid="validation-summary-goto"
+          data-node-id={next.id}
+          onClick={() => {
+            onGoTo(next.id);
+            setCursor(index + 1);
+          }}
+          style={linkStyle}
+        >
+          {index === 0 ? `Go to ${next.label}` : `Next: ${next.label}`}
+          {targets.length > 1 ? ` (${index + 1} of ${targets.length})` : ''}
+        </button>
+      ) : null}
+      {hasIssues && onShowList ? (
+        <button type="button" data-testid="validation-summary-show-list" onClick={onShowList} style={linkStyle}>
+          Show list
+        </button>
+      ) : null}
+      {unavailable ? (
+        <span
+          role="status"
+          data-testid="validation-unavailable"
+          data-code={unavailable.code}
+          data-status={unavailable.status}
+          style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 }}
+        >
+          <UnavailableIcon size={12} aria-hidden="true" style={{ color: warningFg, alignSelf: 'center' }} />
+          <span style={{ color: warningFg, fontWeight: 700 }}>{unavailable.headline}</span>
+          {unavailable.detail ? <span>{unavailable.detail}</span> : null}
+          {localNoteShown && !hasIssues ? <span data-ds="validation-provenance-note">{LOCAL_CHECK_NOTE}</span> : null}
+        </span>
+      ) : null}
+      {/* The note sits INSIDE whichever announced span carries the verdict, so a screen reader
+          hears the provenance with the counts, not as a stray sibling. */}
     </div>
   );
 };
@@ -1925,7 +2083,7 @@ function StrategyBuilderCanvas({
     [onBacktestProp, navigate],
   );
 
-  const { zoomIn, zoomOut, fitView, screenToFlowPosition } = useReactFlow();
+  const { zoomIn, zoomOut, fitView, screenToFlowPosition, setCenter, getZoom, getNode } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
 
   /* ── Task 24.7: the tablet review mode (§11.6, Requirements 17.4, 15.3) ─────────────────
@@ -1976,6 +2134,8 @@ function StrategyBuilderCanvas({
   const [deployTarget, setDeployTarget] = useState('');
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  /** A pending "go to": move focus to the inspector once it shows this node (Phase 3c). */
+  const [inspectorFocusRequest, setInspectorFocusRequest] = useState(null);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [canvasNotice, setCanvasNotice] = useState(null);
   // CI-01: bumped after a custom indicator is saved, so the palette re-reads the library.
@@ -3182,6 +3342,24 @@ function StrategyBuilderCanvas({
   */
   const paletteShown = libraryOpen && !reviewMode;
   const inspectorTrackShown = inspectorShown && !reviewMode;
+
+  /*
+    Where a "go to" from the issue list or the summary line lands keyboard focus: the inspector's
+    heading, once it shows the node that was asked for. In the drawer (narrow widths), the
+    drawer moves focus itself.
+  */
+  const inspectorHeadingRef = useRef(null);
+  useEffect(() => {
+    if (!inspectorFocusRequest) return;
+    // A request that cannot be honoured now is dropped, never parked: a parked one would fire on a
+    // later mouse selection and move focus as a side effect of a click.
+    if (!inspectorTrackShown || !selectedNode || selectedNode.id !== inspectorFocusRequest.nodeId) {
+      setInspectorFocusRequest(null);
+      return;
+    }
+    if (inspectorHeadingRef.current) inspectorHeadingRef.current.focus();
+    setInspectorFocusRequest(null);
+  }, [inspectorFocusRequest, inspectorTrackShown, selectedNode]);
   const inspectorDrawerOpen = reviewMode && inspectorShown;
 
   const selectedDescriptor = useMemo(() => {
@@ -3476,6 +3654,63 @@ function StrategyBuilderCanvas({
 
   const summary = useMemo(() => validationSummary(validation, markers), [validation, markers]);
 
+  /*
+    Phase 3c: what the header's validation summary line reports. One source, chosen by the
+    page's standing rule — the backend's report when it applies to this graph, the local advisory
+    check otherwise — so the line can never show two verdicts at once.
+  */
+  const [issuesCollapsed, setIssuesCollapsed] = useState(true);
+  const nodeLabels = useMemo(() => {
+    const labels = {};
+    for (const node of nodes) labels[node.id] = node.data?.label || node.data?.block_id || node.id;
+    return labels;
+  }, [nodes]);
+  const summaryLine = useMemo(() => {
+    const ordered = backendAuthoritative
+      ? [
+          // Errors first, as the local check orders them, so the quoted message never names a
+          // warning while errors exist. The sort is stable: report order holds within a severity.
+          ...markers.issues.filter((issue) => issue.severity === 'error'),
+          ...markers.issues.filter((issue) => issue.severity !== 'error'),
+        ].map((issue) => ({ nodeId: issue.node_id, text: issue.fix_hint || issue.message }))
+      : [...errors, ...warnings].map((entry) => ({ nodeId: entry.nodeId, text: entry.message }));
+    const seen = new Set();
+    const targets = [];
+    for (const { nodeId } of ordered) {
+      if (!nodeId || seen.has(nodeId) || !nodeLabels[nodeId]) continue;
+      seen.add(nodeId);
+      targets.push({ id: nodeId, label: nodeLabels[nodeId] });
+    }
+    return {
+      provenance: backendAuthoritative ? 'confirmed' : 'local',
+      errorCount: backendAuthoritative ? markers.errorCount : errors.length,
+      warningCount: backendAuthoritative ? markers.warningCount : warnings.length,
+      firstMessage: ordered.length > 0 ? ordered[0].text : '',
+      targets,
+    };
+  }, [backendAuthoritative, markers, errors, warnings, nodeLabels]);
+  const summaryUnavailable = validation.state === VALIDATION_STATES.UNAVAILABLE
+    ? {
+      headline: summary.headline,
+      detail: summary.detail,
+      code: validation.error ? validation.error.code : undefined,
+      status: validation.error && validation.error.status !== null ? validation.error.status : undefined,
+    }
+    : null;
+  const summaryLineVisible =
+    summaryUnavailable !== null || summaryLine.errorCount + summaryLine.warningCount > 0;
+  /** "Show list": open the issue panel and put focus on its header, where the list starts. */
+  const showIssueList = useCallback(() => {
+    setIssuesCollapsed(false);
+    window.requestAnimationFrame(() => {
+      const toggle = document.querySelector('[data-testid="validation-issues-toggle"]');
+      if (toggle) {
+        toggle.focus();
+        toggle.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+  }, []);
+
   /**
    * The market the graph names, read from the first DATA node's params. Unlike
    * `resolveMarketIdentity` this one does not refuse — the strip reports what is known, and
@@ -3532,11 +3767,33 @@ function StrategyBuilderCanvas({
     [observedTrainingBlock, trainingBlock],
   );
 
-  /** Select the node an issue names, so every issue row is a way to reach the problem. */
+  /**
+   * Go to the node an issue names, so every issue row is a way to reach the problem.
+   *
+   * Phase 3c (B6): it selects the node, CENTRES the canvas on it at the current zoom — an
+   * off-screen node used to stay off-screen — and asks for focus to move to the inspector, whose
+   * heading now names the block. This is an explicit "go to", never a side effect of selection:
+   * clicking a node on the canvas still selects without moving the view (task 24.2a, P8).
+   */
   const focusNode = useCallback((nodeId) => {
     setSelectedNodeId(nodeId);
     setInspectorOpen(true);
-  }, []);
+    const node = getNode(nodeId);
+    if (node) {
+      const origin = node.positionAbsolute || node.position || { x: 0, y: 0 };
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setCenter(origin.x + (node.width ?? 170) / 2, origin.y + (node.height ?? 60) / 2, {
+        zoom: getZoom(),
+        duration: reduceMotion ? 0 : 300,
+      });
+    }
+    // Only a node the canvas holds, and only where the inspector is a track (the drawer moves
+    // focus itself in review mode).
+    if (node && !reviewMode) setInspectorFocusRequest({ nodeId });
+  }, [getNode, getZoom, setCenter, reviewMode]);
 
   /** Select a connection: the edge is marked selected and its source node is inspected. */
   const focusEdge = useCallback((edgeId) => {
@@ -4270,28 +4527,55 @@ function StrategyBuilderCanvas({
           reads it as part of the control the trader reached for. A `status` or `alert` here
           would announce the same three sentences a second time, unprompted.
         */}
-        {headerActionRefusals.length > 0 && (
+        {/*
+          Phase 3c: the row is shared. The validation summary sits on the left, the refusal
+          sentences keep their place on the right, and the row exists whenever either does — so
+          an issue appearing mid-edit adds words to a line, not a band above the canvas.
+        */}
+        {(headerActionRefusals.length > 0 || summaryLineVisible) && (
           <div
-            data-testid="builder-action-refusals"
-            data-refusal-count={headerActionRefusals.length}
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'flex-end',
-              columnGap: '16px',
-              rowGap: '2px',
-            }}
+            data-testid="builder-header-status-row"
+            style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: '16px', rowGap: '4px' }}
           >
-            {headerActionRefusals.map(({ action, reason }) => (
-              <span
-                key={action}
-                id={`${refusalIdPrefix}-refusal-${action}`}
-                data-action={action}
-                className="text-micro text-content-secondary"
+            <ValidationSummaryLine
+              provenance={summaryLine.provenance}
+              errorCount={summaryLine.errorCount}
+              warningCount={summaryLine.warningCount}
+              firstMessage={summaryLine.firstMessage}
+              targets={summaryLine.targets}
+              onGoTo={focusNode}
+              onShowList={backendAuthoritative && markers.issues.length > 0 ? showIssueList : null}
+              unavailable={summaryUnavailable}
+              localNoteShown={
+                summaryLine.provenance === 'local' &&
+                (summaryUnavailable !== null || summaryLine.errorCount + summaryLine.warningCount > 0)
+              }
+            />
+            {headerActionRefusals.length > 0 && (
+              <div
+                data-testid="builder-action-refusals"
+                data-refusal-count={headerActionRefusals.length}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'flex-end',
+                  marginLeft: 'auto',
+                  columnGap: '16px',
+                  rowGap: '2px',
+                }}
               >
-                {reason}
-              </span>
-            ))}
+                {headerActionRefusals.map(({ action, reason }) => (
+                  <span
+                    key={action}
+                    id={`${refusalIdPrefix}-refusal-${action}`}
+                    data-action={action}
+                    className="text-micro text-content-secondary"
+                  >
+                    {reason}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -4336,39 +4620,11 @@ function StrategyBuilderCanvas({
       {/*
         Blocking states, each stated in words with the node and field named.
 
-        The local advisory banner renders **only** while the backend has no verdict for this
-        graph. Once a report applies, the backend's verdict is the only verdict on screen, so
-        the author is never shown two answers that disagree (design.md → advisory vs authority).
+        The local advisory banner and the "Validation unavailable" banner that stood here are now
+        one line in the header's refusal row — `ValidationSummaryLine` (Phase 3c, B6). The same
+        rules hold there: the local verdict renders only while the backend has no verdict for
+        this graph, and a failed request is a warning, not an error.
       */}
-      {!backendAuthoritative && !isValid && errors.length > 0 && (
-        <ValidationSurface
-          surface="error"
-          provenance="local"
-          title={`${errors.length} error${errors.length !== 1 ? 's' : ''}: ${errors[0]?.message ?? ''}`}
-          data-testid="local-advisory"
-        />
-      )}
-
-      {/*
-        The validation request failed. The last known report is kept, and said to be old.
-
-        Warning, not error: nothing about the graph has been found wrong — the page failed to
-        ASK. And `status`, not `alert`, for the same reason (§9.3): a read that did not land is
-        not a verdict, so it does not earn the right to interrupt a screen reader mid-sentence.
-        `local`, because the sentence is the page's own account of its failed request.
-      */}
-      {validation.state === VALIDATION_STATES.UNAVAILABLE && (
-        <ValidationSurface
-          surface="warning"
-          provenance="local"
-          title={summary.headline}
-          data-testid="validation-unavailable"
-          data-code={validation.error ? validation.error.code : undefined}
-          data-status={validation.error && validation.error.status !== null ? validation.error.status : undefined}
-        >
-          {summary.detail}
-        </ValidationSurface>
-      )}
 
       {/* The frontend serializer refused the graph, so nothing was sent — the verdict is this
           build's, which is exactly what `provenance="local"` says. */}
@@ -4711,7 +4967,7 @@ function StrategyBuilderCanvas({
                         <span className="text-micro" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
                           {section.display_name}
                         </span>
-                        <span className="text-micro" style={{ marginLeft: 'auto', color: token.content.muted }} data-testid="palette-category-count">
+                        <span className="text-micro" style={{ marginLeft: 'auto', color: token.content.secondary }} data-testid="palette-category-count">
                           {section.matches.length}
                         </span>
                       </button>
@@ -4890,7 +5146,12 @@ function StrategyBuilderCanvas({
         >
           {selectedNode && inspectorTrackShown && (
             <>
-              <div style={{ padding: '12px', borderBottom: `1px solid ${token.line.default}` }}>
+              <div
+                ref={inspectorHeadingRef}
+                tabIndex={-1}
+                data-testid="inspector-heading"
+                style={{ padding: '12px', borderBottom: `1px solid ${token.line.default}` }}
+              >
                 <SectionHeader title="Inspector" subtitle={selectedNode.data.label} level={3} />
               </div>
 
@@ -4939,6 +5200,9 @@ function StrategyBuilderCanvas({
         refusals={refusalHistory}
         onFocusNode={focusNode}
         onFocusEdge={focusEdge}
+        nodeLabels={nodeLabels}
+        collapsed={issuesCollapsed}
+        onCollapsedChange={setIssuesCollapsed}
       />
 
       {/*

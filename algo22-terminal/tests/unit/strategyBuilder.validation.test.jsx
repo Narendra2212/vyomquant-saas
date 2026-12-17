@@ -662,3 +662,148 @@ describe('the status strip carries the validation, feed, save and training state
     expect(cell.getAttribute('title')).toBe('2 nodes, 1 connections, 226 warmup bars');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 7. Phase 3c (B6): one summary line that says what, where, and jumps
+// ---------------------------------------------------------------------------
+
+describe('the validation summary line says what is wrong, where, and goes there', () => {
+  const renderMarked = async () => {
+    answerValidateWith(INVALID_REPORT);
+    renderBuilder({ id: null, name: 'Marked Strategy', graph_json: GRAPH });
+    await registryReady();
+    await waitFor(() => expect(screen.getByTestId('confirmed-verdict')).toBeTruthy(), { timeout: 3000 });
+  };
+
+  it('states the backend verdict once, in the header row, with no banner above the canvas', async () => {
+    await renderMarked();
+    const line = screen.getByTestId('validation-summary');
+    expect(line.dataset.provenance).toBe('confirmed');
+    // It lives in the header's status row, beside the refusal sentences.
+    expect(line.closest('[data-testid="builder-header-status-row"]')).toBeTruthy();
+
+    const verdict = screen.getByTestId('confirmed-verdict');
+    expect(verdict.dataset.errorCount).toBe('3');
+    expect(verdict.dataset.warningCount).toBe('1');
+    expect(verdict.textContent).toContain('3 errors · 1 warning');
+    // The first issue's own words, verbatim.
+    expect(verdict.textContent).toContain(NODE_HINT);
+    // One verdict at a time: the local advisory is not rendered beside the backend's.
+    expect(screen.queryByTestId('local-advisory')).toBeNull();
+    expect(line.textContent).not.toContain('local check');
+  });
+
+  it('names the block by its canvas label, in the line and in the issue list', async () => {
+    await renderMarked();
+    const goTo = screen.getByTestId('validation-summary-goto');
+    expect(goTo.dataset.nodeId).toBe('n-data');
+    expect(goTo.textContent).toBe('Go to OHLCV Feed');
+    expect(screen.getByTestId('node-issue-group').textContent).toContain('OHLCV Feed (n-data)');
+    const row = screen
+      .getAllByTestId('validation-issue')
+      .find((button) => button.dataset.nodeId === 'n-data');
+    expect(row.getAttribute('aria-label')).toContain('go to OHLCV Feed (n-data)');
+  });
+
+  it('goes to the block: selects it and moves focus to the inspector heading', async () => {
+    await renderMarked();
+    fireEvent.click(screen.getByTestId('validation-summary-goto'));
+    const status = await screen.findByTestId('inspector-node-status');
+    expect(status.dataset.nodeId).toBe('n-data');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('inspector-heading')));
+    expect(screen.getByTestId('inspector-heading').textContent).toContain('OHLCV Feed');
+  });
+
+  it('opens the collapsed issue list from the line and puts focus on its header', async () => {
+    await renderMarked();
+    const panel = screen.getByTestId('validation-issues');
+    expect(panel.dataset.collapsed).toBe('true');
+    fireEvent.click(screen.getByTestId('validation-summary-show-list'));
+    expect(panel.dataset.collapsed).toBe('false');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('validation-issues-toggle')));
+    // The panel's own toggle still collapses it.
+    fireEvent.click(screen.getByTestId('validation-issues-toggle'));
+    expect(panel.dataset.collapsed).toBe('true');
+  });
+
+  it('folds "Validation unavailable" into the same line, with the local-check note once', async () => {
+    mockClient.post.mockImplementation((url) => {
+      if (url === '/api/strategies/validate') {
+        return Promise.reject(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', status: 503 }));
+      }
+      return Promise.resolve({ status: 'ok' });
+    });
+    renderBuilder({ id: null, name: 'Marked Strategy', graph_json: GRAPH });
+    await registryReady();
+    const unavailable = await waitFor(() => screen.getByTestId('validation-unavailable'), { timeout: 3000 });
+    const line = screen.getByTestId('validation-summary');
+    expect(line.contains(unavailable)).toBe(true);
+    expect(line.dataset.provenance).toBe('local');
+    expect(unavailable.getAttribute('role')).toBe('status');
+    const notes = line.textContent.split('(local check — the backend has not validated this version yet)').length - 1;
+    expect(notes).toBe(1);
+  });
+
+  it('puts errors before warnings and cycles "Go to" through every named block', async () => {
+    const twoNodes = {
+      ...INVALID_REPORT,
+      // The report lists a warning on n-data first; the line must still quote the error.
+      errors: [issue({ code: 'PARAM_OUT_OF_RANGE', node_id: 'n-action', message: 'Quantity must be positive.', fix_hint: 'Set quantity above 0.' })],
+      warnings: [issue({ code: 'WARMUP_EXCEEDS_HISTORY', severity: 'warning', node_id: 'n-data', message: 'Warmup short.', fix_hint: WARMUP_HINT })],
+    };
+    answerValidateWith(twoNodes);
+    renderBuilder({ id: null, name: 'Marked Strategy', graph_json: GRAPH });
+    await registryReady();
+    const verdict = await waitFor(() => screen.getByTestId('confirmed-verdict'), { timeout: 3000 });
+    expect(verdict.textContent).toContain('Set quantity above 0.');
+    expect(verdict.textContent).not.toContain(WARMUP_HINT);
+
+    const goTo = screen.getByTestId('validation-summary-goto');
+    expect(goTo.textContent).toMatch(/^Go to .+ \(1 of 2\)$/);
+    expect(goTo.dataset.nodeId).toBe('n-action');
+    fireEvent.click(goTo);
+    expect(screen.getByTestId('validation-summary-goto').textContent).toMatch(/^Next: .+ \(2 of 2\)$/);
+    expect(screen.getByTestId('validation-summary-goto').dataset.nodeId).toBe('n-data');
+    fireEvent.click(screen.getByTestId('validation-summary-goto'));
+    // Past the last block it wraps back to the first.
+    expect(screen.getByTestId('validation-summary-goto').textContent).toMatch(/^Go to .+ \(1 of 2\)$/);
+  });
+
+  it('never calls a backend verdict a local check when a re-check of the same version fails', async () => {
+    await renderMarked();
+    // The backend goes away. An edit changes the version (its check fails); editing back returns
+    // to the version the backend DID validate, and that re-check fails too.
+    mockClient.post.mockImplementation((url) => {
+      if (url === '/api/strategies/validate') {
+        return Promise.reject(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', status: 503 }));
+      }
+      return Promise.resolve({ status: 'ok' });
+    });
+    fireEvent.click(document.querySelector('.react-flow__node[data-id="n-action"]'));
+    const quantity = await waitFor(() => screen.getByDisplayValue('5'));
+    fireEvent.change(quantity, { target: { value: '6' } });
+    await waitFor(() => expect(screen.getByTestId('validation-summary').dataset.provenance).toBe('local'), { timeout: 3000 });
+    fireEvent.change(screen.getByDisplayValue('6'), { target: { value: '5' } });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('validation-summary').dataset.provenance).toBe('confirmed');
+        expect(screen.getByTestId('validation-unavailable')).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.getByTestId('validation-summary').textContent).not.toContain('local check');
+  });
+
+  it('does not move focus when a block is later selected on the canvas', async () => {
+    await renderMarked();
+    fireEvent.click(screen.getByTestId('validation-summary-goto'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('inspector-heading')));
+    // Focus moves elsewhere; selecting through the canvas later must not pull it back.
+    const search = screen.getByLabelText('Search blocks');
+    search.focus();
+    const card = document.querySelector('.react-flow__node[data-id="n-action"]');
+    if (card) fireEvent.click(card);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(search);
+  });
+});

@@ -54,7 +54,7 @@ const label = (text) => (
   <div
     className="text-micro"
     style={{
-      color: token.content.muted,
+      color: token.content.secondary,
       fontFamily: 'monospace',
       letterSpacing: 1,
       textTransform: 'uppercase',
@@ -69,7 +69,7 @@ const STATUS_COLOUR = {
   [TRACE_STATUSES.SUCCESS]: token.content.primary,
   [TRACE_STATUSES.FAIL]: token.status.loss.fg,
   [TRACE_STATUSES.PENDING]: token.status.warning.fg,
-  [TRACE_STATUSES.NOT_EXECUTED]: token.content.muted,
+  [TRACE_STATUSES.NOT_EXECUTED]: token.content.secondary,
 };
 
 const mono = {
@@ -93,7 +93,7 @@ const InputRow = ({ input, index }) => (
     title={input.source ? `from ${input.source}` : undefined}
     style={{ ...mono, color: token.content.secondary, listStyle: 'none' }}
   >
-    <span style={{ color: token.content.muted }}>{input.label}</span>
+    <span style={{ color: token.content.secondary }}>{input.label}</span>
     {' · '}
     <span>{input.type || UNRECORDED_TEXT}</span>
     {' · '}
@@ -118,7 +118,7 @@ const ExecutionPanel = ({ execution, position }) => (
       {execution.nodeType && (
         <>
           {' · '}
-          <span style={{ color: token.content.muted }}>{execution.nodeType}</span>
+          <span style={{ color: token.content.secondary }}>{execution.nodeType}</span>
         </>
       )}
     </p>
@@ -137,7 +137,7 @@ const ExecutionPanel = ({ execution, position }) => (
     <div style={{ marginTop: 4 }}>
       {label(`Inputs (${execution.inputs.length})`)}
       {execution.inputs.length === 0 ? (
-        <p className="text-micro" data-testid={`trace-no-inputs-${position}`} style={{ ...mono, color: token.content.muted }}>
+        <p className="text-micro" data-testid={`trace-no-inputs-${position}`} style={{ ...mono, color: token.content.secondary }}>
           The run bound no inputs to this block.
         </p>
       ) : (
@@ -179,7 +179,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
         style={{ borderTop: `1px solid ${token.line.default}`, paddingTop: 8, marginTop: 4 }}
       >
         {label('Execution trace')}
-        <p className="text-micro" data-testid="trace-absent" style={{ ...mono, color: token.content.muted }}>
+        <p className="text-micro" data-testid="trace-absent" style={{ ...mono, color: token.content.secondary }}>
           {/* The client's own state: nothing has been run, which is not a verdict about the
               block. A preview records the trace, so asking for one is what fills this in. */}
           No execution has been recorded for this block yet. Run a preview and the inputs,
@@ -224,7 +224,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
         </p>
       )}
 
-      <p className="text-micro" data-testid="trace-duration" style={{ ...mono, color: token.content.muted, marginTop: 4 }}>
+      <p className="text-micro" data-testid="trace-duration" style={{ ...mono, color: token.content.secondary, marginTop: 4 }}>
         {`Recorded duration: ${trace.durationText}`}
       </p>
 
@@ -235,7 +235,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
           className="text-micro"
           data-testid="trace-runtime-state"
           data-runtime-state={live.state || undefined}
-          style={{ ...mono, color: token.content.muted, marginTop: 2 }}
+          style={{ ...mono, color: token.content.secondary, marginTop: 2 }}
         >
           {`Live runtime state: ${live.label}${live.detail ? ` — ${live.detail}` : ''}`}
         </p>
@@ -280,7 +280,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
       )}
 
       {trace.executions.length === 0 ? (
-        <p className="text-micro" data-testid="trace-not-executed" style={{ ...mono, color: token.content.muted, marginTop: 6 }}>
+        <p className="text-micro" data-testid="trace-not-executed" style={{ ...mono, color: token.content.secondary, marginTop: 6 }}>
           {/* Distinct from "produced nothing": the tracer holds no entry at all for this
               block, so it was never started. */}
           The run recorded no execution of this block.
@@ -325,7 +325,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
             className="text-micro"
             data-testid="trace-provenance-message"
             data-available={trace.signalProvenance.available ? 'true' : 'false'}
-            style={{ ...mono, color: token.content.muted }}
+            style={{ ...mono, color: token.content.secondary }}
           >
             {trace.signalProvenance.message}
           </p>
@@ -342,7 +342,7 @@ export function NodeTrace({ trace = null, runtime = null }) {
                 {/* The market, never a venue. */}
                 {`${record.recordedAt || UNRECORDED_TEXT} · ${record.symbol || UNRECORDED_TEXT} · ${record.status || UNRECORDED_TEXT}`}
                 {record.executions.length > 0 && (
-                  <span style={{ color: token.content.muted }}>{` · ${record.executions[0].durationText}`}</span>
+                  <span style={{ color: token.content.secondary }}>{` · ${record.executions[0].durationText}`}</span>
                 )}
               </li>
             ))}

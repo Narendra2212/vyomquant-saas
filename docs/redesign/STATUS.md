@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 2, step 3 (the builder showcase, `#build`): PR open, waiting for owner review.** Step 2 (the self-wiring hero graph) merged in PR #577; this branch has `main` merged in.
+**Phase 3 (the builder and app shell), in the approved order 3e scroll fix, 3a, 3c, 3b, 3d, rest of 3e.** 3e scroll fix, 3a and 3c have PRs open; 3c is stacked on 3a. Next: 3b.
 
 ## Done
 
@@ -26,9 +26,10 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Phase 1a merged (PR #575, 2026-12-17).
 - [x] Phase 2, step 1: ADR-0008 and the steering exception merged (PR #576, 2026-12-17).
 - [x] Phase 2, step 2: the self-wiring graph merged (PR #577, 2026-12-17).
-- [ ] Phase 2, step 3: the builder showcase (`#build`) at the top of the Logic chapter (PR open).
+- [x] Phase 2, step 3: the builder showcase (`#build`) at the top of the Logic chapter merged (PR #580).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 3, step 2 (3a, PR open): compact palette rows with details behind a disclosure (9 rows visible at 1440x900, was 2), named port chips (`close · PRICE_SERIES`), named handle rows on canvas nodes with 2+ ports on a side, and Enter/Space on a row adds the block at the canvas centre. Screenshots are in `phase3/3a/`. Deferred: `NodePreview.jsx` muted text (one axe node, dark theme), to 3c.
+- [ ] Phase 3, step 3 (3c, PR open, stacked on 3a): the two banners above the canvas become one header line shared with the action-refusal reasons: "N errors · M warnings — first message", a "Go to <block>" button that cycles through affected blocks, and "Show list" when the backend report is authoritative. The local-check note appears once. Issue rows name the block ("MACD (n-2)"). Go to centres the block (no animation under reduced motion) and moves focus to the inspector heading. Text in `NodePreview.jsx`, `NodeTrace.jsx` and the palette count moves from the muted token to secondary; axe on the builder is now 0 in both themes. Screenshots are in `phase3/3c/`. Not done: making the status strip's check count a link to the panel.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
