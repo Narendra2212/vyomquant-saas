@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 2, step 2 (the hero graph wires itself once): PR open, waiting for owner review.** It is built to ADR-0008 (merged in PR #576): CSS only, no new dependency. Screenshots are in `phase2/`. After this comes the builder showcase (`#build`).
+**Phase 2, step 3 (the builder showcase, `#build`): PR open, waiting for owner review.** Step 2 (the self-wiring hero graph) merged in PR #577; this branch has `main` merged in.
 
 ## Done
 
@@ -25,12 +25,21 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [ ] Q2 follow-up: `/download` must carry every install warning and checksum line before the download band can shrink on `/`. Until then the band stays whole.
 - [x] Phase 1a merged (PR #575, 2026-12-17).
 - [x] Phase 2, step 1: ADR-0008 and the steering exception merged (PR #576, 2026-12-17).
-- [ ] Phase 2, step 2: the self-wiring graph (PR open).
-- [ ] Phase 2: the builder showcase (`#build`).
+- [x] Phase 2, step 2: the self-wiring graph merged (PR #577, 2026-12-17).
+- [ ] Phase 2, step 3: the builder showcase (`#build`) at the top of the Logic chapter (PR open).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
+
+- 2026-12-17: The builder showcase draws the builder's own card. `NodeCard` was moved verbatim out of `StrategyBuilder.jsx` into `components/builder/NodeCard.jsx` ("Extract shared card"), and the refusal wording into `lib/connectionRefusal.js`; the builder re-exports both, so its exports are unchanged. It sits at the top of the Logic chapter ("Inside the Logic chapter") and does not move: the hero stays the one signature moment.
+- 2026-12-17: The refusal on the showcase is whatever the builder's check says over the backend registry, and the test runs the check over the backend's full fixture as well as the four-block slice. That test caught a slice that read as a type mismatch; the real rule is category flow ("INDICATOR cannot feed ACTION"), so that is what the page shows.
+- 2026-12-17: The showcase is lazy-loaded. Its check brings the builder's legality and validation code (about 18 kB gzip), which would have nearly doubled the landing chunk. Landing chunk: +0.4 kB gzip against `main` (21.67 → 22.07); the lazy part is 20.4 kB across three chunks; LCP and CLS unchanged. The fallback reserves its measured height.
+- 2026-12-17: The card's `block_id` line moved from `content-muted` to `content-secondary` (3.01:1 → passes). The landing gate caught it; the builder canvas had never been swept with nodes on it, so it is fixed in the builder too.
+- 2026-12-17: The reviewer agent found that builder cards had **no border at rest**. `color + '90'` appended hex alpha to a `var()` token, which is invalid CSS, so the browser dropped the whole border; on hover a 2px border appeared and the card grew 4px. It now uses `color-mix(in srgb, <token> 56%, transparent)`, so builder cards show their stage-band border at rest. The showcase passes `interactive={false}`: no hover state, transition or pointer cursor.
+- 2026-12-17: The showcase fails closed. If the check stops accepting a drawn wire, or stops refusing the shortcut, it draws nothing. A local error boundary keeps a failed chunk load from taking down the whole landing page.
+- 2026-12-17: Follow-up, not this PR: in the light theme, with the page scrolled, axe measures the landing nav's links at 2.21:1 (9 nodes at 1280, 1 at 768). Identical on `main`. The a11y gate measures only the top of the page in dark, so it does not see this.
+- 2026-12-17: Follow-up, not this PR: opening `/` with an anchor (`/#logic`, `/#pricing`) does not scroll to it on first load; measured the same on `main`.
 
 - 2026-12-17: The owner accepted ADR-0008 by merging PR #576: the hero motion is CSS keyframes, not `motion`, and there is no gradient exception.
 - 2026-12-17: Production serves `/` prerendered, and `createRoot` then replaces that DOM. The graph marks `<html data-sg-played>` so the snapshot carries it; the fresh copy continues the sequence from first contentful paint instead of restarting it. Measured locally on a prerendered build: no element's progress ever went backwards across the swap.
