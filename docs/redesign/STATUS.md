@@ -28,6 +28,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Phase 2, step 2: the self-wiring graph merged (PR #577, 2026-12-17).
 - [ ] Phase 2, step 3: the builder showcase (`#build`) at the top of the Logic chapter (PR open).
 - [ ] Phase 3: the builder and app shell.
+- [ ] Phase 3, step 1 (3e scroll fix, PR open): `<main>` is the containing block for absolute descendants, so `sr-only` spans no longer scroll the document (Live Trading 398px at 1280, Profile, Dashboard and Billing at 1024). It also fixes a contrast failure on `/app/risk` that the earlier failure hid. The a11y sweep passes 20/20 locally.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
