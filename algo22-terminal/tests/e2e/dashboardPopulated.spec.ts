@@ -134,6 +134,42 @@ for (const { scenario, widths } of MATRIX) {
         // Elements that overlap the page's own <h1>. A collision is invisible to every
         // width metric — nothing extends past the viewport — and it is the defect that has
         // recurred most in this work, so it is asserted rather than eyeballed.
+        /*
+         * HEADER COLLISIONS, not just title collisions.
+         *
+         * This counted overlaps against the `<h1>` only, and that was too narrow: at 768px
+         * the LIVE badge was drawn on top of the environment chip group for the whole of
+         * this work and every run reported "title-overlaps 0", because the title itself was
+         * fine. The defect was in the screenshot the entire time.
+         *
+         * So every LEAF in the header is compared against every other leaf. Leaves only —
+         * an ancestor legitimately encloses its descendants, and comparing containers would
+         * report a hit for every nesting level.
+         */
+        const headerLeaves = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-ds="page-header"] *'),
+        ).filter((el) => {
+          if (el.querySelector('*') !== null) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (el.textContent ?? '').trim() !== '';
+        });
+
+        const headerHits: string[] = [];
+        for (let i = 0; i < headerLeaves.length; i += 1) {
+          for (let j = i + 1; j < headerLeaves.length; j += 1) {
+            const ra = headerLeaves[i].getBoundingClientRect();
+            const rb = headerLeaves[j].getBoundingClientRect();
+            const hit = ra.left < rb.right - 2 && rb.left < ra.right - 2
+              && ra.top < rb.bottom - 2 && rb.top < ra.bottom - 2;
+            if (hit) {
+              headerHits.push(
+                `${(headerLeaves[i].textContent ?? '').trim().slice(0, 20)} ↔ `
+                  + `${(headerLeaves[j].textContent ?? '').trim().slice(0, 20)}`,
+              );
+            }
+          }
+        }
+
         const h1 = document.querySelector('h1');
         let overlapsTitle = 0;
         if (h1) {
@@ -210,6 +246,7 @@ for (const { scenario, widths } of MATRIX) {
           headerHeight: (document.querySelector('[data-ds="page-header"]') as HTMLElement | null)?.offsetHeight ?? null,
           metricCount: valueNodes.length,
           collisions: collisions.slice(0, 8),
+          headerHits: headerHits.slice(0, 6),
         };
       });
 
@@ -219,6 +256,7 @@ for (const { scenario, widths } of MATRIX) {
           + `metric-collisions ${probe.collisions.length}, header ${probe.headerHeight}px`,
       );
       for (const c of probe.collisions) console.log(`      COLLISION  ${c}`);
+      for (const h of probe.headerHits) console.log(`      HEADER-HIT ${h}`);
 
       await page.screenshot({ path: `test-results/populated/${scenario}-${width}.png`, fullPage: false });
 
