@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 3 plan written: waiting for owner approval and answers to Q1–Q6** (`phase3-plan.md`). The inventories are in `inventory/builder.md` and `inventory/app-shell.md`, with screenshots in `phase3/inventory-shots/`. Phase 2's builder showcase (PR #580) is open, separately.
+**Phase 3 plan approved (2026-12-17, "Approve plan as proposed").** Building in the order Q6 set: first the document-scroll fix from 3e (Profile, Live Trading), then 3a, 3c, 3b, 3d, then the rest of 3e.
 
 ## Done
 
@@ -33,6 +33,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Decisions
 
+- 2026-12-17: Phase 3 plan approved as proposed. Q1: Leaderboard and Copy Trading go under Practise & Discover after Marketplace; TradingView alerts go under Build & Test after Backtester. Q2: keep the 768px gate for now; lifting it for read-only pages is revisited in Phase 4. Q3: add keyboard "add block". Q4: keep the on-canvas zoom controls and remove the toolbar's duplicate zoom in, zoom out and fit. Q5: Paper Trading's chip becomes "PRICE STREAM DISCONNECTED". Q6: scroll fix first, then 3a, 3c, 3b, 3d, then the rest of 3e.
 - 2026-12-17: The owner accepted ADR-0008 by merging PR #576: the hero motion is CSS keyframes, not `motion`, and there is no gradient exception.
 - 2026-12-17: Production serves `/` prerendered, and `createRoot` then replaces that DOM. The graph marks `<html data-sg-played>` so the snapshot carries it; the fresh copy continues the sequence from first contentful paint instead of restarting it. Measured locally on a prerendered build: no element's progress ever went backwards across the swap.
 - 2026-12-17: Two kept section headings stay where they are ("Keep headings"): "Four things that decide whether a bot survives" opens chapter 4 (Checks), and the product-tour intro opens chapter 3 (Logic). Each now describes more than its own chapter; the owner chose not to move them into a page-level intro.
