@@ -129,7 +129,7 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import {
-  AlertTriangle, ArrowLeft, BarChart2, ChevronDown, ChevronRight, Lock, Maximize,
+  AlertTriangle, ArrowLeft, BarChart2, ChevronDown, ChevronRight, Maximize,
   PanelLeft, PanelRight, RefreshCw, Redo, Rocket, Save, Search, Trash2, Undo, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { Inp, Tag2 } from '../components/common/primitives';
@@ -247,6 +247,12 @@ import {
   validationSummary,
 } from '../lib/graphValidation';
 import { strategiesApi } from '../api/modules/strategies';
+import { NodeCard, handleOffset } from '../components/builder/NodeCard';
+import {
+  REFUSAL_HEADLINE_PREFIX,
+  REFUSAL_HINT_PREFIX,
+  connectionRefusalLines,
+} from '../lib/connectionRefusal';
 import { readRefusal } from '../design/entitlements';
 import { apiErrorDetail, apiErrorMessage } from '../design/apiErrors';
 import { UpgradePrompt } from '../components/gates/UpgradePrompt';
@@ -304,11 +310,10 @@ export const FEED_READ_INTERVAL_MS = 15000;
 // (task 24.4a, design.md §9.3, Requirement 5.4)
 // ---------------------------------------------------------------------------
 
-/** Line one's lead-in. The only frontend-authored words in a refusal. */
-export const REFUSAL_HEADLINE_PREFIX = 'Cannot connect: ';
-
-/** Line two's lead-in, `§9.3`'s arrow. */
-export const REFUSAL_HINT_PREFIX = '→ ';
+// `REFUSAL_HEADLINE_PREFIX`, `REFUSAL_HINT_PREFIX` and `connectionRefusalLines` live in
+// `lib/connectionRefusal.js`, so the landing page's builder showcase can word a refusal exactly as
+// this page does without importing it. They are re-exported here for this page's own callers.
+export { REFUSAL_HEADLINE_PREFIX, REFUSAL_HINT_PREFIX, connectionRefusalLines };
 
 /**
  * How long the transient callout stays on screen after a refused drop, in milliseconds.
@@ -343,39 +348,6 @@ export const REFUSAL_CALLOUT_MS = 6000;
  */
 export const REFUSAL_HISTORY_LIMIT = 4;
 
-/**
- * The two lines of a refusal, **verbatim from the server** (Requirement 5.4, `§9.3`).
- *
- *     Cannot connect: {issue.message}
- *     → {issue.fix_hint}
- *
- * Line two is **omitted** when `fix_hint` is absent. It is not replaced with frontend-authored
- * rule text, not replaced with the message again, and not replaced with a generic sentence:
- * this page does not know the rules, `backend_app/backend/strategy_dag/validator.py` does, and
- * a hint invented here would be a second rule set that can disagree with it (the exact drift
- * `lib/connectionLegality.js`'s header refuses for the rules themselves).
- *
- * A function rather than inline JSX so the wording is assertable without a DOM — task 24.5's
- * Property 9 asserts a surfaced reason contains the issue's `fix_hint` when present and its
- * `message` when not, and that is a statement about this return value.
- *
- * Total over every input: a non-issue answers `[]`, which renders nothing at all rather than
- * an empty callout. A non-string `message` or `fix_hint` is treated as absent for the same
- * reason — `String(undefined)` on screen is worse than a line that is not there.
- *
- * @param {object|null|undefined} issue A `schema.make_issue` shape:
- *   `{ code, severity, node_id, edge_id, field, message, expected, actual, fix_hint }`.
- * @returns {Array<string>} `[]`, `[headline]`, or `[headline, hint]`. Never longer.
- */
-export function connectionRefusalLines(issue) {
-  if (issue === null || typeof issue !== 'object' || Array.isArray(issue)) return [];
-  const message = typeof issue.message === 'string' ? issue.message : '';
-  const fixHint = typeof issue.fix_hint === 'string' ? issue.fix_hint : '';
-  if (message.trim() === '' && fixHint.trim() === '') return [];
-  const lines = [`${REFUSAL_HEADLINE_PREFIX}${message}`];
-  if (fixHint.trim() !== '') lines.push(`${REFUSAL_HINT_PREFIX}${fixHint}`);
-  return lines;
-}
 
 /**
  * What makes two refusals the same refusal, for the issue list's de-duplication.
@@ -875,70 +847,6 @@ const ApiSyncIndicator = ({ color, text, active = true }) => (
 );
 
 /**
- * The node chrome. `severity` is the backend report's verdict for this node; `unvalidated`
- * says the graph has changed since the last verdict, drawn as the design's dotted border.
- * Neither state is carried by the border alone — `DynamicNode` also renders the count and
- * the severity as text with an accessible name.
- *
- * `color` and `bandBorder` are the node's stage band edge (§9.1). The body is
- * `surface.raised` for **every** stage, so the only colour on a node is its band edge and
- * its validation marker (Requirement 1.5). A stage is told apart by its lane, its number,
- * its name and its icon — never by a body tint.
- */
-const PremiumNodeWrapper = ({
-  children,
-  color,
-  bandBorder = 'solid',
-  selected = false,
-  hasError = false,
-  severity = null,
-  unvalidated = false,
-}) => {
-  const [isHovered, setIsHovered] = useState(false);
-  const borderColor =
-    severity === SEVERITY_ERROR || hasError
-      ? token.status.error.fg
-      : severity === SEVERITY_WARNING
-        ? token.status.warning.fg
-        : selected
-          ? token.brand.base
-          : isHovered
-            ? color
-            : color + '90';
-  // The band's border style is stage 4's and the Unresolved band's fourth axis, so those two
-  // are distinguishable without a hue of their own. A validation state outranks it: an
-  // unvalidated node keeps the dotted border it has today.
-  const borderStyle = unvalidated && severity === null && !hasError ? 'dotted' : bandBorder;
-  const shadowStyle = selected
-    ? `0 0 0 2px ${token.brand.base}, ${token.shadow.raised}`
-    : isHovered
-      ? token.shadow.raised
-      : token.shadow.panel;
-
-  return (
-    <div
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      style={{
-        minWidth: 170,
-        background: token.surface.raised,
-        border: `2px ${borderStyle} ${borderColor}`,
-        borderRadius: token.radius.lg,
-        color: token.content.primary,
-        padding: '8px 10px',
-        boxShadow: shadowStyle,
-        fontFamily: token.font.mono,
-        transition: token.transition.base,
-        cursor: 'pointer',
-        position: 'relative',
-      }}
-    >
-      {children}
-    </div>
-  );
-};
-
-/**
  * The stage lane header strip (§9.1, Requirement 5.1).
  *
  * Persistent and in a fixed left-to-right order, so the five stages read as a pipeline before
@@ -1021,9 +929,6 @@ const StageLaneStrip = ({ bands }) => (
   </ul>
 );
 
-/** Evenly spaced handle offsets, so a block with several ports has several reachable handles. */
-const handleOffset = (index, total) => `${((index + 1) / (total + 1)) * 100}%`;
-
 /** The stroke a reported edge is drawn with — its own severity's colour (Requirement 8.10). */
 const markerStroke = (marker) =>
   marker.severity === SEVERITY_ERROR ? token.status.error.fg : token.status.warning.fg;
@@ -1073,59 +978,26 @@ export const shellTemplateColumns = (paletteShown, inspectorShown) => [
   `${inspectorShown ? INSPECTOR_TRACK_PX : 0}px`,
 ].join(' ');
 
-/**
- * A colour for one runtime state (task 8.5).
- *
- * An addition to the reading, never the reading itself: the label word and the bar count are
- * text in the same element, and the accessible name carries both. A state this build does not
- * know gets the neutral tone rather than a passing one.
- */
-const runtimeTone = (state) => {
-  if (state === 'READY') return token.brand.base;
-  if (state === 'WARMING' || state === 'TRAINING') return token.status.warning.fg;
-  if (state === 'AWAITING_MODEL' || state === 'NOT_READY') return token.content.secondary;
-  return token.content.muted;
-};
 
 /**
  * One canvas node, drawn from the descriptor recorded on the node.
  *
- * Every declared port gets its own handle carrying the port name as its `id`, which is what
- * makes `sourceHandle` / `targetHandle` — and therefore `source_port` / `target_port` — real.
- * During a drag, an input handle that cannot accept the dragged port is dimmed *and* marked
+ * The card itself is `components/builder/NodeCard.jsx`, shared with the landing page's builder
+ * showcase so the two cannot drift. This wrapper adds what only a live canvas has: one React Flow
+ * `Handle` per declared port, carrying the port name as its `id`, which is what makes
+ * `sourceHandle` / `targetHandle` — and therefore `source_port` / `target_port` — real. During a
+ * drag, an input handle that cannot accept the dragged port is dimmed *and* marked
  * `aria-disabled` with the rejecting reason in its accessible name, so the state is not carried
  * by colour alone (Requirement 6.1).
  */
 const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
   const drag = useContext(DragLegalityContext);
-  const category = typeof data.category === 'string' && data.category.trim() !== ''
-    ? data.category.trim()
-    : null;
-  /*
-    §9.1's two authorities, kept apart. The stage band decides *layout* — the number, the lane
-    and the border style; the category decides *identity* — the name and the icon. A category
-    this build does not recognise resolves to the neutral sixth band and still draws, with its
-    real name on it: a block the backend says exists must be drawable.
-  */
-  const band = stageBandFor(category);
-  const categoryName = category === null ? 'not reported' : category.replace(/_/g, ' ');
-  const StageIcon = getCategoryIcon(category);
-  const color = band.fg;
-  const inputs = Array.isArray(data.inputs) ? data.inputs : [];
-  const outputs = Array.isArray(data.outputs) ? data.outputs : [];
-  const marker = data.validation || null;
-  const hasError = Boolean(data.hasError) || (marker !== null && marker.severity === SEVERITY_ERROR);
-
   return (
-    <PremiumNodeWrapper
-      color={color}
-      bandBorder={band.border}
+    <NodeCard
+      id={id}
+      data={data}
       selected={selected}
-      hasError={hasError}
-      severity={marker ? marker.severity : null}
-      unvalidated={Boolean(data.unvalidated)}
-    >
-      {inputs.map((port, index) => {
+      renderInputPort={(port, index, total, color) => {
         const verdict = drag ? drag.verdictFor(id, port.port) : null;
         const dimmed = drag !== null && (verdict === null || !verdict.legal);
         const reason = verdict && verdict.message ? verdict.message : 'not compatible with the connection being dragged';
@@ -1143,7 +1015,7 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
             data-port-type={port.type}
             data-port-legal={drag === null ? undefined : String(!dimmed)}
             style={{
-              top: handleOffset(index, inputs.length),
+              top: handleOffset(index, total),
               background: dimmed ? token.content.muted : color,
               opacity: dimmed ? 0.3 : 1,
               border: `1px solid ${token.surface.panel}`,
@@ -1152,183 +1024,8 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
             }}
           />
         );
-      })}
-
-      {/*
-        The node's stage band strip: the stage number, the stage icon and the category's own
-        name (§9.1). All three are text or glyph, and the bottom rule is the one place a stage
-        spends colour on a node — the body underneath is `surface.raised` whatever the stage.
-      */}
-      <div
-        data-testid="node-stage"
-        data-node-id={id}
-        data-stage-id={band.id}
-        data-stage-order={band.order}
-        data-category={category || undefined}
-        aria-label={`Stage ${band.order} ${band.label}; block category ${categoryName}`}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
-          marginBottom: '4px',
-          paddingBottom: '3px',
-          borderBottom: `1px ${band.border} ${color}`,
-          color,
-          letterSpacing: 1,
-          // Requirement 3.3 — `uppercase` STAYS, and it covers both children. `band.label` is two
-          // words at most and the transform does real work on it. On `categoryName` it is mostly a
-          // NO-OP: the value is `category.replace(/_/g, ' ')` over a constant the registry serves
-          // in caps, so `FEATURE ENGINEERING` was already capitals in the source string and the
-          // class transforms nothing. The one case it does transform is `not reported`, two words,
-          // which is inside the ceiling — so there is no readability win to claim on this line,
-          // and no reason to remove it either. `aria-label` above spells both out unchanged.
-          textTransform: 'uppercase',
-        }}
-      >
-        <StageIcon size={10} aria-hidden="true" />
-        <span className="text-micro" data-testid="node-stage-label">
-          {band.order} · {band.label}
-        </span>
-        <span
-          className="text-micro"
-          data-testid="node-category"
-          style={{ marginLeft: 'auto', color: token.content.secondary }}
-        >
-          {categoryName}
-        </span>
-      </div>
-      <div className="text-body" style={{ fontWeight: 900 }}>{data.label || data.block_id}</div>
-      <div className="text-micro" style={{ color: token.content.muted }}>{data.block_id}</div>
-      {data.ui && data.ui.group && typeof data.ui.group.name === 'string' ? (
-        // CI-01: which saved custom indicator this block was inserted from. Presentation only.
-        <div
-          className="text-micro"
-          data-testid="node-custom-indicator"
-          style={{ color: token.brand.base, fontWeight: 600 }}
-        >
-          ◆ {data.ui.group.name}
-        </div>
-      ) : null}
-
-      {/*
-        ML-01. A trained model is not a deterministic indicator: its output was learned
-        from historical data, and the checksum/schema/performance gates in
-        `model_readiness.py` only prove it is intact and above a minimum quality bar —
-        never that it will keep working. The badge is persistent (every ML_DL node,
-        always visible on the canvas, not only in the inspector) and in words, mirroring
-        `RiskSettings.jsx`'s "Not enforced yet" disclosures rather than a colour alone.
-      */}
-      {category === 'ML_DL' && (
-        <div
-          data-testid="node-trained-model-badge"
-          data-node-id={id}
-          aria-label={`Block ${id} is a trained model: past performance does not guarantee future results`}
-          title="This block's output is learned from historical data, not a fixed formula. Past performance does not guarantee future results."
-          className="text-micro font-semibold"
-          style={{ marginTop: '3px', color: token.content.secondary, whiteSpace: 'normal' }}
-        >
-          Trained model — past performance does not guarantee future results
-        </div>
-      )}
-
-      {/*
-        The node marker (Requirement 8.10). Severity *and* count are text, and the badge
-        carries its own accessible name, so nothing here is signalled by colour alone. The
-        first `fix_hint` is shown inline; the full list lives in the issues panel.
-      */}
-      {marker && (
-        <div
-          data-testid="node-marker"
-          data-node-id={id}
-          data-severity={marker.severity}
-          data-issue-count={marker.count}
-          data-source={marker.source}
-          data-codes={marker.codes.join(' ')}
-          aria-label={`Block ${id}: ${markerLabel(marker)}`}
-          title={marker.issues.map((issue) => issue.fix_hint || issue.message).join('\n')}
-          className="text-micro"
-          style={{
-            marginTop: '3px',
-            color: marker.severity === SEVERITY_ERROR ? token.status.error.fg : token.status.warning.fg,
-            fontWeight: 700,
-          }}
-        >
-          <span aria-hidden="true">{marker.severity === SEVERITY_ERROR ? '✕' : '⚠'} </span>
-          {markerLabel(marker)}
-        </div>
-      )}
-      {marker && marker.issues[0] && (
-        <div className="text-micro" style={{ color: token.content.secondary, marginTop: '2px', whiteSpace: 'normal' }}>
-          {/* Backend text, verbatim (Requirement 8.9). */}
-          {marker.issues[0].fix_hint || marker.issues[0].message}
-        </div>
-      )}
-      {!marker && hasError && (
-        <div className="text-micro" style={{ color: token.status.error.fg, marginTop: '2px' }}>
-          ⚠ {data.errorMessage || 'Error'}
-        </div>
-      )}
-
-      {/*
-        The runtime state (task 8.5, Requirement 20.12). Four facts, in the backend's own
-        words: warming with a bar count, ready, awaiting a model, training with an epoch
-        counter — plus the deployed lock, which is a property of the version and is shown
-        on the node as the affordance `design.md`'s Visual states table asks for.
-
-        Everything here is text, and every figure comes from the frame. Nothing on this
-        node decides whether a block is warming, how many bars it still needs, or whether
-        the canvas is locked: `dag_engine` decides the first two and `strategy_lifecycle`
-        the third, and re-deciding either here is how the canvas would come to disagree
-        with the runtime it is describing.
-      */}
-      {data.runtime && data.runtime.known && (
-        <div
-          data-testid="node-runtime-state"
-          data-node-id={id}
-          data-runtime-state={data.runtime.state}
-          data-bars-seen={data.runtime.barsSeen === null ? undefined : data.runtime.barsSeen}
-          data-bars-needed={data.runtime.barsNeeded === null ? undefined : data.runtime.barsNeeded}
-          data-bars-remaining={
-            data.runtime.barsRemaining === null ? undefined : data.runtime.barsRemaining
-          }
-          data-epoch={data.runtime.training?.epoch ?? undefined}
-          data-epochs-total={data.runtime.training?.epochsTotal ?? undefined}
-          aria-label={
-            `Block ${id} runtime state: ${data.runtime.label}` +
-            (data.runtime.detail ? ` — ${data.runtime.detail}` : '')
-          }
-          title={data.runtime.detail || undefined}
-          className="text-micro"
-          style={{
-            marginTop: '3px',
-            color: runtimeTone(data.runtime.state),
-            fontWeight: 700,
-            whiteSpace: 'normal',
-          }}
-        >
-          {data.runtime.label}
-          {data.runtime.detail ? <span style={{ color: token.content.secondary, fontWeight: 400 }}> — {data.runtime.detail}</span> : null}
-        </div>
-      )}
-      {data.deployedLock && (
-        <div
-          data-testid="node-deployed-lock"
-          data-node-id={id}
-          aria-label={`Block ${id} is locked: this version is deployed and cannot be edited`}
-          title={data.deployedLockReason || undefined}
-          className="text-micro"
-          style={{ marginTop: '2px', color: token.status.warning.fg, fontWeight: 700 }}
-        >
-          {/* A real glyph, not an emoji: an emoji's rendering is font-dependent and its
-              accessible name is whatever the platform decides. `aria-hidden`, as the emoji was —
-              the `aria-label` above already says the block is locked. The badge is too small for
-              a `ValidationSurface`; §9.4's full notice is the band at the top of the page. */}
-          <Lock size={10} aria-hidden="true" className="mr-1 inline-block align-middle" />
-          Locked (deployed)
-        </div>
-      )}
-
-      {outputs.map((port, index) => (
+      }}
+      renderOutputPort={(port, index, total, color) => (
         <Handle
           key={`out-${port.port}`}
           id={port.port}
@@ -1339,15 +1036,15 @@ const DynamicNode = React.memo(function DynamicNode({ id, data, selected }) {
           data-port-name={port.port}
           data-port-type={port.type}
           style={{
-            top: handleOffset(index, outputs.length),
+            top: handleOffset(index, total),
             background: color,
             border: `1px solid ${token.surface.panel}`,
             width: '0.625rem',
             height: '0.625rem',
           }}
         />
-      ))}
-    </PremiumNodeWrapper>
+      )}
+    />
   );
 });
 
