@@ -1,0 +1,94 @@
+/*
+ * Phase 3b (B4): React Flow's canvas chrome in the design tokens.
+ *
+ * `reactflow/dist/style.css` paints the controls and the attribution in fixed light-theme
+ * colours (white buttons, #eee borders), so in the dark theme they were bright tiles on a
+ * dark canvas. These rules restyle them on React Flow's documented class names, scoped to
+ * the builder canvas, using only the `--color-*` tokens from `styles/tokens.css`. Nothing is
+ * hidden: the attribution stays, as a legible secondary-text label.
+ *
+ * This file is imported after `reactflow/dist/style.css`, so equal-specificity rules win.
+ */
+
+.vq-builder-canvas .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--color-line-default);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--color-surface-panel);
+}
+
+.vq-builder-canvas .react-flow__controls-button {
+  /* 32px square: above the 24px WCAG 2.2 target minimum, which matters in review mode on a
+     tablet where this is the only zoom cluster. The library sets content-box sizing. */
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  background: var(--color-surface-panel);
+  border-bottom: 1px solid var(--color-line-default);
+  color: var(--color-content-secondary);
+}
+
+.vq-builder-canvas .react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+
+.vq-builder-canvas .react-flow__controls-button svg {
+  /* Lucide icons are stroked, not filled. */
+  fill: none;
+  stroke: currentColor;
+  max-width: 14px;
+  max-height: 14px;
+}
+
+.vq-builder-canvas .react-flow__controls-button:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-content-primary);
+}
+
+.vq-builder-canvas .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+.vq-builder-canvas .react-flow__controls-button:disabled {
+  color: var(--color-content-muted);
+  background: var(--color-surface-panel);
+  cursor: not-allowed;
+}
+
+.vq-builder-canvas .react-flow__attribution {
+  background: transparent;
+  padding: 2px 6px;
+}
+
+.vq-builder-canvas .react-flow__attribution a {
+  color: var(--color-content-secondary);
+  font-size: 10px;
+}
+
+/*
+ * Phase 3b (B5): stage lanes. Each lane is a size container; one too narrow for its label
+ * (measured: "5 · ACTION" and "1 · MARKET DATA" need up to ~140px with the icon and padding)
+ * keeps its icon and number visible and moves " · Name" into visually hidden text, so it is
+ * never ellipsised and assistive technology still reads the whole label. The lane's `title`
+ * shows the full label on hover.
+ */
+.vq-stage-lane {
+  container-type: inline-size;
+}
+
+@container (max-width: 140px) {
+  .vq-stage-lane .vq-stage-lane__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}

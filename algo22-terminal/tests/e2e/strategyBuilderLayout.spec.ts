@@ -284,3 +284,40 @@ test.describe('Strategy Builder fits the shell it renders in (@layout)', () => {
     });
   }
 });
+
+/*
+ * Phase 3b. Below 1024px the builder is in review mode: the palette track is `display: none`
+ * and the inspector becomes a drawer. That once let grid auto-placement put the canvas in the
+ * palette's 0px column, so at every review-mode width the canvas existed, had full height,
+ * and was 0px wide: a trader could open a strategy and see nothing. The height checks above
+ * cannot see that, so the width is asserted here, at two review-mode sizes.
+ */
+const REVIEW_VIEWPORTS = [
+  { name: '768x1024', width: 768, height: 1024 },
+  { name: '900x900', width: 900, height: 900 },
+] as const;
+
+test.describe('Strategy Builder review mode shows the canvas (@layout)', () => {
+  for (const vp of REVIEW_VIEWPORTS) {
+    test(`${vp.name}: the canvas spans the builder's width`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript(() => {
+        sessionStorage.setItem('token', 'e2e-layout-probe-token');
+        localStorage.removeItem('vyomquant-sidebar-collapsed');
+      });
+      await page.goto('/app/builder', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`${BUILDER_SHELL}[data-review-mode="true"]`, { state: 'visible', timeout: 120_000 });
+
+      const widths = await page.evaluate(() => {
+        const shell = document.querySelector('[data-testid="builder-shell"]')!.getBoundingClientRect();
+        const canvas = document.querySelector('[data-testid="canvas"]')!.getBoundingClientRect();
+        return { shell: shell.width, canvas: canvas.width, canvasLeft: canvas.left - shell.left };
+      });
+      expect(
+        widths.canvas,
+        `the canvas is ${widths.canvas}px wide inside a ${widths.shell}px builder at ${vp.name}`,
+      ).toBeGreaterThan(widths.shell * 0.9);
+      expect(widths.canvasLeft).toBeLessThanOrEqual(SUBPIXEL_PX);
+    });
+  }
+});
