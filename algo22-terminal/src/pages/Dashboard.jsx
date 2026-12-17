@@ -1918,6 +1918,20 @@ export default function Dashboard() {
    * drift apart about where the row changes.
    */
   const { viewport } = useViewportAccess();
+  /*
+   * MOBILE-RO-05. NOW THE WHOLE NARROW RANGE, not just the phone.
+   *
+   * This was `viewport === 'BELOW'`, which handed the selectors back to the 64px row at
+   * exactly 768px — and they do not fit there until about 820px, so the LIVE badge was
+   * painted over the environment chip group across that 52px band. `TABLET` is included so
+   * the selectors stay in the secondary row until `lg`, matching the `lg:hidden` the row
+   * itself now carries. Laptop and desktop are unaffected.
+   *
+   * The name changed with the meaning: it is no longer "is this a phone".
+   */
+  const isNarrow = viewport === 'BELOW' || viewport === 'TABLET';
+  // The read-only tier is still strictly below tablet — a capability question, not a layout
+  // one — so controls are withheld on that, never on `isNarrow`.
   const isPhone = viewport === 'BELOW';
 
   /*
@@ -2251,8 +2265,8 @@ export default function Dashboard() {
         title="Command Center"
         subtitle="Capital, exposure and execution across this account"
         environment={panelEnvironment}
-        meta={isPhone ? undefined : headerSelectors}
-        secondary={isPhone ? headerSelectors : undefined}
+        meta={isNarrow ? undefined : headerSelectors}
+        secondary={isNarrow ? headerSelectors : undefined}
         /* MOBILE-RO-03. ICON-ONLY BELOW `md`, and still the same control doing the same
            thing. The word "Refresh" costs about 60px of a 284px row, and with the selectors
            moved to the secondary row this was the last box still squeezing the `<h1>` —

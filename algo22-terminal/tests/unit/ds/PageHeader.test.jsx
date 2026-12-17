@@ -272,7 +272,21 @@ describe('PageHeader: the mobile secondary row', () => {
     // `md:hidden` â€” Tailwind's `md` is 768px, which is `token.breakpoint.tablet` and the
     // same floor `shell/ResponsiveGate` uses for the read-only tier.
     const { container } = render(<PageHeader title="Dashboard" secondary={<span>x</span>} />);
-    expect(secondaryOf(container).className).toContain('md:hidden');
+    /*
+     * MOBILE-RO-05. This asserted `md:hidden` and now asserts `lg:hidden`. A deliberate
+     * amendment, not a test bent to fit the code.
+     *
+     * At `md:` the row vanished at exactly 768px while the page's controls moved back into
+     * the 64px primary row, and they do not fit there until about 820px. The measured result
+     * was the LIVE badge drawn on top of the environment chip group across that 52px band,
+     * caught only once the fixture matrix's probe was widened from the `<h1>` to every
+     * header leaf.
+     *
+     * The property this case protects is unchanged: the row must not exist at widths with
+     * room for the controls on one line. Only the width where that becomes true has moved.
+     */
+    expect(secondaryOf(container).className).toContain('lg:hidden');
+    expect(secondaryOf(container).className).not.toContain('md:hidden');
   });
 
   it('keeps the title and environment badge in the PRIMARY row, not the secondary one', () => {

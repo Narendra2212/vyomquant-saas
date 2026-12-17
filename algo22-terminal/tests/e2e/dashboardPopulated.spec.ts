@@ -283,6 +283,13 @@ for (const { scenario, widths } of MATRIX) {
       // Nothing may sit on top of the route's accessible name.
       expect(probe.overlapsTitle, 'nothing may overlap the <h1>').toBe(0);
       /*
+       * AND NOTHING IN THE HEADER MAY SIT ON TOP OF ANYTHING ELSE. Now asserted rather than
+       * only logged: the LIVE badge was drawn over the environment chip group in a 52px band
+       * around 768px for the whole of this work, and the title-only check above reported it
+       * as clean every single time, because the title itself was fine.
+       */
+      expect(probe.headerHits, 'no two header elements may overlap').toEqual([]);
+      /*
        * THE PROBE MUST HAVE FOUND SOMETHING. Asserted before the collision check, because a
        * selector that matches nothing reports zero collisions and passes — which is exactly
        * what the first version of this did on a page with two figures drawn on top of each
