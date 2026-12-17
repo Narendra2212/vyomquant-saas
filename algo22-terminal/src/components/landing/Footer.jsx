@@ -1,18 +1,18 @@
 /**
- * Footer â€” sitemap, social, legal and the risk disclaimer.
+ * Footer — sitemap, social, legal and the risk disclaimer.
  *
  * THE BROKEN ANCHOR IS FIXED
  * --------------------------
  * `platformLinks` carried `{ label: 'Platform Capabilities', href: '#features' }`. No element on
  * the page has had the id `features` at any point, so `document.querySelector('#features')`
- * returned null and the button did nothing at all â€” a control that looks live and is inert. It now
- * points at `#platform`, which exists. Every href and `to` in this file resolves to a real target;
+ * returned null and the button did nothing at all — a control that looks live and is inert. It now
+ * points at a band id that exists (`#market-data` since the Phase 1a redesign). Every href and `to` in this file resolves to a real target;
  * that is asserted in `tests/unit/landing/landingSections.test.jsx`.
  *
  * THE INSTALLER LINKS ARE REFRAMED, NOT DELETED
  * ---------------------------------------------
  * "Windows (.exe)" and "macOS (.dmg)" pointed at `/download#windows` and `/download#macos`. A
- * file extension in a link label is a promise of a file, and no such file is served â€” CI's `dist/`
+ * file extension in a link label is a promise of a file, and no such file is served — CI's `dist/`
  * carries no `releases/` directory. Desktop IS coming, so the entry stays; it now reads as one
  * destination describing platform status rather than two named artifacts, and `/download` reports
  * the true state of each build when you get there.
@@ -27,7 +27,7 @@
  * The file this replaces carried four, under a comment reading `Social Media Placeholders`, and
  * none had been verified. They were fetched:
  *
- *   x.com/vyomquant                  200 â€” the account exists ("Vyomquant (@Vyomquant) on X").
+ *   x.com/vyomquant                  200 — the account exists ("Vyomquant (@Vyomquant) on X").
  *                                    KEPT, and the href moved to `x.com`, since `twitter.com`
  *                                    has redirected there since the rename.
  *   github.com/VyomQuant             404. REMOVED.
@@ -38,7 +38,7 @@
  *                                    path also requires a boosted server. REMOVED on the same
  *                                    principle as the two 404s: unverifiable is not verified.
  *
- * WHY REMOVING BEAT KEEPING. This whole redesign removed claims the product could not support â€”
+ * WHY REMOVING BEAT KEEPING. This whole redesign removed claims the product could not support —
  * a fabricated Sharpe ratio, "50+ exchanges" against one certified venue, an "Enterprise
  * Security" badge with no audit behind it. A footer icon that 404s is the same defect in
  * miniature, and it is the cheapest one for a visitor to catch: one click. An absent link costs
@@ -80,9 +80,10 @@ const COLUMNS = [
   {
     heading: 'Platform',
     links: [
-      { label: 'Capabilities', href: '#platform' },
-      { label: 'Product tour', href: '#tour' },
-      { label: 'How it works', href: '#workflow' },
+      { label: 'Market data', href: '#market-data' },
+      { label: 'Logic', href: '#logic' },
+      { label: 'Checks', href: '#checks' },
+      { label: 'Paper then live', href: '#paper-live' },
       { label: 'Security', href: '#security' },
     ],
   },
@@ -123,7 +124,7 @@ export default function Footer() {
           <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-5">
             {/* Brand */}
             <div className="lg:col-span-2">
-              {/* BRAND-01 â€” the real mark replaces the `VQ`-in-a-rounded-square placeholder.
+              {/* BRAND-01 — the real mark replaces the `VQ`-in-a-rounded-square placeholder.
                   The letters VQ set in `font-mono` were a stand-in from before the official
                   logo existed, and this lockup is the brand statement at the foot of every
                   public page. `tests/e2e/brandingSmoke.spec.ts` asserts the mark decodes on
@@ -137,7 +138,7 @@ export default function Footer() {
                 then run it.
               </p>
 
-              {/* BRAND-01 â€” the five verified profiles, from `src/lib/socialLinks.js`.
+              {/* BRAND-01 — the five verified profiles, from `src/lib/socialLinks.js`.
 
                   This was a hand-rolled `<ul>` over a local `SOCIALS` array holding ONE entry,
                   X, with a comment recording that GitHub, LinkedIn and Discord had been
@@ -146,7 +147,7 @@ export default function Footer() {
                   five profiles, each fetched before it was written down.
 
                   Keeping a second list here is how the footer and `index.html`'s
-                  `Organization.sameAs` drift apart â€” `tests/unit/lib/socialLinks.test.js`
+                  `Organization.sameAs` drift apart — `tests/unit/lib/socialLinks.test.js`
                   asserts they stay equal, and it can only do that against one table.
 
                   `SocialMediaLinks` also supplies the `data-brand="social-links"` hook that
@@ -193,14 +194,14 @@ export default function Footer() {
               className="inline-flex items-center gap-2 text-body font-semibold text-content-primary transition-colors duration-150 hover:text-brand"
             >
               <Globe className="h-4 w-4 text-brand" aria-hidden="true" />
-              Web platform â€” available now
+              Web platform — available now
             </Link>
             <Link
               to="/download"
               className="inline-flex items-center gap-2 text-body text-content-secondary transition-colors duration-150 hover:text-content-primary"
             >
               <MonitorDown className="h-4 w-4" aria-hidden="true" />
-              Windows, macOS &amp; Linux â€” beta downloads
+              Windows, macOS &amp; Linux — beta downloads
             </Link>
           </div>
 
@@ -222,7 +223,7 @@ export default function Footer() {
               {SUMMARY_DISCLAIMER}
             </p>
             {/*
-              LAYOUT-OVF-04 â€” THIS ROW OWNED THE LAST 27px OF THE 320px DOCUMENT OVERFLOW.
+              LAYOUT-OVF-04 — THIS ROW OWNED THE LAST 27px OF THE 320px DOCUMENT OVERFLOW.
 
               Removal-based attribution assigned 27px to this subtree in every post-render
               state at a 320px viewport. The combination is what does it: `shrink-0` forbids
@@ -244,7 +245,7 @@ export default function Footer() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <CookieSettingsLink className="whitespace-nowrap text-xs text-content-secondary underline hover:text-content-primary transition-colors" />
               <p className="text-xs text-content-secondary">
-                Â© {new Date().getFullYear()} VyomQuant. All rights reserved.
+                © {new Date().getFullYear()} VyomQuant. All rights reserved.
               </p>
             </div>
           </div>

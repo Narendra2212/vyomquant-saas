@@ -85,9 +85,6 @@ export default function MarketplaceSection() {
       <div className="section-container">
         <div className="section-inner">
           <div className="mx-auto max-w-2xl text-center">
-            <p className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-brand">
-              VyomQuant Strategy Marketplace
-            </p>
             <h2 className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl lg:text-5xl">
               Don&rsquo;t Build Everything From Scratch.
             </h2>

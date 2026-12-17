@@ -115,10 +115,14 @@ export default function CookieConsent() {
       aria-live="polite"
       aria-label="Cookie and analytics choice"
       data-testid="cookie-consent"
-      className="fixed inset-x-0 bottom-0 z-[100] border-t border-line-default bg-surface-raised/95 p-4 backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-[100] border-t border-line-default bg-surface-raised/95 px-4 py-3 backdrop-blur md:p-4"
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <p className="text-xs leading-relaxed text-content-secondary">
+      {/* F3 (docs/redesign/AUDIT.md): on a phone the banner took a large share of the screen.
+          Layout only: tighter padding, gap and line height below md, and the two choices side
+          by side at equal width. The wording, both controls and their equal weight are
+          unchanged, and `--consent-banner-height` is still published from the measured box. */}
+      <div className="mx-auto flex max-w-5xl flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+        <p className="text-xs leading-snug text-content-secondary md:leading-relaxed">
           We use cookies that are necessary to keep you signed in. With your
           agreement we also use{' '}
           <span className="text-content-primary">Google Analytics</span> and{' '}
@@ -136,14 +140,14 @@ export default function CookieConsent() {
           <button
             type="button"
             onClick={() => decide(false)}
-            className="rounded-lg border border-line-default px-4 py-2 text-xs font-mono text-content-secondary transition-colors hover:text-content-primary"
+            className="flex-1 rounded-lg border border-line-default px-4 py-2 text-xs font-mono text-content-secondary transition-colors hover:text-content-primary md:flex-none"
           >
             Reject analytics
           </button>
           <button
             type="button"
             onClick={() => decide(true)}
-            className="rounded-lg border border-brand/40 bg-brand/10 px-4 py-2 text-xs font-mono text-content-primary transition-colors hover:bg-brand/20"
+            className="flex-1 rounded-lg border border-brand/40 bg-brand/10 px-4 py-2 text-xs font-mono text-content-primary transition-colors hover:bg-brand/20 md:flex-none"
           >
             Accept analytics
           </button>

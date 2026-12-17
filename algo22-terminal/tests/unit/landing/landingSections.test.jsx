@@ -72,6 +72,16 @@
  * `/download#macos`, where every artifact renders `unavailable`. `no section links into a
  * withdrawn installer` holds that closed.
  *
+ * ═══ PHASE 1A OF THE REDESIGN (docs/redesign/phase1-plan.md) ═══
+ *
+ * `ProofStrip`, `TrustSection`, `ProductTour` and `WorkflowSection` were dissolved into four
+ * chapters and deleted; `HowItWorks.jsx` became chapter 5. Per the plan's approved test table,
+ * each block below now mounts the chapter that holds the content and asserts THE SAME STRINGS.
+ * Three assertions changed wording with owner approval (the hero h1 and links, the creator h2,
+ * the closing link), the ProductTour tab test became a block-family and port-type test because
+ * the tabs are gone, and the Build/Discover/Earn cards' test moved to the marketplace chapter.
+ * Every negative assertion is kept and extended: the hero now also asserts no trailing order.
+ *
  * `DownloadSection` — THE WITHDRAWAL IS STILL LOAD-BEARING
  * -------------------------------------------------------
  * production-launch-hardening task 4.3 withdrew four advertised desktop installers: all four
@@ -99,17 +109,16 @@
 
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import LandingPage from '../../../src/components/landing/LandingPage';
 import Navbar from '../../../src/components/landing/Navbar';
 import Hero from '../../../src/components/landing/Hero';
-import ProofStrip from '../../../src/components/landing/ProofStrip';
+import ChapterMarketData from '../../../src/components/landing/ChapterMarketData';
+import ChapterLogic from '../../../src/components/landing/ChapterLogic';
+import ChapterChecks from '../../../src/components/landing/ChapterChecks';
 import HowItWorks from '../../../src/components/landing/HowItWorks';
-import TrustSection from '../../../src/components/landing/TrustSection';
-import ProductTour from '../../../src/components/landing/ProductTour';
-import WorkflowSection from '../../../src/components/landing/WorkflowSection';
 import MarketplaceSection from '../../../src/components/landing/MarketplaceSection';
 import CreatorSection from '../../../src/components/landing/CreatorSection';
 import SecuritySection from '../../../src/components/landing/SecuritySection';
@@ -139,7 +148,7 @@ const mountBare = (ui) => render(ui);
 
 describe('Landing_Surface — each rendered section carries its own content', () => {
   describe('1 — Navbar', () => {
-    it('renders the navigation landmark, the branded home link and its five scroll targets', () => {
+    it('renders the navigation landmark, the branded home link, its seven scroll targets and Download', () => {
       mountRouted(<Navbar />);
 
       expect(screen.getByRole('navigation', { name: 'Main Navigation' })).toBeTruthy();
@@ -194,9 +203,19 @@ describe('Landing_Surface — each rendered section carries its own content', ()
 
       // `Marketplace` is the one that matters most here: the public strategy library was
       // reachable and unadvertised, and this is the header entry that fixed it.
-      ['Platform', 'How it works', 'Marketplace', 'Pricing', 'FAQ'].forEach((label) => {
+      // Phase 1a: the targets follow the new bands, and Download is a route (IDENTITY.md D8).
+      [
+        'Market data',
+        'Logic',
+        'Checks',
+        'Paper then live',
+        'Marketplace',
+        'Pricing',
+        'FAQ',
+      ].forEach((label) => {
         expect(screen.getByRole('button', { name: label })).toBeTruthy();
       });
+      expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/download');
 
       // Present AND pointed at the right route. The old assertions checked only that the
       // two controls existed, which would survive either of them being relinked.
@@ -232,33 +251,42 @@ describe('Landing_Surface — each rendered section carries its own content', ()
         (asserted below) are what keep that from being a slogan: each one is a capability with code
         behind it, and EARN carries its plan boundary on the same line rather than in a footnote.
       */
+      // Phase 1a (IDENTITY.md D6 and D8, approved by the owner): the headline says what the
+      // product does without an earnings outcome, and the two links keep their destinations.
       expect(
         screen.getByRole('heading', {
           level: 1,
-          name: 'Build It. Trade It. Earn From It.',
+          name: 'Build crypto strategies you can see.',
         }),
       ).toBeTruthy();
 
       expect(
-        screen.getByRole('link', { name: /Build Your First Strategy Free/ }),
-      ).toBeTruthy();
+        screen.getByRole('link', { name: /Build your first strategy free/ }).getAttribute('href'),
+      ).toBe('/signup');
       expect(
-        screen.getByRole('link', { name: /Explore Strategy Marketplace/ }),
-      ).toBeTruthy();
+        screen.getByRole('link', { name: /Browse strategies/ }).getAttribute('href'),
+      ).toBe('/marketplace');
     });
 
-    it('names the three product paths, and qualifies the one that needs a plan', () => {
-      mountRouted(<Hero />);
+    it('names the product paths in the marketplace chapter, and qualifies the one that needs a plan', () => {
+      // Phase 1a moved the hero's Build / Discover / Earn cards into the chapters they describe.
+      // Discover and earning live in chapter 6, where the plan qualifier still sits.
+      mountRouted(
+        <>
+          <MarketplaceSection />
+          <CreatorSection />
+        </>,
+      );
 
-      ['Build', 'Discover', 'Earn'].forEach((path) =>
-        expect(screen.getByText(path), `the ${path} path is missing`).toBeTruthy(),
+      ['Discover', 'Subscribe', 'Deploy'].forEach((path) =>
+        expect(screen.getByRole('heading', { level: 3, name: path }), `the ${path} path is missing`).toBeTruthy(),
       );
 
       // Publishing is a Pro Quant and Business capability. A visitor reading "earn from it" on the
       // first screen is owed that before they choose a plan, not after they have bought one.
       expect(
-        screen.getByText(/Pro Quant and Business/),
-      ).toBeTruthy();
+        screen.getAllByText(/Pro Quant and Business/).length,
+      ).toBeGreaterThan(0);
     });
 
     it('renders the pipeline frame, labelled as a diagram rather than a screenshot', () => {
@@ -271,17 +299,32 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       // pass because three of them ("Crossover AND threshold", "Position cap · drawdown stop",
       // "Limit buy · trailing stop") wrapped to two lines in a 184px column and left the row
       // visibly ragged. The detail each one lost moved to the line beneath it.
-      ['Market feed', 'Indicator', 'Logic gate', 'Risk gate', 'Order'].forEach((stage) =>
-        expect(screen.getByText(stage)).toBeTruthy(),
+      // Phase 1a: the frame is the D9 strategy in the builder's real lanes. Each lane name is
+      // drawn twice (the SVG from 768px up, the stacked list below it), hence `getAllByText`.
+      ['Market data', 'Transform', 'Logic', 'Model', 'Action'].forEach((lane) =>
+        expect(screen.getAllByText(lane).length, `the ${lane} lane is missing`).toBeGreaterThan(0),
       );
+      expect(screen.getAllByText(/Buy \(market\)/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Connection refused/).length).toBeGreaterThan(0);
 
       expect(screen.getByText(/a diagram of the node stages/)).toBeTruthy();
+
+      // The registry has no trailing-stop order (audit F2). "Limit + trailing" was on this frame.
+      expect(screen.queryByText(/trailing/i)).toBeNull();
+    });
+
+    it('carries no gradient headline and no ambient glow', () => {
+      // Phase 1a: /app has no gradients or glows and the landing page adds none until the
+      // motion ADR says otherwise.
+      const { container } = mountRouted(<Hero />);
+      expect(container.querySelector('.text-gradient-cyan')).toBeNull();
+      expect(container.querySelector('.blur-3xl')).toBeNull();
     });
   });
 
-  describe('3 — ProofStrip', () => {
+  describe('3 — Chapter "Market data" (was ProofStrip)', () => {
     it('renders all six capability proofs', () => {
-      mountBare(<ProofStrip />);
+      mountBare(<ChapterMarketData />);
 
       expect(screen.getByText('Built on named, inspectable infrastructure')).toBeTruthy();
 
@@ -296,15 +339,17 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       // against it. This strip names Binance's measured sandbox routing instead of a
       // production certification nobody has earned -- still one venue, not the
       // "50+ exchanges" the old page said three times over.
-      mountBare(<ProofStrip />);
+      mountBare(<ChapterMarketData />);
 
       expect(screen.getByText('Sandbox-verified routing')).toBeTruthy();
+      // The one card from `TrustSection` that belongs to this chapter.
+      expect(screen.getByText('Direct exchange routing')).toBeTruthy();
       expect(screen.queryByText(/50\+/)).toBeNull();
       expect(screen.queryByText(/Production-certified/i)).toBeNull();
     });
   });
 
-  describe('4 — HowItWorks', () => {
+  describe('4 — HowItWorks (chapter "Paper, then live")', () => {
     it('renders the pipeline heading and all four numbered steps', () => {
       mountRouted(<HowItWorks />);
 
@@ -349,9 +394,20 @@ describe('Landing_Surface — each rendered section carries its own content', ()
     });
   });
 
-  describe('5 — TrustSection', () => {
+  describe('5 — The four pillars (was TrustSection)', () => {
+    /** The pillars and cards now sit in chapters 2 to 5, so the four are mounted together. */
+    const mountChapters = () =>
+      mountRouted(
+        <>
+          <ChapterMarketData />
+          <ChapterLogic />
+          <ChapterChecks />
+          <HowItWorks />
+        </>,
+      );
+
     it('renders the four capability pillars and the three secondary cards', () => {
-      mountBare(<TrustSection />);
+      mountChapters();
 
       expect(
         screen.getByRole('heading', {
@@ -374,48 +430,81 @@ describe('Landing_Surface — each rendered section carries its own content', ()
     });
 
     it('advertises no order type the backend does not implement', () => {
-      mountBare(<TrustSection />);
+      mountChapters();
 
       // Verified absent from `backend_app/` before these claims were removed.
       expect(screen.queryByText(/TWAP/)).toBeNull();
       expect(screen.queryByText(/Iceberg/)).toBeNull();
       expect(screen.queryByText(/FIX/)).toBeNull();
+      // Phase 1a extends this: there is no trailing-stop order either (audit F2).
+      expect(screen.queryByText(/trailing/i)).toBeNull();
     });
   });
 
-  describe('6 — ProductTour', () => {
-    it('renders the tour heading, its four tabs and the default tab body', () => {
-      mountRouted(<ProductTour />);
+  describe('6 — Chapter "Logic" (was the ProductTour builder tab)', () => {
+    it('renders the heading, the builder explanation and every block family', () => {
+      mountRouted(<ChapterLogic />);
 
       expect(
         screen.getByRole('heading', { level: 2, name: 'What you actually work in' }),
       ).toBeTruthy();
-
-      ['Strategy builder', 'Research', 'Paper trading', 'Risk controls'].forEach((label) =>
-        expect(screen.getByRole('tab', { name: label })).toBeTruthy(),
-      );
-
-      // `builder` is the default, so its panel copy must be on the surface too — a tab strip
-      // above an empty frame is the "renders only chrome" case.
       expect(
         screen.getByRole('heading', { level: 3, name: 'Seven block families, connected by type' }),
       ).toBeTruthy();
-      expect(screen.getByRole('tabpanel')).toBeTruthy();
+
+      // Scoped to the palette, because `Logic` is also a lane name in the chapter's crop.
+      const palette = within(screen.getByText('Block palette').parentElement);
+      [
+        ['Data', 'OHLCV feed · order book'],
+        ['Indicator', 'RSI · EMA · Supertrend'],
+        ['Math', 'Z-score · rolling ops'],
+        ['Logic', 'Crossover · AND / OR'],
+        ['Feature engineering', 'Lag · normalise'],
+        ['ML / DL', 'XGBoost predictor'],
+        ['Action', 'Order intent · sizing'],
+      ].forEach(([family, example]) => {
+        expect(palette.getByText(family), `${family} is missing`).toBeTruthy();
+        expect(palette.getByText(example), `${example} is missing`).toBeTruthy();
+      });
     });
 
-    it('wires the tabs to their panel, which the previous version did not', () => {
-      // It put `role="tab"` on buttons with no `tablist` parent, no `aria-controls` and no id
-      // on the panel, so a screen reader announced four tabs belonging to nothing.
-      mountRouted(<ProductTour />);
+    it('renders all eight port types, which is what lets a connection be refused', () => {
+      /*
+        REPLACES `wires the tabs to their panel`. The tabs are gone: the tour's four panels are
+        now chapters 3 to 5, always visible, so there is no tablist to wire. What the builder
+        tab existed to show is asserted instead, against `registry.COMPATIBILITY_MATRIX`'s
+        eight keys.
+      */
+      mountRouted(<ChapterLogic />);
+      const palette = within(screen.getByText('Block palette').parentElement);
+      [
+        'OHLCV frame',
+        'Price series',
+        'Scalar series',
+        'Boolean series',
+        'Feature matrix',
+        'Prediction',
+        'Signal',
+        'Trade intent',
+      ].forEach((port) => expect(palette.getByText(port), `${port} is missing`).toBeTruthy());
+      expect(screen.queryByRole('tablist')).toBeNull();
+    });
+  });
 
-      const tablist = screen.getByRole('tablist', { name: 'Product areas' });
-      expect(tablist).toBeTruthy();
+  describe('6b — Chapter "Checks"', () => {
+    it('shows the refused wire and the five research passes', () => {
+      mountRouted(<ChapterChecks />);
 
-      const selected = screen.getByRole('tab', { selected: true });
-      const panel = screen.getByRole('tabpanel');
-
-      expect(selected.getAttribute('aria-controls')).toBe(panel.getAttribute('id'));
-      expect(panel.getAttribute('aria-labelledby')).toBe(selected.getAttribute('id'));
+      expect(screen.getByText('Connection refused')).toBeTruthy();
+      expect(screen.getByText(/can’t place an order\. Use a signal\./)).toBeTruthy();
+      [
+        'VectorBT simulation',
+        'Monte Carlo',
+        'Walk-forward',
+        'Sensitivity sweep',
+        'Benchmark comparison',
+      ].forEach((pass) => expect(screen.getByText(pass), `${pass} is missing`).toBeTruthy());
+      expect(screen.getByText(/can be reproduced rather than taken on trust/)).toBeTruthy();
     });
   });
 
@@ -486,7 +575,8 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       mountRouted(<CreatorSection />);
 
       expect(
-        screen.getByRole('heading', { level: 2, name: 'Turn Your Strategy Into Recurring Income' }),
+        // Phase 1a, approved by the owner: the old h2 read as an income promise (D7, D10).
+        screen.getByRole('heading', { level: 2, name: 'Publish a strategy. Subscribers pay for it.' }),
       ).toBeTruthy();
 
       expect(screen.getByText('90%')).toBeTruthy();
@@ -522,9 +612,9 @@ describe('Landing_Surface — each rendered section carries its own content', ()
     });
   });
 
-  describe('7c — WorkflowSection', () => {
+  describe('7c — The seven-stage arc (was WorkflowSection, now in chapter 5)', () => {
     it('renders the seven stages and marks where each becomes available', () => {
-      mountRouted(<WorkflowSection />);
+      mountRouted(<HowItWorks />);
 
       expect(
         screen.getByRole('heading', { level: 2, name: 'From Idea to Trading System' }),
@@ -538,6 +628,10 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       // Build to Earn should meet it here rather than in a refusal.
       expect(screen.getAllByText('All plans').length).toBe(3);
       expect(screen.getAllByText('Pro Quant+').length).toBe(2);
+
+      // Plan Q4, approved by the owner: Trader gets parameter search, and ML nodes start at Pro
+      // Quant, which is what the pricing table says.
+      expect(screen.getByText('Parameter search (Trader+); ML nodes (Pro Quant+)')).toBeTruthy();
     });
   });
 
@@ -735,7 +829,10 @@ describe('Landing_Surface — each rendered section carries its own content', ()
       const links = screen.getAllByRole('link');
       const downloads = links.filter((a) => /download/i.test(a.getAttribute('href') ?? ''));
       expect(downloads).toHaveLength(0);
-      expect(screen.getByRole('link', { name: /Start free/ })).toBeTruthy();
+      // Phase 1a (D8): the same label as the hero's primary action.
+      expect(
+        screen.getByRole('link', { name: /Build your first strategy free/ }).getAttribute('href'),
+      ).toBe('/signup');
     });
   });
 
@@ -878,10 +975,12 @@ describe('Landing_Surface — the withdrawn claims stay withdrawn', () => {
     // null and the button was inert — a control that looks live and does nothing.
     const { container } = mountPage();
 
+    // Phase 1a: the bands Navbar and Footer now scroll to.
     const targets = [
-      '#platform',
-      '#workflow',
-      '#tour',
+      '#market-data',
+      '#logic',
+      '#checks',
+      '#paper-live',
       '#marketplace',
       '#security',
       '#download',

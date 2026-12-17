@@ -74,9 +74,6 @@ export default function SecuritySection() {
       <div className="section-container">
         <div className="section-inner">
           <div className="mx-auto max-w-2xl text-center">
-            <p className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-brand">
-              Security
-            </p>
             <h2 className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl lg:text-5xl">
               Controls that are implemented, described plainly
             </h2>

@@ -83,11 +83,8 @@ export default function CreatorSection() {
         <div className="section-inner">
           <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-16">
             <div>
-              <p className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-brand">
-                Creator economy
-              </p>
               <h2 className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl">
-                Turn Your Strategy Into Recurring Income
+                Publish a strategy. Subscribers pay for it.
               </h2>
               <p className="mt-5 max-w-2xl text-lg leading-relaxed text-content-secondary">
                 Build strategies on VyomQuant, validate them, publish eligible strategies to the

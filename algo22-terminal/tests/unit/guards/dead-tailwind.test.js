@@ -1183,7 +1183,9 @@ describe('dead-tailwind: THE_TWELVE_UTILITIES', () => {
     // `terminal-frame`'s last call site (it was used only by AICopilot,
     // BacktestingDemo, PaperTradingDemo, PortfolioAnalytics and
     // StrategyBuilderDemo, all deleted). Lowered by exactly one to match.
-    expect(used.length).toBeGreaterThanOrEqual(6);
+    // 6 -> 5 by the same rule: the Phase 1a hero rewrite removed `text-gradient-cyan`'s
+    // last call site (the "Earn From It." gradient headline, IDENTITY.md D6).
+    expect(used.length).toBeGreaterThanOrEqual(5);
     expect(
       missing,
       `These index.css @utility classes have call sites in src/ but produce no CSS:\n`
@@ -1199,7 +1201,9 @@ describe('dead-tailwind: THE_TWELVE_UTILITIES', () => {
     // `glass-nav`, `btn-gold` and `card-elevated` are in the shipped bundle only
     // because a test file's comment names them. `terminal-frame` joined them
     // when the landing-component deletions removed its last call site; its
-    // @utility block in index.css is now a dead definition too.
+    // @utility block in index.css is now a dead definition too. `text-gradient-cyan`
+    // joined them when the Phase 1a hero dropped its gradient headline; a test asserts
+    // the class stays off the hero.
     const unused = THE_TWELVE_UTILITIES.filter((name) => !USAGE.has(name));
     expect(unused.sort()).toEqual(
       [
@@ -1209,6 +1213,7 @@ describe('dead-tailwind: THE_TWELVE_UTILITIES', () => {
         'glass-nav',
         'scrollbar-hide',
         'terminal-frame',
+        'text-gradient-cyan',
       ].sort(),
     );
     expect(RESOLVED.has('scrollbar-hide')).toBe(false);
