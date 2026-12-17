@@ -101,7 +101,7 @@ const platformAndRisk = [
   {
     question: 'Which exchanges can I connect?',
     answer:
-      'Connectivity runs through CCXT.pro, which reaches a large set of venues through one interface. We certify venues individually rather than claiming them all: no venue has completed full production certification yet, since that requires a real account and order run that has not been performed against any of them. Binance, Bybit and OKX have a working sandbox you can practise against today. Any exchange can be connected and tested in the Exchange Manager, where the real certification level is shown before you route anything.',
+      'Connectivity runs through CCXT.pro, which reaches a large set of venues through one interface. We certify venues individually rather than claiming them all: no venue has completed full production certification yet, since that requires a real account and order run that has not been performed against any of them. Binance, Bybit and OKX have a working sandbox you can practise against today. A strategy promoted to live places real orders with real funds. Any exchange can be connected and tested in the Exchange Manager, where the real certification level is shown before you route anything.',
   },
   {
     question: 'How is a backtest different from what most bots show me?',
