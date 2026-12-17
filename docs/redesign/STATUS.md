@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 1 (landing): plan written, waiting for owner approval** (`phase1-plan.md`, `inventory/landing.md`). The identity step is complete: direction B written in C's voice (`IDENTITY.md`, D1–D11). Phase 0 (#569) and the identity step are both approved.
+**Phase 1a (landing structure and truth, still graph): PR open, waiting for owner review.** Branch `claude/redesign-p1a-landing-1797498576`. Screenshots are in `phase1a/`. Phase 2 (the self-wiring motion) needs the motion ADR first.
 
 ## Done
 
@@ -20,12 +20,18 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 - [ ] Seeded test account for `/app/*`: `TEST_BASE_URL` plus an `A11Y_STORAGE_STATE` file. Until it exists, every `/app/*` page is **unverified**.
 - [x] `inventory/landing.md` and `phase1-plan.md` written (2026-12-17).
-- [ ] Phase 1, the landing page: blocked on plan questions Q1–Q4 in `phase1-plan.md`. Then an ADR for the landing motion and gradient exception, with the steering file updated.
+- [x] Plan questions answered (2026-12-17): Q1 by PR #573; Q2, Q3 and Q4 approved ("Accept your proposals").
+- [x] Phase 1a implemented: 11 bands, still D9 graph, F1 (footer mojibake), F2 (no trailing order), F3 (banner on phones), D2 (first visit dark). Verification is in the PR body.
+- [ ] Q2 follow-up: `/download` must carry every install warning and checksum line before the download band can shrink on `/`. Until then the band stays whole.
+- [ ] Phase 2, the landing motion: ADR for the motion and gradient exception, with the steering file updated, then the self-wiring graph.
 - [ ] Phase 2: the builder showcase (`#build`).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
+
+- 2026-12-17: Phase 1a kept `DownloadSection` whole on `/`. Q2 was approved on the condition that `/download` carries every installer string; it does not (it shows one platform at a time and lacks the "same account" line and the checksum-notes link).
+- 2026-12-17: Opening `/` dark (D2) made the a11y sweep measure the landing page in dark for the first time. Muted 10–11px labels failed contrast there (3.01–3.27:1), including three qualifiers in the Pricing capacity table. They now use `content-secondary`; that is the only change inside `Pricing.jsx` (a colour class, no wording, amount or logic).
 
 - 2026-12-17: F8 was answered by identity decision D2. First-time visitors to `/` get the dark theme; a saved choice wins; `/app` is unchanged.
 

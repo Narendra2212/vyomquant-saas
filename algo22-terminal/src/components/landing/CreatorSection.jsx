@@ -83,11 +83,8 @@ export default function CreatorSection() {
         <div className="section-inner">
           <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-16">
             <div>
-              <p className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-brand">
-                Creator economy
-              </p>
               <h2 className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl">
-                Turn Your Strategy Into Recurring Income
+                Publish a strategy. Subscribers pay for it.
               </h2>
               <p className="mt-5 max-w-2xl text-lg leading-relaxed text-content-secondary">
                 Build strategies on VyomQuant, validate them, publish eligible strategies to the
@@ -104,7 +101,7 @@ export default function CreatorSection() {
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-wash">
                         <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
                       </span>
-                      <span className="font-mono text-small font-bold tabular-nums text-content-muted">
+                      <span className="font-mono text-small font-bold tabular-nums text-content-secondary">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                     </div>

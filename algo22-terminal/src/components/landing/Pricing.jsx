@@ -982,18 +982,21 @@ export default function Pricing() {
                         className="px-5 py-3 text-body font-medium text-content-secondary"
                       >
                         {row.label}
+                        {/* `content-secondary`, not `content-muted`: muted measured 3.27:1 on the
+                            dark panel at 10px, under 4.5:1. Phase 1a opens `/` dark (IDENTITY.md
+                            D2), which is when the a11y sweep first measured these three. */}
                         {row.monthly ? (
-                          <span className="ml-1.5 text-micro text-content-muted">/ month</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">/ month</span>
                         ) : null}
                         {row.perStrategy ? (
-                          <span className="ml-1.5 text-micro text-content-muted">per strategy</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">per strategy</span>
                         ) : null}
                         {/* A free-text qualifier for a row whose NUMBER is enforced but whose
                             label would otherwise overstate what the figure buys. Kept as a
                             sibling span so the row label remains its own text node and
                             `getNodeText` still matches it exactly, as it does for `/ month`. */}
                         {row.note ? (
-                          <span className="ml-1.5 text-micro text-content-muted">{row.note}</span>
+                          <span className="ml-1.5 text-micro text-content-secondary">{row.note}</span>
                         ) : null}
                       </th>
                       {row.values.map((value, index) => (

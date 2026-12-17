@@ -126,6 +126,26 @@ export function ThemeProvider({ children }) {
     });
   }, []);
 
+  /**
+   * Re-resolve the theme for the current route, for a visitor who has stored
+   * nothing: dark on `/` (IDENTITY.md D2), the system preference elsewhere.
+   *
+   * `theme-boot.js` only runs on a full load, so `LandingPage` calls this when
+   * it mounts and when it unmounts (by which point the router has already moved
+   * to the next path). Without it a visitor arriving at `/` from `/signin` would
+   * keep a light theme, and one leaving `/` for `/app` would keep the dark one.
+   * It never writes storage: only the user's own choice does that.
+   */
+  const syncToRoute = useCallback(() => {
+    if (readStoredTheme() !== null) return;
+    const next = window.location.pathname === '/' ? 'dark' : readSystemTheme();
+    setThemeState((current) => {
+      if (current === next) return current;
+      applyTheme(next);
+      return next;
+    });
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setTheme(theme === 'light' ? 'dark' : 'light');
   }, [theme, setTheme]);
@@ -143,6 +163,7 @@ export function ThemeProvider({ children }) {
 
     const onChange = (event) => {
       if (readStoredTheme() !== null) return; // chose while we were listening
+      if (window.location.pathname === '/') return; // D2: `/` stays dark; see syncToRoute
       const next = event.matches ? 'light' : 'dark';
       setThemeState((current) => {
         if (current === next) return current;
@@ -155,8 +176,8 @@ export function ThemeProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ theme, setTheme, toggleTheme, isLight: theme === 'light' }),
-    [theme, setTheme, toggleTheme],
+    () => ({ theme, setTheme, toggleTheme, syncToRoute, isLight: theme === 'light' }),
+    [theme, setTheme, toggleTheme, syncToRoute],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -183,6 +204,7 @@ export function useTheme() {
     isLight: theme === 'light',
     setTheme: () => {},
     toggleTheme: () => {},
+    syncToRoute: () => {},
   };
 }
 

@@ -70,7 +70,20 @@
     return 'dark';
   }
 
-  var theme = stored() || preferred();
+  // IDENTITY.md D2: the landing page at `/` opens dark for a first-time visitor
+  // even on a light OS, because the product's identity is dark and the page has
+  // no theme control of its own. A saved choice still wins, and every other
+  // route still follows the system. `design/theme.jsx` re-resolves when the visitor
+  // moves to or away from `/` without a reload (see `syncToRoute`).
+  function landing() {
+    try {
+      return window.location.pathname === '/';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  var theme = stored() || (landing() ? 'dark' : preferred());
 
   // Dark is the default and is expressed by the ABSENCE of the attribute, so the
   // @theme block in tokens.css stays the baseline and no attribute is needed for

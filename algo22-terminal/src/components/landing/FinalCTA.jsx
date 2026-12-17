@@ -65,7 +65,7 @@ export default function FinalCTA() {
                 to="/signup"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-9 py-4 text-base font-bold text-content-inverse shadow-raised transition-colors duration-150 hover:bg-brand-hover sm:w-auto"
               >
-                Start free
+                Build your first strategy free
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
