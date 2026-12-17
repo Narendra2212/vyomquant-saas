@@ -1,0 +1,55 @@
+/*
+ * The hero graph's one wiring sequence (docs/adr/ADR-0008-landing-signature-motion.md).
+ *
+ * Imported only by StrategyGraph.jsx. Every rule sits inside
+ * `prefers-reduced-motion: no-preference`, so under reduced motion none of this exists and the
+ * first frame is the final frame. Every animated property ends at the value the still SVG
+ * already has (`fill-mode: both`, implicit `to`), so the last frame is the Phase 1a still.
+ *
+ * Steps are 400ms (`--motion-signature-step`), started 250ms apart (0.625 of a step), so
+ * neighbours overlap by 150ms. The last step starts at 7 × 250ms, so the whole sequence ends
+ * by 2.15s. `--sg-step` is each element's place in that order; `--sg-offset` is negative when the
+ * graph is re-mounted over a prerendered copy that has already been playing (see the component).
+ *
+ * The curve is the one inside `--transition-base`; tokens.css carries it only combined with a
+ * duration, so it is repeated here rather than given a second token.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .sg-graph [data-sg-kind] {
+    animation-duration: var(--motion-signature-step);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    animation-fill-mode: both;
+    animation-iteration-count: 1;
+    animation-delay: calc(
+      var(--sg-offset, 0ms) + var(--motion-signature-step) * 0.625 *
+        var(--sg-step, 0)
+    );
+  }
+
+  .sg-graph [data-sg-kind="node"] {
+    animation-name: sg-node;
+    transform-box: fill-box;
+  }
+
+  /* Wires carry pathLength="1", so one dash is the whole wire. */
+  .sg-graph [data-sg-kind="wire"] {
+    animation-name: sg-wire;
+    stroke-dasharray: 1;
+  }
+
+  @keyframes sg-node {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @keyframes sg-wire {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+}

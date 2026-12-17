@@ -2,7 +2,7 @@
 // DO NOT EDIT. Run `npm run tokens` after changing tokens.css.
 // CI fails if this file is stale (see design.md §15).
 //
-// 107 tokens. COLOURS are emitted as var() references so they follow the
+// 108 tokens. COLOURS are emitted as var() references so they follow the
 // active theme (see the [data-theme="light"] block in tokens.css); every other
 // token keeps its resolved literal, because some are read as numbers in JS --
 // ResponsiveGate parses token.breakpoint.*, PaperTrading parses token.space.
@@ -131,6 +131,9 @@ export const token = Object.freeze({
   transition: Object.freeze({
     fast: '120ms cubic-bezier(0.4, 0, 0.2, 1)',
     base: '180ms cubic-bezier(0.4, 0, 0.2, 1)',
+  }),
+  motion: Object.freeze({
+    signatureStep: '400ms',
   }),
   breakpoint: Object.freeze({
     tablet: '768px',
