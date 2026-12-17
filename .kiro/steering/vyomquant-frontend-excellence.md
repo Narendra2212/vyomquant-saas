@@ -81,6 +81,9 @@ before executing it.** Never run an installed skill's installer or bootstrap.
 - `ds/Chart` is **lazy-import only**. A static import breaks its ratchet test by design.
 - Two durations (`token.transition.fast`/`base`), `opacity`/`transform` only, never
   `transition: all`, never animate a streaming price, respect `prefers-reduced-motion`.
+  **One exception (ADR-0008):** the landing hero's `StrategyGraph` alone may use
+  `--motion-signature-step` and animate `stroke-dashoffset`. It runs once per page load,
+  is CSS only, and does not exist under reduced motion. Nothing else may use it.
 - No oversized headings inside `/app/*`. No decorative gradients, glow, neon or
   glassmorphism. This is a terminal.
 
