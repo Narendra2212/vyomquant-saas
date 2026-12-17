@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 1 (landing): planning.** The identity step is complete: direction B written in C's voice (`IDENTITY.md`, D1–D11). Phase 0 (#569) and the identity step are both approved.
+**Phase 1 (landing): plan written, waiting for owner approval** (`phase1-plan.md`, `inventory/landing.md`). The identity step is complete: direction B written in C's voice (`IDENTITY.md`, D1–D11). Phase 0 (#569) and the identity step are both approved.
 
 ## Done
 
@@ -19,7 +19,8 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 ## Pending
 
 - [ ] Seeded test account for `/app/*`: `TEST_BASE_URL` plus an `A11Y_STORAGE_STATE` file. Until it exists, every `/app/*` page is **unverified**.
-- [ ] Phase 1, the landing page. Write `inventory/landing.md` before any edit. Then an ADR for the landing motion and gradient exception, with the steering file updated.
+- [x] `inventory/landing.md` and `phase1-plan.md` written (2026-12-17).
+- [ ] Phase 1, the landing page: blocked on plan questions Q1–Q4 in `phase1-plan.md`. Then an ADR for the landing motion and gradient exception, with the steering file updated.
 - [ ] Phase 2: the builder showcase (`#build`).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 4: remaining pages, one PR per page.
