@@ -47,7 +47,7 @@ Build, lint, vitest, and Playwright `layout` and `a11y`. Screenshots at 1440, 12
 
 ## Open questions (blocking)
 
-- **Q1. Sandbox disclosure.** The landing page says live orders reach exchange **sandbox** endpoints and that no venue is production-certified. This appears in HowItWorks step 4, the Pricing note and the FAQ. Production now runs `VYOMQUANT_MODE=live` (the real-money switch made earlier). If real-money orders are possible, that text is now untrue, and it is legal/risk text that I may not reword myself. Should it stay as is, or will you supply corrected wording? This decision is needed regardless of the redesign.
+- **Q1. Sandbox disclosure: resolved 2026-12-17.** Production allows real-money orders. The owner approved new wording, which is fixed separately from the redesign in PR #573. Phase 1 carries the corrected sentences verbatim once #573 is merged.
 - **Q2. Download section.** D8 limits download links to the nav and footer, but the section's install warnings and SHA-256 checksums are safety text. Proposal: keep a short availability band on `/` ("Web platform available now; desktop beta for Windows, macOS and Linux"), with one link to `/download`. That page already exists and would hold all four installers with every warning and checksum, word for word. Before moving anything, I would check that `/download` carries every string.
 - **Q3. Copy approvals.** The new H1 and subline, the CTA labels, the creator H2, and removing "Earn From It." from the headline.
 - **Q4. "Optimize: Parameter search & ML nodes — Trader+".** Should it become "Parameter search (Trader+); ML nodes (Pro Quant+)", to match the pricing table? This changes a plan statement, so it needs your approval.

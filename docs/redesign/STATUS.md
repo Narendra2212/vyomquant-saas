@@ -20,7 +20,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 - [ ] Seeded test account for `/app/*`: `TEST_BASE_URL` plus an `A11Y_STORAGE_STATE` file. Until it exists, every `/app/*` page is **unverified**.
 - [x] `inventory/landing.md` and `phase1-plan.md` written (2026-12-17).
-- [ ] Phase 1, the landing page: blocked on plan questions Q1–Q4 in `phase1-plan.md`. Then an ADR for the landing motion and gradient exception, with the steering file updated.
+- [ ] Phase 1, the landing page: blocked on plan questions Q2–Q4 (Q1 is resolved by PR #573) in `phase1-plan.md`. Then an ADR for the landing motion and gradient exception, with the steering file updated.
 - [ ] Phase 2: the builder showcase (`#build`).
 - [ ] Phase 3: the builder and app shell.
 - [ ] Phase 4: remaining pages, one PR per page.
