@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 2, step 2 (the hero graph wires itself once): PR open, waiting for owner review.** It is built to ADR-0008 (merged in PR #576): CSS only, no new dependency. Screenshots are in `phase2/`. After this comes the builder showcase (`#build`).
+**Phase 3 plan written: waiting for owner approval and answers to Q1–Q6** (`phase3-plan.md`). The inventories are in `inventory/builder.md` and `inventory/app-shell.md`, with screenshots in `phase3/inventory-shots/`. Phase 2's builder showcase (PR #580) is open, separately.
 
 ## Done
 
@@ -27,7 +27,8 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Phase 2, step 1: ADR-0008 and the steering exception merged (PR #576, 2026-12-17).
 - [ ] Phase 2, step 2: the self-wiring graph (PR open).
 - [ ] Phase 2: the builder showcase (`#build`).
-- [ ] Phase 3: the builder and app shell.
+- [x] Phase 3 inventory and plan written (2026-12-17).
+- [ ] Phase 3: the builder and app shell (PRs 3a–3e, after approval).
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
