@@ -190,6 +190,22 @@
        instead of the picture. -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="VyomQuant" />
+  <!--
+    og:locale was ABSENT, and an absent locale is not a neutral one: Open Graph
+    consumers fall back to en_US. VyomQuant is operated by Aerora Dynamics Private
+    Limited, prices in rupees and states Indian legal terms, so the inherited
+    default was wrong rather than merely missing.
+  
+    This is the language AND territory of the audience. `<html lang="en">` above is
+    the document language and is deliberately left alone -- it makes no territory
+    claim, and the two are different statements.
+  
+    RouteMetadata.jsx rewrites this on navigation from OG_LOCALE in
+    src/seo/canonical.js. It is declared here as well so a crawler that does not
+    execute scripts still reads it, which is why every other tag in this block has a
+    build-time default.
+  -->
+  <meta property="og:locale" content="en_IN" />
   <!-- Tracks the canonical host above. RouteMetadata.jsx rewrites this per route. -->
   <meta property="og:url" content="https://www.vyomquant.in/" />
   <meta property="og:title" content="VyomQuant — Build, Backtest & Automate Crypto Trading Strategies" />

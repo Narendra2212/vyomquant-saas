@@ -64,6 +64,36 @@
 export const CANONICAL_ORIGIN = 'https://www.vyomquant.in';
 
 /**
+ * The share image every page falls back to, and the sentence describing it.
+ *
+ * WHY A DEFAULT AND NOT A PER-PAGE IMAGE FOR EACH ROUTE. There is exactly one social
+ * preview asset in `public/assets/branding/` -- `vyomquant-og-image.png`, 1200x630 --
+ * so inventing nine `image:` entries pointing at files that do not exist would produce
+ * nine broken share cards, which is worse than one correct repeated card. Each page may
+ * override `image`/`imageAlt` the moment a real asset exists for it; until then the brand
+ * card is the honest answer.
+ *
+ * `index.html` already carries these as build-time defaults, including `og:image:width`
+ * and `og:image:height`, which are NOT managed per route because the dimensions belong to
+ * the asset rather than to the page. A route that overrides `image` with a differently
+ * sized asset must update those too -- `validate-seo.mjs` checks the pair is declared.
+ */
+export const DEFAULT_SHARE_IMAGE = '/assets/branding/vyomquant-og-image.png';
+export const DEFAULT_SHARE_IMAGE_ALT =
+  'VyomQuant — Build it. Trade it. Earn from it.';
+
+/**
+ * The Open Graph locale.
+ *
+ * ABSENT BEFORE THIS, and the absence is not harmless: with no `og:locale`, Open Graph
+ * consumers assume `en_US`. This product is operated by Aerora Dynamics Private Limited,
+ * prices in rupees and states Indian legal terms, so `en_US` was a wrong default rather
+ * than a missing nicety. `<html lang="en">` is the document language and stays as it is --
+ * it declares the language, not the territory, and the two are different claims.
+ */
+export const OG_LOCALE = 'en_IN';
+
+/**
  * Path prefixes that must never be indexed and never appear in the sitemap.
  *
  * Mirrors the `Disallow:` lines in `public/robots.txt`; `seoCanonical.test.js` asserts the
@@ -269,6 +299,30 @@ export function pageMetaFor(pathname) {
 }
 
 /**
+ * The absolute share-image URL and alt text for a location.
+ *
+ * ALWAYS RETURNS AN IMAGE, including for an unknown path or a private route. That is
+ * deliberate and differs from `canonicalUrlFor`, which returns `null` there: a canonical
+ * is a claim about which URL is authoritative, and claiming one for a 404 is the defect
+ * this module exists to fix. A share image is not a claim about identity -- it is what
+ * renders when someone pastes the link into Slack. Removing it there would leave a blank
+ * card on the very pages most likely to be shared while someone reports a problem.
+ *
+ * The URL is absolute because Open Graph consumers are not required to resolve a relative
+ * `og:image` against the document, and several do not.
+ *
+ * @param {unknown} pathname
+ * @returns {{url: string, alt: string}}
+ */
+export function shareImageFor(pathname) {
+  const path = canonicalPathFor(pathname);
+  const page = path === null ? undefined : PAGES_BY_PATH.get(path);
+  const image = page && page.image ? page.image : DEFAULT_SHARE_IMAGE;
+  const alt = page && page.imageAlt ? page.imageAlt : DEFAULT_SHARE_IMAGE_ALT;
+  return { url: `${CANONICAL_ORIGIN}${image}`, alt };
+}
+
+/**
  * The pages that belong in `sitemap.xml`, in declaration order.
  *
  * Derived rather than listed a second time, so `public/sitemap.xml` has exactly one
@@ -291,6 +345,10 @@ export const SITEMAP_URL = `${CANONICAL_ORIGIN}/sitemap.xml`;
 export default {
   CANONICAL_ORIGIN,
   CANONICAL_REDIRECTS,
+  DEFAULT_SHARE_IMAGE,
+  DEFAULT_SHARE_IMAGE_ALT,
+  OG_LOCALE,
+  shareImageFor,
   PRIVATE_PATH_PREFIXES,
   PUBLIC_PAGES,
   SITEMAP_PAGES,
