@@ -93,7 +93,6 @@ export default function HowItWorks() {
   return (
     <Chapter
       id="paper-live"
-      label="How VyomQuant works"
       lit={['action']}
       title="Four steps, and you cannot skip the third"
       intro="Most losses in automated trading come from deploying an untested idea. The platform is ordered so that paper trading sits between your backtest and your capital."

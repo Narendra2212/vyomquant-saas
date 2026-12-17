@@ -138,7 +138,8 @@ export function ThemeProvider({ children }) {
    */
   const syncToRoute = useCallback(() => {
     if (readStoredTheme() !== null) return;
-    const next = window.location.pathname === '/' ? 'dark' : readSystemTheme();
+    const desktop = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
+    const next = window.location.pathname === '/' && !desktop ? 'dark' : readSystemTheme();
     setThemeState((current) => {
       if (current === next) return current;
       applyTheme(next);
@@ -163,7 +164,8 @@ export function ThemeProvider({ children }) {
 
     const onChange = (event) => {
       if (readStoredTheme() !== null) return; // chose while we were listening
-      if (window.location.pathname === '/') return; // D2: `/` stays dark; see syncToRoute
+      // D2: `/` stays dark in the browser; see syncToRoute.
+      if (window.location.pathname === '/' && !(window.__TAURI_INTERNALS__ || window.__TAURI__)) return;
       const next = event.matches ? 'light' : 'dark';
       setThemeState((current) => {
         if (current === next) return current;

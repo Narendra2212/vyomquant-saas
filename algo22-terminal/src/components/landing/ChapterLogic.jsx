@@ -43,7 +43,6 @@ export default function ChapterLogic() {
   return (
     <Chapter
       id="logic"
-      label="Strategy logic"
       lit={['transform', 'logic', 'model']}
       title="What you actually work in"
       intro="The blocks you get, the tests that run, the states an order passes through, and the limits you can arm."
