@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 0: audit and baseline.** Done and awaiting the owner's approval. Nothing past Phase 0 has started.
+**Phase 1 (landing): planning.** The identity step is complete: direction B written in C's voice (`IDENTITY.md`, D1–D11). Phase 0 (#569) and the identity step are both approved.
 
 ## Done
 
@@ -12,13 +12,13 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [x] Screenshots of every public route at 1440 and 390, in `baseline/`.
 - [x] Comparison with 5 of 6 competitors from their public pages (Cryptohopper refused automated fetch).
 - [x] `AUDIT.md`: comparison table, where we are stronger and weaker, ranked fixes F1–F14.
+- [x] Phase 0 approved by the owner (2026-12-17).
+- [x] Identity step: grill-me interview (2 rounds) and 3 directions; the owner chose B with C's voice (2026-12-17).
+- [x] Extra skills reviewed and installed, project-only, under `.claude/skills/` (see "Installed skills").
 
 ## Pending
 
-- [ ] **Owner approval of Phase 0.**
 - [ ] Seeded test account for `/app/*`: `TEST_BASE_URL` plus an `A11Y_STORAGE_STATE` file. Until it exists, every `/app/*` page is **unverified**.
-- [ ] Approval to install the extra skills (grill-me; tastemaker; better-interface, typography, colors and layout). Each needs its README, licence and scripts reviewed and its source commit recorded before install. These are needed from the identity step on.
-- [ ] Identity step: a grill-me interview, 3 directions, then `IDENTITY.md`.
 - [ ] Phase 1, the landing page. Write `inventory/landing.md` before any edit. Then an ADR for the landing motion and gradient exception, with the steering file updated.
 - [ ] Phase 2: the builder showcase (`#build`).
 - [ ] Phase 3: the builder and app shell.
@@ -26,15 +26,36 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Decisions
 
+- 2026-12-17: F8 was answered by identity decision D2. First-time visitors to `/` get the dark theme; a saved choice wins; `/app` is unchanged.
+
 - 2026-12-17: Phase 0 measures production (`app.vyomquant.in`) for screenshots and real-network LCP. Later PRs compare against a local `vite preview` of `main` measured the same way.
 - 2026-12-17: Playwright in this container runs through a throwaway override config that points at `/opt/pw-browsers/chromium`. The repo pins 1.59.1, which needs Chromium build 1217, but the container has 1243. The override is not committed. Recreate it when resuming (see the next section).
+
+## Installed skills
+
+All are MIT-licensed. Each upstream licence is copied as `LICENSE.upstream` next to the skill. They were copied unmodified.
+
+| Skill | Source | Commit | Review notes |
+| --- | --- | --- | --- |
+| grill-me, grilling | github.com/mattpocock/skills (`skills/productivity/`) | `0cf239c83ccd814b53e8d526dd7bef0e9a49aca3` | Instructions only. grill-me calls grilling. |
+| better-interface, better-typography, better-colors, better-layout | github.com/jakubkrehel/skills | `f8457b0f6c786ae1342d20ecd85ef8e332d652a2` | Instructions only, no scripts. They hand off to sibling skills that are not installed (accessibility, motion, ui, writing). |
+| tastemaker (with its bundled `ideagram`) | github.com/codeswithroh/tastemaker (`skills/tastemaker/`) | `e94338dcfcbec66e27e3db913fd52264bfada882` | Instructions plus 18 Python scripts. Network use goes only through `_netguard.py`, an https-only list of allowed hosts (iconify, openverse, pixabay, jsdelivr, cdnjs). No subprocess, exec or eval was found. Installed at the owner's request (2026-12-17). |
+
+**Rules for using tastemaker here.** Where it conflicts with this project, the project wins: the master prompt, the steering file and the `vyomquant-*` skills.
+
+- No generated palettes. Cyan and the existing tokens stay.
+- No shadcn, registry or MCP component pulls, and no second component or icon library.
+- No GSAP or CDN scripts. The only animation library is `motion`, and only under `components/landing/**`.
+- No stock photos or fetched brand logos. Its truth rules on invented metrics still apply.
+- Don't run `fetch_*.py` or `install_cursor.py`.
+- Only offline checks are allowed (`check_contrast.py`, `anti_slop_scan.py`, `audit_motion.py`), and only after reading each script.
+- Its `.tastemaker/` state files are not written to the repo. Decisions go in `docs/redesign/IDENTITY.md`.
 
 ## Open questions for the owner
 
 1. **F5 `/wizard` signed out** shows the error page. The fix may touch the route guard, which is out of UI scope. Is it in scope, and if so, which behaviour do you want (redirect to `/signin`)?
-2. **F8 first-visit theme.** Should `/` default to dark for first-time visitors even when the OS is light? A saved choice would still win.
-3. The steering file's baseline numbers (4,333 tests) are out of date: the real count is 4,746 tests, 14 skipped. Update them in the Phase 1 PR?
-4. Should competitor research retry Cryptohopper manually, or leave it out?
+2. The steering file's baseline numbers (4,333 tests) are out of date: the real count is 4,746 tests, 14 skipped. Update them in the Phase 1 PR?
+3. Should competitor research retry Cryptohopper manually, or leave it out?
 
 ## How to re-run the baseline
 
