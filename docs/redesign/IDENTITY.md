@@ -1,6 +1,6 @@
-# VyomQuant design identity (draft)
+# VyomQuant design identity
 
-This is the output of the grill-me interview. It stays a draft until the owner picks one of the three directions. The rules in `.kiro/steering/vyomquant-frontend-excellence.md` and the `vyomquant-*` skills still apply. Where this file is stricter, this file wins.
+This is the output of the grill-me interview. It was approved by the owner on 2026-12-17. The rules in `.kiro/steering/vyomquant-frontend-excellence.md` and the `vyomquant-*` skills still apply. Where this file is stricter, this file wins.
 
 ## Settled decisions
 
@@ -16,10 +16,11 @@ This is the output of the grill-me interview. It stays a draft until the owner p
 | D8 | **Calls to action.** The primary is "Build your first strategy free", linking to `/signup` (paper by default). The secondary is "Browse strategies", linking to `/marketplace`. Download appears in the nav and footer only. | 2026-12-17 |
 | D9 | **Signature moment.** The real-block graph `ohlcv_feed` → EMA 9 and EMA 21 → `cross_above` → `and` (with RSI 14 < 70) → `action_buy_market`. It sits in the real builder lanes and shows one refused wire with a type-mismatch message. It plays once and ends static; under reduced motion it shows the final state. There is no trailing stop and no model block. | 2026-12-17 |
 | D10 | **Creator section.** It explains the mechanics, not income: list a strategy, subscribers pay, the creator gets 90% and the platform 10%. The logic stays private and must pass validation before listing. No example earnings. | 2026-12-17 |
+| D11 | **Direction B, written in C's voice.** The hero graph is the page's outline: later sections open on still crops of it with one part lit, and about 13 sections become 8 with no fact lost. Copy uses short, plain, checkable claims, each next to the real UI that proves it. Motion happens once, in the hero; there is no scroll animation. On phones the graph stacks by lane below 768 px. | 2026-12-17 |
 
 ## Open
 
-- Which direction to take: A, B, C or a combination. The recommendation is B with C's voice.
+- None. The identity step is complete. Next is Phase 1, starting with `inventory/landing.md`.
 
 ## Directions (proposed 2026-12-17)
 
