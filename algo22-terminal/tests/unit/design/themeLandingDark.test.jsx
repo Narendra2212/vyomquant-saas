@@ -53,6 +53,17 @@ describe('theme-boot.js', () => {
     expect(attr()).toBe('light');
   });
 
+  it('does not apply the `/` rule in the desktop app, which boots at `/` and redirects', () => {
+    window.__TAURI_INTERNALS__ = {};
+    try {
+      window.history.pushState({}, '', '/');
+      runBoot();
+      expect(attr()).toBe('light');
+    } finally {
+      delete window.__TAURI_INTERNALS__;
+    }
+  });
+
   it('lets a saved choice win on `/`', () => {
     window.localStorage.setItem(STORAGE_KEY, 'light');
     window.history.pushState({}, '', '/');

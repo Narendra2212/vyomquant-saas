@@ -46,7 +46,6 @@ export default function ChapterChecks() {
   return (
     <Chapter
       id="checks"
-      label="Checks and research"
       lit={['logic']}
       title="Four things that decide whether a bot survives"
       intro="Anyone can generate a strategy. Keeping it alive through a regime change takes honest research, a forward test, and risk limits that actually fire."

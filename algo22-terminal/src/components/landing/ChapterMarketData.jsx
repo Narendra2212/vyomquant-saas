@@ -28,7 +28,6 @@ export default function ChapterMarketData() {
   return (
     <Chapter
       id="market-data"
-      label="Market data and exchange routing"
       lit={['data']}
       title="Built on named, inspectable infrastructure"
       tone="panel"

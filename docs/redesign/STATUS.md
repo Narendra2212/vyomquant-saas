@@ -30,6 +30,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Decisions
 
+- 2026-12-17: Two kept section headings stay where they are ("Keep headings"): "Four things that decide whether a bot survives" opens chapter 4 (Checks), and the product-tour intro opens chapter 3 (Logic). Each now describes more than its own chapter; the owner chose not to move them into a page-level intro.
 - 2026-12-17: Phase 1a kept `DownloadSection` whole on `/`. Q2 was approved on the condition that `/download` carries every installer string; it does not (it shows one platform at a time and lacks the "same account" line and the checksum-notes link).
 - 2026-12-17: Opening `/` dark (D2) made the a11y sweep measure the landing page in dark for the first time. Muted 10–11px labels failed contrast there (3.01–3.27:1), including three qualifiers in the Pricing capacity table. They now use `content-secondary`; that is the only change inside `Pricing.jsx` (a colour class, no wording, amount or logic).
 

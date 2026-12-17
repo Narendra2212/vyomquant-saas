@@ -53,19 +53,19 @@ export function LaneCrop({ lit = [] }) {
 }
 
 /** One chapter band. */
-export function Chapter({ id, label, lit, title, intro, tone = 'canvas', children }) {
+export function Chapter({ id, lit, title, intro, tone = 'canvas', children }) {
   const surface = tone === 'panel' ? 'bg-surface-panel/40' : 'bg-surface-canvas'
   return (
     <section
       id={id}
-      aria-label={label}
+      aria-labelledby={`${id}-heading`}
       className={`scroll-mt-20 border-t border-line-default py-20 lg:py-24 ${surface}`}
     >
       <div className="section-container">
         <div className="section-inner">
           <div className="max-w-3xl">
             <LaneCrop lit={lit} />
-            <h2 className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl">
+            <h2 id={`${id}-heading`} className="text-3xl font-black tracking-tight text-content-primary sm:text-4xl">
               {title}
             </h2>
             {intro ? (

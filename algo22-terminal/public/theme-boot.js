@@ -75,8 +75,13 @@
   // no theme control of its own. A saved choice still wins, and every other
   // route still follows the system. `design/theme.jsx` re-resolves when the visitor
   // moves to or away from `/` without a reload (see `syncToRoute`).
+  //
+  // Not in the desktop app: Tauri loads index.html at `/` and the router sends it
+  // straight to `/signin` without mounting the landing page, so the rule would
+  // make every launch dark. The check mirrors `runtime/desktop.js` isDesktopApp.
   function landing() {
     try {
+      if (window.__TAURI_INTERNALS__ || window.__TAURI__) return false;
       return window.location.pathname === '/';
     } catch (e) {
       return false;

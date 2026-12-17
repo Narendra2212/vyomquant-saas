@@ -48,11 +48,11 @@ const NODE_H = 46
 /** [x, y, title, detail, lane] */
 const NODES = {
   feed: [18, 230, 'OHLCV feed', 'BTC/USDT, 1h', 'data'],
-  ema9: [188, 110, 'EMA', 'length 9', 'transform'],
-  ema21: [188, 230, 'EMA', 'length 21', 'transform'],
-  rsi: [188, 350, 'RSI', 'length 14', 'transform'],
+  ema9: [188, 110, 'EMA', 'period 9', 'transform'],
+  ema21: [188, 230, 'EMA', 'period 21', 'transform'],
+  rsi: [188, 350, 'RSI', 'period 14', 'transform'],
   cross: [378, 150, 'Cross above', 'fast over slow', 'logic'],
-  lt: [378, 350, 'Less than', 'right: 70', 'logic'],
+  lt: [378, 350, 'Less than', 'right: constant 70', 'logic'],
   and: [530, 250, 'And', 'both true', 'logic'],
   buy: [848, 250, 'Buy (market)', 'on signal', 'action'],
 }
