@@ -67,6 +67,7 @@ const GROUPS = [
   ['--radius-', 'radius', 'flat'],
   ['--shadow-', 'shadow', 'flat'],
   ['--transition-', 'transition', 'flat'],
+  ['--motion-', 'motion', 'flat'],
   ['--breakpoint-', 'breakpoint', 'flat'],
   ['--focus-ring-', 'focusRing', 'flat'],
   ['--z-', 'zIndex', 'flat'],

@@ -92,3 +92,13 @@ There is one stylesheet, `src/components/landing/strategyGraph.css`, imported on
 **A lazily imported `motion/animate` after first paint.** The 22.7 kB is the same download, just moved later. The still graph would then visibly reset and replay. That is worse than either a still or a CSS sequence.
 
 **No motion at all.** The page is already complete without it. It stays available as the fallback if the owner declines this ADR. D9 asked for the moment, so this ADR proposes the cheapest honest way to give it.
+
+## Implementation notes (Phase 2, step 2)
+
+These are where the build differs from the text above, and why:
+
+- **One mask, and `pathLength="1"` on the wires.** The refused wire is dashed, so it cannot draw itself with its own dash. A solid copy draws inside a `<mask>` instead. Every wire carries `pathLength="1"`, so one dash covers the whole wire. These are the only additions to the markup. No text or accessible name changed.
+- **The motion class comes off at rest.** A CSS animation restarts whenever its element is hidden and shown again, and the SVG is hidden below 1024 px. With the class left on, the sequence would replay each time the window crossed that width. After 2.6 s, `sg-graph` is removed, and the resting graph is the plain still markup.
+- **Prerendered `/`.** Production serves a snapshot, and `createRoot` then replaces it. The client copy continues the sequence from first contentful paint instead of restarting it, using a `data-sg-played` mark that the snapshot carries. If the paint time is unknown, it shows the still. Measured on a local prerendered build, no element's progress went backwards across the swap.
+- **JavaScript.** The step order, the offset and the timer add about 0.9 kB gzip to the landing chunk: 21.4 kB, up from 20.5 kB. The stylesheet is 345 B gzip.
+- **Timing.** A wire leaves its source node in the same step the node fades in, so the wiring visibly flows. The whole sequence ends at 2.15 s.

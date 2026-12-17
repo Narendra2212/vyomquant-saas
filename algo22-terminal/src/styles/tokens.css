@@ -91,6 +91,9 @@
   /* ── Motion ──────────────────────────────────────────────── */
   --transition-fast: 120ms cubic-bezier(0.4, 0, 0.2, 1);
   --transition-base: 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* ADR-0008: the landing hero graph's one wiring sequence, and nothing else.
+     A step this long reads as a wire drawing; 180ms reads as a flicker. */
+  --motion-signature-step: 400ms;
 
   /* ── Breakpoints ─────────────────────────────────────────── */
   --breakpoint-tablet:  768px;
