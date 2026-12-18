@@ -92,3 +92,13 @@
     border: 0;
   }
 }
+
+/*
+  Phase 3d: the palette add button the empty canvas's "Add a data block" focused. Drawn on plain
+  `:focus` because a pointer click on that action gives no `:focus-visible`; the marker is removed
+  on blur, so ordinary pointer focus elsewhere in the palette stays ring-free.
+*/
+[data-testid="palette-block-add"][data-arrived="true"]:focus {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}

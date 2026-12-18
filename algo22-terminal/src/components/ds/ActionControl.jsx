@@ -39,8 +39,9 @@
  * in two places would have been.
  *
  * The rule for new code: a control that can be disabled, can be busy, needs a
- * confirmation, or carries an icon is a `CommandButton`. This component is reached only
- * through `EmptyState` and `ErrorState`, which are its only two importers.
+ * confirmation, or carries an icon is a `CommandButton`. This component is for the plain
+ * next-step action of a resting or failed state: `EmptyState`, `ErrorState`, `Alert`, and the
+ * Strategy Builder's empty canvas (Phase 3d), which offers two of them side by side.
  *
  * WHY THE ROUTER IS OPTIONAL
  * -------------------------

@@ -1082,6 +1082,21 @@ describe('the canvas renders the runtime state it is sent (Requirement 20.12)', 
     expect(screen.queryByTestId('node-runtime-state')).toBeNull();
   });
 
+  it('offers no "Add a data block" on an empty canvas under the deployed lock (Phase 3d)', async () => {
+    const socket = await mountBuilder({ initialStrategy: { ...SAVED_STRATEGY, graph_json: { nodes: [], edges: [] } } });
+    // Before the lock arrives an empty canvas offers both actions.
+    expect(await screen.findByRole('button', { name: 'Add a data block' })).toBeTruthy();
+
+    await act(async () => {
+      socket.deliver(canvasStateFrame());
+    });
+
+    await screen.findByTestId('deployed-lock');
+    // The add buttons refuse under the lock, so the action that leads to them is gone.
+    expect(screen.queryByRole('button', { name: 'Add a data block' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Start from a template' })).toBeTruthy();
+  });
+
   it('shows the deployed lock, quotes the backend’s sentence and blocks the save', async () => {
     const socket = await mountBuilder();
 
