@@ -7,7 +7,8 @@
  * ones `DynamicNode` rendered; nothing was restyled in the move.
  *
  * It knows nothing about React Flow. Ports are drawn by the caller through `renderInputPort` and
- * `renderOutputPort`, `(port, index, total, color) => node`: the builder passes React Flow
+ * `renderOutputPort`, `(port, index, total, color, top) => node`, where `top` is the
+ * handle's CSS `top` from `portTop`: the builder passes React Flow
  * `Handle`s with its drag-legality logic, and the landing page passes plain dots. That keeps
  * `reactflow` out of the landing bundle.
  */
@@ -94,6 +95,77 @@ export const NodeFrame = ({
 /** Evenly spaced handle offsets, so a block with several ports has several reachable handles. */
 export const handleOffset = (index, total) => `${((index + 1) / (total + 1)) * 100}%`;
 
+/** Height of one named-port row, in px. The handle on that row is centred on it. */
+export const PORT_ROW_PX = 16;
+/** `NodeFrame`'s vertical padding, in px: the rows sit directly on it. */
+const FRAME_PADDING_Y_PX = 8;
+
+/**
+ * Where a port's handle goes, as a CSS `top` (both renderers centre on it with a -50% shift).
+ *
+ * A side with ONE port keeps the evenly spaced offset: one dot needs no name. A side with two
+ * or more draws a named row per port at the foot of the card (Phase 3, B2: a DATA block's six
+ * outputs used to be six identical unlabelled dots), and each handle is centred on its own row.
+ * The rows are the card's last child, so their position is known from the bottom edge
+ * whatever the card shows above them (a marker, a runtime state, a lock).
+ */
+export const portTop = (index, total, rowCount) =>
+  total >= 2
+    ? `calc(100% - ${FRAME_PADDING_Y_PX + (rowCount - 1 - index) * PORT_ROW_PX + PORT_ROW_PX / 2}px)`
+    : handleOffset(index, total);
+
+/**
+ * The named-port rows: inputs on the left, outputs on the right, one row per port index.
+ * `aria-hidden`: each handle already carries `Input port <name> of type <TYPE>` as its
+ * accessible name, so reading the rows too would say every port twice. Names are the
+ * registry's own `port` field, so nothing here is invented.
+ */
+function PortRows({ inputs, outputs, rowCount }) {
+  if (rowCount === 0) return null;
+  const left = inputs.length >= 2 ? inputs : [];
+  const right = outputs.length >= 2 ? outputs : [];
+  const cell = (port, direction) => (
+    <span
+      data-testid="node-port-label"
+      data-port-direction={direction}
+      data-port-name={port.port}
+      title={`${port.port}: ${port.type}`}
+      style={{
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        textAlign: direction === 'in' ? 'left' : 'right',
+        color: token.content.secondary,
+      }}
+    >
+      {port.port}
+    </span>
+  );
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="node-port-rows"
+      className="text-micro"
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+        gridAutoRows: `${PORT_ROW_PX}px`,
+        alignItems: 'center',
+        columnGap: 8,
+        marginTop: 4,
+        lineHeight: `${PORT_ROW_PX}px`,
+      }}
+    >
+      {Array.from({ length: rowCount }, (_, index) => (
+        <div key={index} style={{ display: 'contents' }}>
+          {left[index] ? cell(left[index], 'in') : <span />}
+          {right[index] ? cell(right[index], 'out') : <span />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A colour for one runtime state (task 8.5).
  *
@@ -111,7 +183,7 @@ const runtimeTone = (state) => {
 /**
  * One canvas node's card, drawn from the descriptor recorded on the node.
  *
- * Each declared port is drawn by the caller, `(port, index, total, color) => node`. The
+ * Each declared port is drawn by the caller, `(port, index, total, color, top) => node`. The
  * builder's `DynamicNode` draws a React Flow `Handle` per port, with its drag-legality state;
  * the landing showcase draws a plain dot. `interactive={false}` drops the hover state, the
  * pointer cursor and the transition, for a card that is only shown.
@@ -141,6 +213,10 @@ export function NodeCard({
   const outputs = Array.isArray(data.outputs) ? data.outputs : [];
   const marker = data.validation || null;
   const hasError = Boolean(data.hasError) || (marker !== null && marker.severity === SEVERITY_ERROR);
+  const rowCount = Math.max(
+    inputs.length >= 2 ? inputs.length : 0,
+    outputs.length >= 2 ? outputs.length : 0,
+  );
 
   return (
     <NodeFrame
@@ -152,7 +228,8 @@ export function NodeCard({
       unvalidated={Boolean(data.unvalidated)}
       interactive={interactive}
     >
-      {inputs.map((port, index) => renderInputPort(port, index, inputs.length, color))}
+      {inputs.map((port, index) =>
+        renderInputPort(port, index, inputs.length, color, portTop(index, inputs.length, rowCount)))}
 
       {/*
         The node's stage band strip: the stage number, the stage icon and the category's own
@@ -333,7 +410,10 @@ export function NodeCard({
         </div>
       )}
 
-      {outputs.map((port, index) => renderOutputPort(port, index, outputs.length, color))}
+      <PortRows inputs={inputs} outputs={outputs} rowCount={rowCount} />
+
+      {outputs.map((port, index) =>
+        renderOutputPort(port, index, outputs.length, color, portTop(index, outputs.length, rowCount)))}
     </NodeFrame>
   );
 }
