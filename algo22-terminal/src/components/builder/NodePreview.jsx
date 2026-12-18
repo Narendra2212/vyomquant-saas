@@ -42,7 +42,7 @@ const label = (text) => (
   <div
     className="text-micro"
     style={{
-      color: token.content.muted,
+      color: token.content.secondary,
       fontFamily: 'monospace',
       letterSpacing: 1,
       textTransform: 'uppercase',
@@ -63,7 +63,7 @@ const cellStyle = {
 /** One numeric cell. An empty value is marked as such for a screen reader too, not by glyph. */
 const ValueCell = ({ cell, testId }) => (
   <td
-    style={{ ...cellStyle, color: cell.empty ? token.content.muted : token.content.primary }}
+    style={{ ...cellStyle, color: cell.empty ? token.content.secondary : token.content.primary }}
     data-testid={testId}
     data-empty={cell.empty ? 'true' : 'false'}
     title={cell.empty ? 'No value on this bar' : undefined}
@@ -81,7 +81,7 @@ const SeriesTable = ({ output }) => (
   >
     <caption className="sr-only">{`Last ${output.rows.length} values of ${output.name}`}</caption>
     <thead>
-      <tr style={{ color: token.content.muted }}>
+      <tr style={{ color: token.content.secondary }}>
         <th scope="col" style={{ ...cellStyle, textAlign: 'left' }}>Bar</th>
         <th scope="col" style={cellStyle}>{output.name}</th>
       </tr>
@@ -89,7 +89,7 @@ const SeriesTable = ({ output }) => (
     <tbody>
       {output.rows.map((row, position) => (
         <tr key={row.index ?? position}>
-          <th scope="row" style={{ ...cellStyle, textAlign: 'left', color: token.content.muted, fontWeight: 400 }}>
+          <th scope="row" style={{ ...cellStyle, textAlign: 'left', color: token.content.secondary, fontWeight: 400 }}>
             {row.index ?? '?'}
           </th>
           <ValueCell cell={row} testId={`preview-value-${output.name}-${position}`} />
@@ -149,7 +149,7 @@ const FeatureMatrixPanel = ({ output }) => (
           {`Sampled values for ${output.sampledColumns.length} of ${output.columnCount} produced columns`}
         </caption>
         <thead>
-          <tr style={{ color: token.content.muted }}>
+          <tr style={{ color: token.content.secondary }}>
             <th scope="col" style={{ ...cellStyle, textAlign: 'left' }}>Bar</th>
             {output.sampledColumns.map((column) => (
               <th scope="col" key={column} style={cellStyle}>{column}</th>
@@ -159,7 +159,7 @@ const FeatureMatrixPanel = ({ output }) => (
         <tbody>
           {output.rows.map((row, position) => (
             <tr key={row.index ?? position}>
-              <th scope="row" style={{ ...cellStyle, textAlign: 'left', color: token.content.muted, fontWeight: 400 }}>
+              <th scope="row" style={{ ...cellStyle, textAlign: 'left', color: token.content.secondary, fontWeight: 400 }}>
                 {row.index ?? '?'}
               </th>
               {row.cells.map((cell, column) => (
@@ -182,7 +182,7 @@ const OutputPanel = ({ output }) => {
     return (
       <div data-testid={`preview-output-${output.name}`} data-produced="false">
         {label(`${output.name} · ${output.portType || 'port'}`)}
-        <p className="text-micro" style={{ color: token.content.muted, margin: 0 }}>
+        <p className="text-micro" style={{ color: token.content.secondary, margin: 0 }}>
           This port produced no value on this run.
         </p>
       </div>
@@ -199,7 +199,7 @@ const OutputPanel = ({ output }) => {
           className="text-micro"
           data-testid={`preview-scalar-${output.name}`}
           data-empty={output.value === null ? 'true' : 'false'}
-          style={{ fontFamily: 'monospace', color: output.value === null ? token.content.muted : token.content.primary, margin: 0 }}
+          style={{ fontFamily: 'monospace', color: output.value === null ? token.content.secondary : token.content.primary, margin: 0 }}
         >
           {output.text}
         </p>
@@ -214,7 +214,7 @@ const OutputPanel = ({ output }) => {
         <p
           className="text-micro"
           data-testid={`preview-empty-count-${output.name}`}
-          style={{ color: token.content.muted, margin: '4px 0 0' }}
+          style={{ color: token.content.secondary, margin: '4px 0 0' }}
         >
           {`${output.emptyValueCount} of the sampled values are empty.`}
         </p>
@@ -263,14 +263,14 @@ export function NodePreview({
           className="text-micro"
           data-testid="preview-unavailable"
           data-code={availability.code || undefined}
-          style={{ color: token.content.muted, margin: '4px 0 0' }}
+          style={{ color: token.content.secondary, margin: '4px 0 0' }}
         >
           {availability.reason}
         </p>
       )}
 
       {availability.available && state === PREVIEW_STATES.IDLE && (
-        <p className="text-micro" data-testid="preview-idle" style={{ color: token.content.muted, margin: '4px 0 0' }}>
+        <p className="text-micro" data-testid="preview-idle" style={{ color: token.content.secondary, margin: '4px 0 0' }}>
           {/* The client's own state: nothing has been asked yet, which is not a verdict. */}
           No preview requested yet. The last values this block produces are computed by the
           same executors that run it.
@@ -278,7 +278,7 @@ export function NodePreview({
       )}
 
       {state === PREVIEW_STATES.LOADING && (
-        <p className="text-micro" data-testid="preview-loading" style={{ color: token.content.muted, margin: '4px 0 0' }} aria-live="polite">
+        <p className="text-micro" data-testid="preview-loading" style={{ color: token.content.secondary, margin: '4px 0 0' }} aria-live="polite">
           Computing this block over a bounded historical window…
         </p>
       )}
@@ -288,7 +288,7 @@ export function NodePreview({
           {/* The backend's own message and hint, verbatim. */}
           <p className="text-micro" style={{ color: token.status.loss.fg, margin: '4px 0 0' }}>{error.message}</p>
           {error.hint && (
-            <p className="text-micro" data-testid="preview-error-hint" style={{ color: token.content.muted, margin: '2px 0 0' }}>
+            <p className="text-micro" data-testid="preview-error-hint" style={{ color: token.content.secondary, margin: '2px 0 0' }}>
               {error.hint}
             </p>
           )}
@@ -302,12 +302,12 @@ export function NodePreview({
 
       {state === PREVIEW_STATES.READY && preview !== null && (
         <div data-testid="preview-body" data-node-id={preview.nodeId} data-category={preview.category || undefined}>
-          <p className="text-micro" data-testid="preview-window" style={{ color: token.content.muted, margin: '4px 0 6px' }}>
+          <p className="text-micro" data-testid="preview-window" style={{ color: token.content.secondary, margin: '4px 0 6px' }}>
             {describeWindow(preview.window)}
           </p>
 
           {preview.market.symbol !== null && (
-            <p className="text-micro" data-testid="preview-market" style={{ color: token.content.muted, margin: '0 0 8px' }}>
+            <p className="text-micro" data-testid="preview-market" style={{ color: token.content.secondary, margin: '0 0 8px' }}>
               {/* The DATA block's own parameters. No venue is named, because none is sent. */}
               {`${preview.market.symbol} · ${preview.market.timeframe}`}
             </p>
