@@ -18,7 +18,7 @@
 
 import React from 'react'
 
-import { NodeCard, handleOffset } from '../builder/NodeCard'
+import { NodeCard } from '../builder/NodeCard'
 import { ValidationSurface } from '../builder/validationSurfaces'
 import { buildRegistryIndex, checkConnection } from '../../lib/connectionLegality'
 import { connectionRefusalLines } from '../../lib/connectionRefusal'
@@ -81,14 +81,14 @@ const portType = (nodeId, portName, side) => {
 }
 
 /** A port as a plain dot. The builder draws a React Flow handle here; the landing page has no canvas. */
-const portDot = (side) => (port, index, total, color) => (
+const portDot = (side) => (port, index, total, color, top) => (
   <span
     key={`${side}-${port.port}`}
     aria-hidden="true"
     data-port={port.port}
     data-port-type={port.type}
     className="absolute size-2.5 -translate-y-1/2 rounded-full border-2 border-surface-canvas"
-    style={{ top: handleOffset(index, total), [side === 'in' ? 'left' : 'right']: -6, background: color }}
+    style={{ top, [side === 'in' ? 'left' : 'right']: -6, background: color }}
   />
 )
 
