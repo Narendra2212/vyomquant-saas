@@ -138,6 +138,7 @@ import {
 import { Inp, Tag2 } from '../components/common/primitives';
 import { Button } from '../components/ui/Button';
 import { CommandButton } from '../components/ds/CommandButton';
+import { ActionControl } from '../components/ds/ActionControl';
 import { Field } from '../components/ds/Field';
 import { SectionHeader } from '../components/ds/SectionHeader';
 /*
@@ -592,6 +593,11 @@ export const saveConfirmation = (label) =>
  * the gate, the strip and these refusals together.
  */
 export const BUILDER_ROUTE_PATH = '/app/builder';
+/** Phase 3d: the palette section the empty canvas's first action opens (the registry's `DATA`). */
+const EMPTY_CANVAS_SECTION_ID = 'DATA';
+/** Phase 3d: the F1 template quick start, the same destination the Wizard links to. */
+const EMPTY_CANVAS_TEMPLATES_PATH = '/app/strategies?templates=1';
+
 /** Phase 3b (B8): every fit of the canvas stops at natural size, the initial one included. */
 const CANVAS_FIT_OPTIONS = Object.freeze({ maxZoom: 1, padding: 0.2 });
 
@@ -3389,6 +3395,41 @@ function StrategyBuilderCanvas({
   }, [inspectorFocusRequest, inspectorTrackShown, selectedNode]);
   const inspectorDrawerOpen = reviewMode && inspectorShown;
 
+  /*
+    Phase 3d (B7): the empty canvas's "Add a data block". It opens the library, shows the Market
+    Data section (clearing a search that hides it and expanding it if it was collapsed) and puts
+    keyboard focus on that section's first add button, so Enter is the next keystroke that puts a
+    block on the canvas (the keyboard path from 3a). Focus waits for the render that shows the
+    section; a request that still cannot be honoured after that render is dropped, never parked.
+  */
+  const paletteRef = useRef(null);
+  const [paletteFocusRequest, setPaletteFocusRequest] = useState(null);
+  const requestDataBlockFocus = useCallback(() => {
+    setLibraryOpen(true);
+    setSearchQuery('');
+    setCollapsedCategories((prev) => ({ ...prev, [EMPTY_CANVAS_SECTION_ID]: false }));
+    setPaletteFocusRequest({ sectionId: EMPTY_CANVAS_SECTION_ID });
+  }, []);
+  useEffect(() => {
+    if (!paletteFocusRequest) return;
+    const root = paletteRef.current;
+    const target = paletteShown && root
+      ? root.querySelector(
+        `[data-category-id="${paletteFocusRequest.sectionId}"] [data-testid="palette-block-add"]:not([aria-disabled="true"])`,
+      )
+      : null;
+    if (target) {
+      target.scrollIntoView?.({ block: 'nearest' });
+      // A pointer click on the action moves focus without `:focus-visible`, so the browser draws
+      // no ring and the jump is invisible. This marker draws one (canvasChrome.css) until the
+      // button loses focus, whichever device asked.
+      target.dataset.arrived = 'true';
+      target.addEventListener('blur', () => { delete target.dataset.arrived; }, { once: true });
+      target.focus();
+    }
+    setPaletteFocusRequest(null);
+  }, [paletteFocusRequest, paletteShown, visibleSections, collapsedCategories]);
+
   const selectedDescriptor = useMemo(() => {
     if (!selectedNode) return null;
     return selectedNode.data.descriptor || getDescriptor(selectedNode.data.block_id);
@@ -4868,6 +4909,7 @@ function StrategyBuilderCanvas({
       >
         {/* Palette track */}
         <div
+          ref={paletteRef}
           data-testid="palette"
           data-open={paletteShown ? 'true' : 'false'}
           style={{
@@ -5152,17 +5194,49 @@ function StrategyBuilderCanvas({
             </DragLegalityContext.Provider>
 
             {nodes.length === 0 && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: token.content.muted, fontFamily: token.font.mono, textAlign: 'center', padding: '0 24px' }} className="text-small">
-                {/*
-                  The hint names the action the author can actually take. In review mode there is
-                  no palette to drag from, so telling them to drag from one would be an
-                  instruction that cannot be followed (task 24.7).
-                */}
-                {reviewMode
-                  ? 'This strategy has no blocks to review. Open it on a screen at least '
-                    + `${REVIEW_MODE_MIN_WIDTH_PX}px wide to build one.`
-                  : 'Drag a block from the palette to start. A strategy needs a DATA block — its '
-                    + 'symbol and timeframe are the market this strategy trades.'}
+              /*
+                Phase 3d (B7): an empty canvas offers the next step instead of describing it. Two
+                actions — add a data block (opens the library on Market Data and focuses its first
+                add button) and start from a template (the F1 quick start) — then the DATA sentence,
+                word for word. The layer itself ignores the pointer so drops still land on the
+                canvas under it; only the actions take clicks.
+
+                The hint names the action the author can actually take. In review mode there is
+                no palette to drag from, so telling them to drag from one would be an instruction
+                that cannot be followed (task 24.7), and review mode keeps its own sentence.
+              */
+              <div
+                data-testid="canvas-empty"
+                style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', pointerEvents: 'none', color: token.content.secondary, textAlign: 'center', padding: '0 24px' }}
+                className="text-small"
+              >
+                {reviewMode ? (
+                  <p style={{ margin: 0 }}>
+                    {'This strategy has no blocks to review. Open it on a screen at least '
+                      + `${REVIEW_MODE_MIN_WIDTH_PX}px wide to build one.`}
+                  </p>
+                ) : (
+                  <>
+                    <div
+                      data-testid="canvas-empty-actions"
+                      style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px', pointerEvents: 'auto' }}
+                    >
+                      {/*
+                        Offered only when it can land: with the registry loaded (before that the
+                        library shows "Loading blocks…" and there is nothing to focus) and not
+                        under a deployed version's read-only lock, whose add buttons refuse.
+                      */}
+                      {registry.isReady && !deployedLock.locked && (
+                        <ActionControl action={{ label: 'Add a data block', onClick: requestDataBlockFocus }} intent="primary" />
+                      )}
+                      <ActionControl action={{ label: 'Start from a template', to: EMPTY_CANVAS_TEMPLATES_PATH }} intent="secondary" />
+                    </div>
+                    <p style={{ margin: 0, maxWidth: 420 }}>
+                      {'Drag a block from the palette to start. A strategy needs a DATA block — its '
+                        + 'symbol and timeframe are the market this strategy trades.'}
+                    </p>
+                  </>
+                )}
               </div>
             )}
 

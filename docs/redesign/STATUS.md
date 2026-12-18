@@ -4,7 +4,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 
 ## Current phase
 
-**Phase 3 (the builder and app shell), in the approved order 3e scroll fix, 3a, 3c, 3b, 3d, rest of 3e.** 3e scroll fix merged; 3a, 3c and 3b have PRs open, stacked in that order. Next: 3d.
+**Phase 3 (the builder and app shell), in the approved order 3e scroll fix, 3a, 3c, 3b, 3d, rest of 3e.** 3e scroll fix merged; 3a, 3c, 3b and 3d have PRs open, stacked in that order. Next: the rest of 3e.
 
 ## Done
 
@@ -31,6 +31,7 @@ Read this first when resuming. Each phase gets one branch and one PR. The owner 
 - [ ] Phase 3, step 2 (3a, PR open): compact palette rows with details behind a disclosure (9 rows visible at 1440x900, was 2), named port chips (`close · PRICE_SERIES`), named handle rows on canvas nodes with 2+ ports on a side, and Enter/Space on a row adds the block at the canvas centre. Screenshots are in `phase3/3a/`. Deferred: `NodePreview.jsx` muted text (one axe node, dark theme), to 3c.
 - [ ] Phase 3, step 3 (3c, PR open, stacked on 3a): the two banners above the canvas become one header line shared with the action-refusal reasons: "N errors · M warnings — first message", a "Go to <block>" button that cycles through affected blocks, and "Show list" when the backend report is authoritative. The local-check note appears once. Issue rows name the block ("MACD (n-2)"). Go to centres the block (no animation under reduced motion) and moves focus to the inspector heading. Text in `NodePreview.jsx`, `NodeTrace.jsx` and the palette count moves from the muted token to secondary; axe on the builder is now 0 in both themes. Screenshots are in `phase3/3c/`. Not done: making the status strip's check count a link to the panel.
 - [ ] Phase 3, step 4 (3b, PR open, stacked on 3c): one zoom cluster, on the canvas (the toolbar's zoom in, zoom out and fit view are gone, Q4), restyled to tokens in both themes with the attribution kept; React Flow's interactivity toggle removed, because it could turn dragging and connecting back on under a deployed version's read-only lock; every fit capped at 100%, so a first drop lands at natural size (was up to 2x); lane labels never ellipsised (a lane too narrow for its name, as at 1024, shows its icon and number, with the full label kept in its accessible text and title). Also fixed: in review mode (768–1023px) the canvas rendered 0px wide on `main`, so a strategy opened there showed nothing; a new layout spec covers it. Screenshots are in `phase3/3b/`.
+- [ ] Phase 3, step 5 (3d, PR open, stacked on 3b): the empty canvas offers two actions instead of a monospace hint: "Add a data block" (opens the library, clears a search that hides Market Data, expands it and focuses its first add button, so Enter adds a block; a ring marks it after a pointer click too) and "Start from a template" (`/app/strategies?templates=1`, the F1 quick start). The DATA sentence is unchanged under them. Review mode keeps its own sentence with no actions. Screenshots are in `phase3/3d/`.
 - [ ] Phase 4: remaining pages, one PR per page.
 
 ## Decisions
