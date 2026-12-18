@@ -117,6 +117,7 @@ import React, {
 import { useNavigate, useLocation } from 'react-router-dom';
 import ReactFlow, {
   Background,
+  ControlButton,
   Controls,
   Handle,
   Position,
@@ -126,8 +127,10 @@ import ReactFlow, {
   MiniMap,
   useNodesInitialized,
   useReactFlow,
+  useStore,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
+import '../components/builder/canvasChrome.css';
 import {
   AlertTriangle, ArrowLeft, BarChart2, ChevronDown, ChevronRight, Maximize,
   PanelLeft, PanelRight, RefreshCw, Redo, Rocket, Save, Search, Trash2, Undo, ZoomIn, ZoomOut,
@@ -589,6 +592,15 @@ export const saveConfirmation = (label) =>
  * the gate, the strip and these refusals together.
  */
 export const BUILDER_ROUTE_PATH = '/app/builder';
+/** Phase 3b (B8): every fit of the canvas stops at natural size, the initial one included. */
+const CANVAS_FIT_OPTIONS = Object.freeze({ maxZoom: 1, padding: 0.2 });
+
+/** Whether the viewer asked for reduced motion; false where `matchMedia` is unavailable. */
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export const REVIEW_MODE_MIN_WIDTH_PX =
   VIEWPORT[ROUTE_MIN_VIEWPORT[BUILDER_ROUTE_PATH] ?? 'LAPTOP'].min;
 
@@ -865,6 +877,14 @@ const ApiSyncIndicator = ({ color, text, active = true }) => (
  * Each lane's icon is its band's first category's icon — `Activity` for Transform, whose three
  * categories keep their own icons on the nodes themselves (`Activity`, `Sigma`, `Cpu`).
  */
+/*
+ * Phase 3b (B5): no lane label is cut short. A lane wide enough for its label shows it whole;
+ * a lane too narrow for it (1024 with both side panels open) shows its icon and number only,
+ * and the name moves into visually hidden text and the lane's `title`, so nothing is
+ * ellipsised into "1 · MARKET D…" and a screen reader still hears "1 · Market data". The
+ * switch is a CSS container query on each lane (`canvasChrome.css`), so the strip neither
+ * scrolls nor takes a tab stop.
+ */
 const StageLaneStrip = ({ bands }) => (
   <ul
     data-testid="stage-lane-strip"
@@ -892,6 +912,8 @@ const StageLaneStrip = ({ bands }) => (
           data-stage-id={band.id}
           data-stage-order={band.order}
           data-categories={band.categories.join(' ')}
+          className="vq-stage-lane"
+          title={`${band.order} · ${band.label}`}
           style={{
             flex: 1,
             minWidth: 0,
@@ -921,11 +943,10 @@ const StageLaneStrip = ({ bands }) => (
               letterSpacing: 1,
               textTransform: 'uppercase',
               whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
             }}
           >
-            {band.order} · {band.label}
+            {band.order}
+            <span className="vq-stage-lane__name"> · {band.label}</span>
           </span>
         </li>
       );
@@ -2902,8 +2923,14 @@ function StrategyBuilderCanvas({
   }, [redo, reviewMode]);
 
   const handleFitView = useCallback(() => {
-    fitView({ duration: 800 });
+    fitView({ ...CANVAS_FIT_OPTIONS, duration: prefersReducedMotion() ? 0 : 400 });
   }, [fitView]);
+  // The same limits React Flow's built-in buttons read, so Zoom in and Zoom out still say when
+  // they can do nothing more, to sight and to a screen reader.
+  const atMaxZoom = useStore((state) => state.transform[2] >= state.maxZoom);
+  const atMinZoom = useStore((state) => state.transform[2] <= state.minZoom);
+  const handleZoomIn = useCallback(() => zoomIn({ duration: prefersReducedMotion() ? 0 : 200 }), [zoomIn]);
+  const handleZoomOut = useCallback(() => zoomOut({ duration: prefersReducedMotion() ? 0 : 200 }), [zoomOut]);
 
   /*
     §11.6's "`fitView` on mount" for the review surface.
@@ -2930,7 +2957,7 @@ function StrategyBuilderCanvas({
     }
     if (reviewFittedRef.current || !nodesInitialized) return;
     reviewFittedRef.current = true;
-    fitView({ duration: 0 });
+    fitView({ ...CANVAS_FIT_OPTIONS, duration: 0 });
   }, [reviewMode, nodesInitialized, fitView]);
 
   const handleRetryRegistry = useCallback(async () => {
@@ -3781,10 +3808,7 @@ function StrategyBuilderCanvas({
     const node = getNode(nodeId);
     if (node) {
       const origin = node.positionAbsolute || node.position || { x: 0, y: 0 };
-      const reduceMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduceMotion = prefersReducedMotion();
       setCenter(origin.x + (node.width ?? 170) / 2, origin.y + (node.height ?? 60) / 2, {
         zoom: getZoom(),
         duration: reduceMotion ? 0 : 300,
@@ -4412,17 +4436,15 @@ function StrategyBuilderCanvas({
               is on the identity group. */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', columnGap: '8px', rowGap: '8px', minWidth: 0 }}>
             {/*
-              Undo and redo replay graph edits, so review mode disables both (task 24.7). The zoom
-              cluster between the dividers does NOT change: §11.6 asks for pan, pinch/scroll zoom
-              and a zoom control cluster in review mode, and these three buttons plus React Flow's
-              own `<Controls />` are it. Zooming a canvas writes nothing.
+              Undo and redo replay graph edits, so review mode disables both (task 24.7).
+
+              Phase 3b (B5, Q4): the toolbar's zoom out, zoom in and fit view are gone. They
+              duplicated the cluster inside the canvas, which is where canvas tools are expected
+              and which now carries the same three names ("Zoom in", "Zoom out", "Fit view"). §11.6's
+              zoom control cluster in review mode is that one; zooming a canvas writes nothing.
             */}
             <Button variant="ghost" size="sm" Icon={Undo} onClick={handleUndo} disabled={!canUndo || reviewMode} title="Undo (Ctrl+Z)" aria-label="Undo" />
             <Button variant="ghost" size="sm" Icon={Redo} onClick={handleRedo} disabled={!canRedo || reviewMode} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" />
-            <div style={{ width: 1, height: 24, background: token.line.default }} />
-            <Button variant="ghost" size="sm" Icon={ZoomOut} onClick={() => zoomOut()} title="Zoom Out" aria-label="Zoom out" />
-            <Button variant="ghost" size="sm" Icon={ZoomIn} onClick={() => zoomIn()} title="Zoom In" aria-label="Zoom in" />
-            <Button variant="ghost" size="sm" Icon={Maximize} onClick={handleFitView} title="Fit View" aria-label="Fit view" />
             <div style={{ width: 1, height: 24, background: token.line.default }} />
             {/*
               §11.6's "the palette collapses into a disabled trigger". The trigger stays on screen
@@ -4829,9 +4851,10 @@ function StrategyBuilderCanvas({
         would shift the drop coordinates off the canvas's own box — the same failure task 24.1's
         lane strip avoids by being a sibling above the canvas rather than an overlay on it.
 
-        The three children are always rendered so the tracks and the columns cannot drift apart:
-        with auto-placement, a track that disappeared from the DOM would slide the canvas into
-        the palette's column.
+        The three children are always rendered AND each is pinned to its column with
+        `gridColumn`. Rendering them was not enough on its own: a `display: none` track leaves
+        grid placement just as a removed one does, and with auto-placement the canvas slid into
+        the palette's 0px column in review mode (fixed in Phase 3b).
       */}
       <div
         data-testid="builder-shell"
@@ -4848,6 +4871,8 @@ function StrategyBuilderCanvas({
           data-testid="palette"
           data-open={paletteShown ? 'true' : 'false'}
           style={{
+            gridColumn: 1,
+            gridRow: 1,
             width: paletteShown ? '100%' : 0,
             minWidth: 0,
             background: token.surface.panel,
@@ -5011,11 +5036,18 @@ function StrategyBuilderCanvas({
         */}
         <div
           data-testid="canvas-track"
-          style={{ minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          /*
+            Pinned to the middle column. The palette track is `display: none` in review mode,
+            which takes it out of grid placement just as removing it would, so with
+            auto-placement the canvas slid into the palette's 0px column and rendered 0px wide
+            at every review-mode width (768–1023). Explicit columns keep each track in its own.
+          */
+          style={{ gridColumn: 2, gridRow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
         >
           <StageLaneStrip bands={laneBands} />
 
           <div
+            className="vq-builder-canvas"
             style={{ flex: 1, position: 'relative' }}
             ref={reactFlowWrapper}
             data-testid="canvas"
@@ -5041,7 +5073,7 @@ function StrategyBuilderCanvas({
                 nodeTypes={nodeTypes}
                 /*
                   `fitView` here is React Flow's *initial* fit and nothing else. Selection never
-                  fits: the only two callers of `fitView()` are the toolbar's Fit View button and
+                  fits: the only two callers of `fitView()` are the canvas's Fit view control and
                   task 24.7's review-mode effect, which runs on the mode edge and takes no
                   dependency on `selectedNodeId`. The inspector track appearing resizes the canvas
                   without re-fitting it, because the initial fit is spent the first time a node is
@@ -5049,6 +5081,13 @@ function StrategyBuilderCanvas({
                   selection (§9.2, P8).
                 */
                 fitView
+                /*
+                  Phase 3b (B8): the initial fit stops at 100%. Uncapped, a canvas holding one or
+                  two blocks was fitted at React Flow's 2x maximum, so a first block landed at
+                  double size with its handles and labels oversized. The Fit view control uses
+                  the same cap.
+                */
+                fitViewOptions={CANVAS_FIT_OPTIONS}
                 deleteKeyCode={null}
                 /*
                   `design.md` → Visual states, the Deployed row: "lock affordance, read-only
@@ -5085,7 +5124,29 @@ function StrategyBuilderCanvas({
                 nodesFocusable
               >
                 <Background color={token.line.default} gap={16} />
-                <Controls />
+                {/*
+                  Phase 3b (B4, B5): the one zoom cluster. React Flow's built-in buttons are
+                  replaced by the same three with sentence-case names, so a screen reader hears
+                  "Zoom in", not "zoom in", and Fit view honours the 100% cap and reduced motion.
+
+                  `showInteractive` is OFF. React Flow's lock button writes `nodesDraggable` and
+                  `nodesConnectable` straight into its store, and the store only re-reads a prop
+                  when the prop changes, so two presses turned dragging and connecting back on
+                  under a deployed version's read-only lock, which is enforced by those props
+                  alone. The builder's own state decides what is editable; a canvas toggle
+                  must not.
+                */}
+                <Controls showZoom={false} showFitView={false} showInteractive={false}>
+                  <ControlButton onClick={handleZoomIn} disabled={atMaxZoom} title="Zoom in" aria-label="Zoom in">
+                    <ZoomIn aria-hidden="true" />
+                  </ControlButton>
+                  <ControlButton onClick={handleZoomOut} disabled={atMinZoom} title="Zoom out" aria-label="Zoom out">
+                    <ZoomOut aria-hidden="true" />
+                  </ControlButton>
+                  <ControlButton onClick={handleFitView} title="Fit view" aria-label="Fit view">
+                    <Maximize aria-hidden="true" />
+                  </ControlButton>
+                </Controls>
                 {nodes.length > 15 && <MiniMap nodeColor={token.brand.base} nodeStrokeWidth={3} zoomable pannable />}
               </ReactFlow>
             </DragLegalityContext.Provider>
@@ -5135,6 +5196,8 @@ function StrategyBuilderCanvas({
           aria-label="Inspector"
           aria-hidden={inspectorTrackShown ? undefined : 'true'}
           style={{
+            gridColumn: 3,
+            gridRow: 1,
             width: inspectorTrackShown ? '100%' : 0,
             minWidth: 0,
             background: token.surface.panel,

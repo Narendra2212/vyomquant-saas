@@ -267,8 +267,8 @@ describe('below the route minimum the page is in review mode', () => {
     for (const name of ['Zoom in', 'Zoom out', 'Fit view']) {
       expect(isDisabled(button(name))).toBe(false);
     }
-    // React Flow's own `<Controls />` cluster as well as the toolbar's three (§11.6), and its
-    // pan surface. jsdom runs no layout and d3-zoom marks the pane with no class of its own, so
+    // The three are React Flow's `<Controls />` cluster on the canvas (§11.6); Phase 3b removed
+    // the toolbar's duplicate set. And its pan surface. jsdom runs no layout and d3-zoom marks the pane with no class of its own, so
     // the pan and pinch-zoom props themselves are asserted in the source rather than here.
     expect(document.querySelector('.react-flow__controls')).not.toBeNull();
     expect(document.querySelector('.react-flow__pane')).not.toBeNull();
