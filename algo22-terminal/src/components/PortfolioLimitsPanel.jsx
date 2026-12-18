@@ -76,7 +76,7 @@ function Book({ name, book }) {
     return (
       <div className="rounded-lg border border-line-default bg-surface-inset p-3">
         <div className="text-title font-semibold text-content-primary">{name}</div>
-        <p className="text-body text-content-muted">Could not be read.</p>
+        <p className="text-body text-content-secondary">Could not be read.</p>
       </div>
     );
   }
@@ -91,7 +91,7 @@ function Book({ name, book }) {
         <dd className="text-right font-mono text-content-primary">{usd(book.daily_loss_usd)}</dd>
       </dl>
       {assets.length > 0 ? (
-        <ul className="mt-2 flex flex-wrap gap-2 text-micro text-content-muted" aria-label={`${name} exposure by asset`}>
+        <ul className="mt-2 flex flex-wrap gap-2 text-micro text-content-secondary" aria-label={`${name} exposure by asset`}>
           {assets.map(([asset, value]) => (
             <li key={asset} className="font-mono">{`${asset} ${usd(value)}`}</li>
           ))}

@@ -87,7 +87,7 @@ export default function ChapterLogic() {
               <div
                 data-testid="builder-showcase-placeholder"
                 aria-hidden="true"
-                className="min-h-[56rem] rounded-xl border border-line-default bg-surface-canvas sm:min-h-[47rem] xl:min-h-[22.5rem]"
+                className="min-h-[64rem] rounded-xl border border-line-default bg-surface-canvas sm:min-h-[56rem] xl:min-h-[23.5rem]"
               />
             }
           >
