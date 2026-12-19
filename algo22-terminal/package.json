@@ -12,7 +12,7 @@
     "tokens": "node scripts/gen-tokens.mjs",
     "robots": "node scripts/generate-robots.mjs",
     "sitemap": "node scripts/generate-sitemap.mjs",
-    "prebuild": "node scripts/gen-tokens.mjs --check && node scripts/generate-robots.mjs --check && node scripts/generate-sitemap.mjs --check",
+    "prebuild": "node scripts/gen-tokens.mjs --check && node scripts/generate-robots.mjs --check && node scripts/generate-sitemap.mjs --check && node scripts/generate-rss.mjs --check",
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
@@ -20,7 +20,8 @@
     "test:ui": "vitest --ui",
     "lint": "eslint src/",
     "validate:seo": "node scripts/validate-seo.mjs",
-    "prerender": "node scripts/prerender.mjs"
+    "prerender": "node scripts/prerender.mjs",
+    "feeds": "node scripts/generate-rss.mjs"
   },
   "dependencies": {
     "@sentry/react": "^10.78.0",
