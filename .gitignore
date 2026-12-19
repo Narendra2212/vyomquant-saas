@@ -17,6 +17,19 @@
 .env.txt
 *.env
 
+# SEO-03: IndexNow submission state.
+#
+# Records the digest last submitted per URL so unchanged URLs are not resubmitted on every
+# deploy, which is the abuse pattern IndexNow's rate limits exist to punish. It is derived
+# state, not source: committing it would mean CI pushing a commit after every deploy, and a
+# merge conflict in a file nobody reads. docs/seo/INDEXNOW.md covers caching it in CI.
+.indexnow-state.json
+algo22-terminal/.indexnow-state.json
+
+# The IndexNow ownership-proof file is written into dist/ at deploy time from a secret, so
+# the existing dist/ rule already covers it. Named here so nobody is tempted to commit one:
+# a key in the working tree makes rotation a code change instead of a secret update.
+
 # Secret key files
 exchange_keys.json
 exchange_keys*.json
