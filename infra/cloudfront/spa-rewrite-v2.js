@@ -43,6 +43,9 @@ var CANONICAL_URL_FOR_DOCUMENT = {
 var BLOG_ROOT = '/blog';
 var BLOG_PREFIX = '/blog/';
 var SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// SEO-04: product pages render client-side from the shell, NOT prerendered.
+// No room here for a document map; see docs/seo/PRODUCT-PAGE-AUDIT.md.
+var PRODUCT_RE = /^\/(features|integrations)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // BLOG DOCUMENT ROUTING IS OFF UNTIL THE DOCUMENTS EXIST. prerender.mjs iterates
 // SITEMAP_PAGES and /blog is deliberately absent (no published articles), so
@@ -192,7 +195,8 @@ function handler(event) {
   //
   //    Blog routes join them while BLOG_PRERENDERED is false, so /blog renders client-side
   //    as it does under v1 rather than 404ing on a document the build does not produce.
-  if (isShellRoute(uri) || (!BLOG_PRERENDERED && isBlogRoute(uri))) {
+  if (isShellRoute(uri) || PRODUCT_RE.test(uri)
+      || (!BLOG_PRERENDERED && isBlogRoute(uri))) {
     request.uri = SHELL_DOCUMENT;
     return request;
   }

@@ -822,3 +822,77 @@ describe('the deployable artifact', () => {
     expect(Buffer.byteLength(source, 'utf-8')).toBeLessThan(10 * 1024);
   });
 });
+
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * SEO-04. Product pages reach the shell instead of the 404.
+ *
+ * WHY THIS IS SHELL ROUTING AND NOT PRERENDERING. A product page needs its own document to
+ * be worth prerendering, and there is no room left in this function for the map that would
+ * point at one: a computed resolver plus a BLOG_PRERENDERED-style guard measured 965 bytes
+ * against 595 free, and enumerating the eleven proposed pages costs 641. So these routes
+ * join the shell list, which is what blog routes do while their own guard is off -- the
+ * page is reachable the day its React route merges, Google renders it, and a prerendered
+ * document can be introduced later once space is reclaimed from this file's comments.
+ *
+ * The alternative was leaving them as unknown navigation, which serves the branded 404 to
+ * a page that exists. That is the defect these cases exist to prevent.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe('product pages', () => {
+  it('serve the shell for a well-formed /features and /integrations slug', () => {
+    for (const uri of [
+      '/features/backtesting',
+      '/features/strategy-builder',
+      '/features/paper-trading',
+      '/integrations/exchanges',
+      '/integrations/tradingview',
+    ]) {
+      const out = route(uri);
+      expect(out.uri, `${uri} did not reach the shell`).toBe('/index.html');
+    }
+  });
+
+  it('does not mark a product page as not-found', () => {
+    // The mark is what spa-404-status promotes to a real 404. A page that exists must not
+    // carry it, or the viewer-response function would 404 a working page.
+    const out = route('/features/backtesting');
+    expect(out.headers['x-vq-notfound']).toBeUndefined();
+  });
+
+  it('treats a malformed product path as unknown navigation', () => {
+    // Anchored, single lowercase segment. Everything else is genuinely not a page, and
+    // getting the branded 404 is the correct answer for it.
+    for (const uri of [
+      '/features',            // bare prefix, no page
+      '/features/',           // no slug
+      '/features/Bad_Slug',   // uppercase and underscore
+      '/features/a/b',        // two segments
+      '/features/%2e%2e',     // encoded traversal
+      '/integrations/',
+    ]) {
+      const out = route(uri);
+      expect(out.uri, `${uri} should not have been treated as a page`).toBe('/404.html');
+      expect(out.headers['x-vq-notfound'].value).toBe('1');
+    }
+  });
+
+  it('leaves every existing route exactly as it was', () => {
+    // The change is one added condition; this is the guard that it added nothing else.
+    expect(resolvedUri('/')).toBe('/home/index.html');
+    expect(resolvedUri('/download')).toBe('/download/index.html');
+    expect(resolvedUri('/app/dashboard')).toBe('/index.html');
+    expect(resolvedUri('/blog')).toBe('/index.html');
+    expect(resolvedUri('/nonexistent-xyz')).toBe('/404.html');
+    expect(resolvedUri('/assets/missing.js')).toBe('/assets/missing.js');
+  });
+
+  it('is still inside the CloudFront size limit, with the headroom recorded', () => {
+    // 9,898 bytes with 342 free when this landed. The number is asserted loosely because
+    // the point is the limit, not the figure -- but the margin is small enough that the
+    // next addition to this file has to check rather than assume.
+    const bytes = Buffer.byteLength(source, 'utf-8');
+    expect(bytes).toBeLessThan(10 * 1024);
+    expect(source).not.toContain('\r');
+  });
+});
