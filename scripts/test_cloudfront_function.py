@@ -80,6 +80,13 @@ CASES = [
     ("/app/builder", "/index.html", "ref=abc"),
     ("/blog", "/index.html", "page=2"),
     ("/nonexistent-xyz", "/404.html", "q=1"),
+    # SEO-04: product pages render client-side from the shell. A malformed one is genuinely
+    # not a page and correctly takes the branded 404.
+    ("/features/backtesting", "/index.html"),
+    ("/features/strategy-builder", "/index.html"),
+    ("/integrations/exchanges", "/index.html"),
+    ("/features/Bad_Slug", "/404.html"),
+    ("/features/a/b", "/404.html"),
 ]
 
 
